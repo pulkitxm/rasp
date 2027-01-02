@@ -12,14 +12,14 @@ fn a_file_that_was_gone_while_unused_code_was_looked_for_keeps_its_finding() {
         ("package.json", "{ \"name\": \"p\", \"main\": \"a.js\" }\n"),
         ("a.js", "export const a = 1;\n"),
         ("new/d.js", unused),
-        ("run.sh", "echo 1\n"),
+        ("main.c", "int a;\n"),
         (".gitignore", "noise*\n"),
     ]);
-    let step = steps::Step::new(&project, "echo '{\"comments\":[]}'");
+    let step = steps::Step::new(&project, "");
     let mut watch = step.watch(&["--fix", "--only", "lint,deadcode"]);
     assert!(watch.whole_project().names("new/d.js:1:1"));
     step.begin();
-    project.write("run.sh", "echo 2\n");
+    project.write("main.c", "int b;\n");
     step.started();
     std::thread::scope(|scope| {
         let burst = scope.spawn(|| {
@@ -50,7 +50,8 @@ pub(crate) mod steps {
     use crate::running::runs;
     use crate::watching::{Project, Watch};
 
-    pub(crate) const PROBE: &str = "grep -qs found lib.sh .shellcheckrc sub/lib.sh late.sh late/lib.sh ../.shellcheckrc && echo '{\"comments\":[{\"file\":\"main.sh\",\"line\":1,\"endLine\":1,\"column\":1,\"endColumn\":2,\"level\":\"error\",\"code\":1,\"message\":\"probe\",\"fix\":null}]}' || echo '{\"comments\":[]}'";
+    pub(crate) const PROBE: &str = r#"for part in lib.h sub/lib.h late.h late/lib.h; do [ -e $part ] && echo ". $part" >&2; done
+grep -qs found $(ls lib.h .clang-tidy sub/lib.h late.h late/lib.h ../.clang-tidy 2> /dev/null) /dev/null && echo "$PWD/main.c:1:1: warning: probe [bugprone-probe]""#;
 
     pub(crate) struct Step<'a> {
         project: &'a Project,
@@ -59,9 +60,9 @@ pub(crate) mod steps {
 
     impl<'a> Step<'a> {
         pub(crate) fn new(project: &'a Project, answer: &str) -> Self {
-            let tool = project.outside().join("shellcheck");
+            let tool = project.outside().join("clang-tidy");
             let body = format!(
-                "#!/bin/sh\ncase \"$*\" in *--version*) echo 'version: 0.11.0'; exit;; esac\nif [ -e \"$0.held\" ]; then\necho $$ > \"$0.started\"\nwhile [ -e \"$0.held\" ]; do sleep 0.01; done\nfi\nanswer=$({answer})\n: > \"$0.ended\"\nwhile [ -e \"$0.kept\" ]; do sleep 0.01; done\necho \"$answer\"\n"
+                "#!/bin/sh\ncase \"$*\" in *--version*) exit;; esac\nprintf ' \"-fdebug-compilation-dir=%s\"\\n' \"$PWD\" >&2\nprintf '#include <...> search starts here:\\nEnd of search list.\\n' >&2\ncase \"$*\" in *main.c*) ;; *) exit;; esac\nif [ -e \"$0.held\" ]; then\necho $$ > \"$0.started\"\nwhile [ -e \"$0.held\" ]; do sleep 0.01; done\nfi\nanswer=$({answer})\n: > \"$0.ended\"\nwhile [ -e \"$0.kept\" ]; do sleep 0.01; done\n[ -z \"$answer\" ] || echo \"$answer\"\n"
             );
             std::fs::write(&tool, body).unwrap();
             std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -72,7 +73,7 @@ pub(crate) mod steps {
             self.project.watch_with(
                 args,
                 &[
-                    ("RASP_SHELLCHECK", &self.tool),
+                    ("RASP_CLANG_TIDY", &self.tool),
                     ("RASP_NO_CACHE", Path::new("1")),
                 ],
             )
@@ -148,8 +149,8 @@ fn while_nobody_looks(files: &[(&str, &str)], before: usize, away: &str, back: &
 fn for_some_rounds(rounds: usize, files: &[(&str, &str)], before: usize, away: &str, back: &str) {
     let project = Project::new(files);
     project.write(
-        "main.sh",
-        ". ./lib.sh ./sub/lib.sh ./late.sh ./late/lib.sh\n",
+        "main.c",
+        "#include \"lib.h\"\n#include \"sub/lib.h\"\n#include \"late.h\"\n#include \"late/lib.h\"\n",
     );
     let step = steps::Step::new(&project, steps::PROBE);
     let mut watch = step.watch(&["--only", "lint"]);
@@ -166,8 +167,8 @@ fn for_some_rounds(rounds: usize, files: &[(&str, &str)], before: usize, away: &
     };
     for _ in 0..rounds {
         step.begin();
-        let text = project.read("main.sh");
-        project.write("main.sh", &format!("{text}echo\n"));
+        let text = project.read("main.c");
+        project.write("main.c", &format!("{text}int a;\n"));
         step.started();
         step.stop_while_it_waits(&watch);
         run(away);
@@ -183,78 +184,83 @@ fn for_some_rounds(rounds: usize, files: &[(&str, &str)], before: usize, away: &
             "{away}\n{shown}"
         );
     }
-    project.write("main.sh", "echo 3\n");
+    project.write("main.c", "#include \"lib.h\"\nint c;\n");
     drop(watch.until(|summary| summary.has(&format!(" {before} remaining"))));
 }
 
 #[test]
 fn a_file_that_a_linter_read_while_it_held_another_text() {
-    let files = [("lib.sh", "found\n")];
-    while_nobody_looks(&files, 1, "echo > lib.sh", "echo found > lib.sh");
-    let files = [("lib.sh", "echo\n")];
-    while_nobody_looks(&files, 0, "echo found > lib.sh", "echo echo > lib.sh");
+    let files = [("lib.h", "// found\n")];
+    while_nobody_looks(&files, 1, "echo > lib.h", "echo '// found' > lib.h");
+    let files = [("lib.h", "// quiet\n")];
+    while_nobody_looks(
+        &files,
+        0,
+        "echo '// found' > lib.h",
+        "echo '// quiet' > lib.h",
+    );
 }
 
 #[test]
 fn a_file_that_was_gone_while_a_linter_read_it() {
-    let files = [("lib.sh", "found\n")];
-    while_nobody_looks(&files, 1, "rm lib.sh", "echo found > lib.sh");
-    while_nobody_looks(&files, 1, "mv lib.sh ../x", "mv ../x lib.sh");
+    let files = [("lib.h", "// found\n")];
+    while_nobody_looks(&files, 1, "rm lib.h", "echo '// found' > lib.h");
+    while_nobody_looks(&files, 1, "mv lib.h ../x", "mv ../x lib.h");
 }
 
 #[test]
 fn a_config_that_held_another_text_while_a_linter_read_it() {
-    let files = [(".shellcheckrc", "found\n")];
+    let files = [(".clang-tidy", "# found\n")];
     while_nobody_looks(
         &files,
         1,
-        "echo > .shellcheckrc",
-        "echo found > .shellcheckrc",
+        "echo > .clang-tidy",
+        "echo '# found' > .clang-tidy",
     );
     let files = [
-        (".shellcheckrc", "found\n"),
-        (".gitignore", ".shellcheckrc\n"),
+        (".clang-tidy", "# found\n"),
+        (".gitignore", ".clang-tidy\n"),
     ];
     for_some_rounds(
         2,
         &files,
         1,
-        "rm .shellcheckrc",
-        "echo found > .shellcheckrc",
+        "rm .clang-tidy",
+        "echo '# found' > .clang-tidy",
     );
 }
 
 #[test]
 fn a_config_that_was_only_there_while_a_linter_read_it() {
-    while_nobody_looks(&[], 0, "echo found > .shellcheckrc", "rm .shellcheckrc");
+    while_nobody_looks(&[], 0, "echo '# found' > .clang-tidy", "rm .clang-tidy");
 }
 
 #[cfg(target_os = "linux")]
 #[test]
 fn a_config_above_the_project_that_held_another_text_while_a_linter_read_it() {
-    let files = [("../.shellcheckrc", "found\n")];
+    let files = [("../.clang-tidy", "# found\n")];
     while_nobody_looks(
         &files,
         1,
-        "echo > ../.shellcheckrc",
-        "echo found > ../.shellcheckrc",
+        "echo > ../.clang-tidy",
+        "echo '# found' > ../.clang-tidy",
     );
 }
 
 #[test]
 fn a_file_that_came_and_went_while_the_whole_project_was_linted() {
-    let project = Project::new(&[("main.sh", ". ./late.sh\n")]);
+    let project = Project::new(&[("main.c", "#include \"late.h\"\n")]);
     let step = steps::Step::new(&project, steps::PROBE);
     step.begin();
     step.keep_the_answer();
     let mut watch = step.watch(&["--only", "check,lint"]);
     step.started();
     drop(watch.next());
-    project.write("late.sh", "found\n");
+    project.write("late.h", "// found\n");
     drop(watch.until(|summary| summary.has("checked 1 file") || summary.has("checked 2 files")));
     step.go_on();
     step.ended();
-    project.remove("late.sh");
+    project.remove("late.h");
     drop(watch.until(|summary| summary.has("removed 1 file")));
     step.tell_the_answer();
     let last = watch.whole_project();
@@ -264,42 +270,42 @@ fn a_file_that_came_and_went_while_the_whole_project_was_linted() {
 
 #[test]
 fn a_file_that_was_only_there_while_a_linter_read_it() {
-    while_nobody_looks(&[], 0, "echo found > late.sh", "rm late.sh");
+    while_nobody_looks(&[], 0, "echo '// found' > late.h", "rm late.h");
 }
 
 #[test]
 fn a_folder_that_was_away_while_a_linter_read_it() {
-    let files = [("sub/lib.sh", "found\n")];
+    let files = [("sub/lib.h", "// found\n")];
     while_nobody_looks(&files, 1, "mv sub ../sub", "mv ../sub sub");
 }
 
 #[test]
 fn a_folder_that_was_only_there_while_a_linter_read_it() {
-    let away = "mkdir late; echo found > late/lib.sh";
+    let away = "mkdir late; echo '// found' > late/lib.h";
     while_nobody_looks(&[], 0, away, "rm -r late");
 }
 
 #[cfg(target_os = "linux")]
 #[test]
 fn a_folder_that_was_away_while_events_were_lost() {
-    let files = [("sub/lib.sh", "found\n"), (".gitignore", "noise*\n")];
+    let files = [("sub/lib.h", "// found\n"), (".gitignore", "noise*\n")];
     let away = "for i in $(seq 9000); do echo > noise1; echo > noise2; done; mv sub ../sub";
     while_nobody_looks(&files, 1, away, "mv ../sub sub");
 }
 
 #[test]
 fn a_finding_that_a_slow_linter_finds_on_another_line_is_shown_there() {
-    let project = Project::new(&[("main.sh", "found\n")]);
-    let answer = "line=$(grep -n found main.sh | cut -d: -f1); echo '{\"comments\":[{\"file\":\"main.sh\",\"line\":'$line',\"endLine\":'$line',\"column\":1,\"endColumn\":2,\"level\":\"error\",\"code\":1,\"message\":\"probe\",\"fix\":null}]}'";
+    let project = Project::new(&[("main.c", "int found;\n")]);
+    let answer = "echo \"$PWD/main.c:$(grep -n found main.c | cut -d: -f1):1: warning: probe [bugprone-probe]\"";
     let step = steps::Step::new(&project, answer);
     let mut watch = step.watch(&["--only", "check,lint"]);
-    assert!(watch.whole_project().names("main.sh:1:1"));
+    assert!(watch.whole_project().names("main.c:1:1"));
     drop(watch.quiet(Duration::from_millis(500)));
     step.begin();
-    project.write("main.sh", "echo\necho\nfound\n");
+    project.write("main.c", "\n\nint found;\n");
     drop(watch.until(|summary| summary.has("still linting")));
     step.go_on();
     let last = watch.next();
     assert!(last.has("0 new, 0 fixed, 1 remaining"), "{last:?}");
-    assert!(last.names("main.sh:3:1"), "{last:?}");
+    assert!(last.names("main.c:3:1"), "{last:?}");
 }

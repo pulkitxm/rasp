@@ -191,22 +191,31 @@ fn every_folder_can_have_its_own_script_of_the_same_name() {
 
 #[cfg(unix)]
 #[test]
-fn a_slow_script_that_shellcheck_is_off_for_stops_no_other() {
-    let fake = "#!/bin/sh\ncase \"$*\" in\n*slow.sh*) exec sleep 600 ;;\nesac\necho '{\"comments\":[{\"file\":\"a.sh\",\"line\":2,\"endLine\":2,\"column\":6,\"endColumn\":8,\"level\":\"info\",\"code\":2086,\"message\":\"quote it\"}]}'\n";
+fn a_slow_file_that_a_tool_is_off_for_stops_no_other() {
+    let found = r#"{"issues":[{"level":"Error","code":"unquoted","message":"quote it","annotations":[{"kind":"Primary","span":{"file_id":{"path":"a.php"},"start":{"line":2,"column":6},"end":{"line":2,"column":8}}}]}]}"#;
+    let fake =
+        format!("#!/bin/sh\ncase \"$*\" in\n*slow.php*) exec sleep 600 ;;\nesac\necho '{found}'\n");
     let run = |limit| {
-        let config = format!("[limits]\ntimeout = {limit}\n\n{LIB_IS_OFF}");
+        let config = format!(
+            "[limits]\ntimeout = {limit}\n\n{}",
+            LIB_IS_OFF.replace("shellcheck", "mago")
+        );
         let project = Project::new(&[
-            ("lib/slow.sh", "#!/bin/sh\necho hi\n"),
-            ("a.sh", "#!/bin/sh\necho $1\n"),
-            ("fake", fake),
+            ("lib/slow.php", "<?php\necho 1;\n"),
+            ("a.php", "<?php\necho $1;\n"),
+            ("fake", &fake),
             ("rasp.toml", &config),
         ]);
         let program = project.runnable("fake");
-        project.lint_with(&[], &[("RASP_SHELLCHECK", &program)])
+        project.lint_with(&[], &[("RASP_MAGO", &program)])
     };
-    let (_, (code, report)) = time_limit::enough(1, run, |(code, _), _| *code != Some(0));
-    assert_eq!(code, Some(0), "{report}");
-    assert_eq!(found(&report), [("a.sh", "shellcheck/SC2086")], "{report}");
+    let (_, (code, report)) = time_limit::enough(1, run, |(code, _), _| *code != Some(1));
+    assert_eq!(code, Some(1), "{report}");
+    assert_eq!(
+        self::found(&report),
+        [("a.php", "mago/unquoted")],
+        "{report}"
+    );
     assert!(report["failed"].as_array().unwrap().is_empty(), "{report}");
     assert_eq!(report["summary"]["complete"], true, "{report}");
 }
@@ -226,15 +235,13 @@ fn a_tool_that_is_off_for_one_folder_keeps_its_levels_for_the_others() {
 }
 
 #[test]
-fn a_workflow_is_not_clean_when_its_shellcheck_cannot_start() {
-    let workflow =
-        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: a=1\n";
-    let project = Project::new(&[(".github/workflows/ci.yml", workflow)]);
+fn a_file_is_not_clean_when_its_tool_cannot_start() {
+    let project = Project::new(&[("a.php", "<?php\necho 1;\n")]);
     let missing = project.root.join("no such program");
     let broken = project.root.with_file_name("broken.exe");
     std::fs::write(&broken, "not a program").unwrap();
     for program in [&missing, &broken] {
-        let env = [("RASP_SHELLCHECK", program.to_str().unwrap())];
+        let env = [("RASP_MAGO", program.to_str().unwrap())];
         let (code, report) = project.lint_with(&[], &env);
         assert_eq!(code, Some(2), "{report}");
         assert_eq!(report["summary"]["complete"], false, "{report}");
@@ -246,23 +253,19 @@ fn a_workflow_is_not_clean_when_its_shellcheck_cannot_start() {
 
 #[cfg(unix)]
 #[test]
-fn a_workflow_is_checked_by_the_shellcheck_that_is_named_from_the_root() {
-    let workflow =
-        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: a=1\n";
-    let fake = "#!/bin/sh\nfor script; do :; done\necho \"[{\\\"file\\\":\\\"$script\\\",\\\"line\\\":1,\\\"column\\\":1,\\\"level\\\":\\\"warning\\\",\\\"code\\\":2034,\\\"message\\\":\\\"unused\\\"}]\"\n";
+fn a_file_is_checked_by_the_tool_that_is_named_from_the_root() {
+    let fake = r#"#!/bin/sh
+echo '{"issues":[{"level":"Error","code":"x","message":"unused","annotations":[{"kind":"Primary","span":{"file_id":{"path":"a.php"},"start":{"line":1,"column":1},"end":{"line":1,"column":2}}}]}]}'
+"#;
     let mut project = Project::new(&[
-        (".github/workflows/ci.yml", workflow),
-        ("bin/shellcheck", fake),
+        ("a.php", "<?php\necho 1;\n"),
+        ("bin/mago", fake),
         ("sub/a.txt", "a\n"),
-        (
-            "rasp.toml",
-            "[rules]\nshellcheck = \"off\"\n\"actionlint/shellcheck\" = \"error\"\n",
-        ),
     ]);
-    drop(project.runnable("bin/shellcheck"));
+    drop(project.runnable("bin/mago"));
     project.from = "sub";
-    for (program, wanted) in [("bin/shellcheck", 1), ("../bin/shellcheck", 2)] {
-        let env = [("RASP_SHELLCHECK", program)];
+    for (program, wanted) in [("bin/mago", 1), ("../bin/mago", 2)] {
+        let env = [("RASP_MAGO", program)];
         let (code, report) = project.lint_with(&[".."], &env);
         assert_eq!(code, Some(wanted), "{env:?}: {report}");
         assert_eq!(report["summary"]["complete"], wanted == 1, "{report}");

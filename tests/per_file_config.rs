@@ -956,20 +956,18 @@ fn a_linter_path_starts_at_the_folder_of_its_config() {
 fn packages_with_the_same_linter_settings_share_one_run() {
     let repo = Repo::new(&[
         ("rasp.toml", ""),
-        ("a.sh", "#!/bin/sh\necho a\n"),
+        ("a.php", "<?php\necho 1;\n"),
         ("web/rasp.toml", "[rules]\ntodo-comments = \"off\"\n"),
-        ("web/b.sh", "#!/bin/sh\necho b\n"),
+        ("web/b.php", "<?php\necho 2;\n"),
         ("api/rasp.toml", "[fmt]\nsingle_quote = true\n"),
-        ("api/c.sh", "#!/bin/sh\necho c\n"),
+        ("api/c.php", "<?php\necho 3;\n"),
     ]);
-    let (tool, log) = recorder(&repo, "shellcheck", "{\"comments\":[]}");
+    let (tool, log) = recorder(&repo, "mago", "{\"issues\":[]}");
     let run = repo.rasp_with("", &["lint"], "", |command| {
-        _ = command
-            .env("RASP_NO_CACHE", "1")
-            .env("RASP_SHELLCHECK", &tool);
+        _ = command.env("RASP_NO_CACHE", "1").env("RASP_MAGO", &tool);
     });
     let seen = std::fs::read_to_string(&log).unwrap_or_else(|_| panic!("{}", run.both()));
-    let runs = seen.lines().filter(|line| line.contains(".sh")).count();
+    let runs = seen.lines().filter(|line| line.contains(".php")).count();
     assert_eq!(runs, 1, "{seen}");
 }
 

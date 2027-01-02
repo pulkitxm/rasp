@@ -641,7 +641,7 @@ jobs:
           --test kotlin_one_bad_file --test kotlin_built_in --test kotlin_files --test kotlin_fix_broken_output
           --test kotlin_comment_before_catch
           --test child_limits --test batch_limits --test fmt_stuck_file --test helper_memory_limit
-          --test clang_tidy_timeout --test shellcheck_batch_limit
+          --test clang_tidy_timeout
       - run: cargo test --release --locked --no-fail-fast -p rasp-kotlin
 
   kotlin-fuzz:

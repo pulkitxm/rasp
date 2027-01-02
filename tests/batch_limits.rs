@@ -104,14 +104,6 @@ const BUF: Tool = Tool {
     rules: None,
 };
 
-const SHELLCHECK: Tool = Tool {
-    variable: "RASP_SHELLCHECK",
-    extension: "sh",
-    script: "echo '{\"comments\":[]}'\n",
-    settings: "",
-    rules: None,
-};
-
 const TFLINT: Tool = Tool {
     variable: "RASP_TFLINT",
     extension: "tf",
@@ -327,9 +319,8 @@ fn a_tool_that_fails_on_another_file_hides_no_stopped_file() {
         "Slow/buf.yaml",
     ];
     let workspaces = &["Bad/mago.toml", "Bad/a.php", "Slow.php"];
-    let sources: [(&Tool, &str, &[&str]); 8] = [
+    let sources: [(&Tool, &str, &[&str]); 7] = [
         (&RUBOCOP, "", &["Bad.rb", "Good.rb", "Slow.rb"]),
-        (&SHELLCHECK, "", &["Bad.sh", "Good.sh", "Slow.sh"]),
         (&CHECKSTYLE, "", java),
         (&PMD, "", java),
         (&DART, "", &["Bad.dart", "Good.dart", "Slow.dart"]),
@@ -366,11 +357,11 @@ fn a_tool_that_fails_on_one_file_keeps_the_findings_of_the_others() {
 
 #[test]
 fn a_batch_that_failed_is_not_cached_as_clean() {
-    let names: Vec<String> = (0..300).map(|name| format!("{name:03}.sh")).collect();
+    let names: Vec<String> = (0..300).map(|name| format!("N{name:03}.java")).collect();
     let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
-    names.push("Bad.sh");
+    names.push("Bad.java");
     let lint_with_one_cache = |limit| {
-        let project = Project::with_a_broken_file(&SHELLCHECK, "", &names, limit);
+        let project = Project::with_a_broken_file(&PMD, "", &names, limit);
         let cache = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         [(); 3].map(|()| {
             project
@@ -386,7 +377,7 @@ fn a_batch_that_failed_is_not_cached_as_clean() {
     for (run, output) in outputs.iter().enumerate() {
         let text = String::from_utf8_lossy(&output.stderr);
         assert!(
-            text.contains("could not lint Bad.sh: shellcheck failed: broken"),
+            text.contains("could not lint Bad.java: pmd failed: broken"),
             "{run}: {output:?}"
         );
     }

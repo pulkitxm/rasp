@@ -127,7 +127,6 @@ fn a_script_with_such_a_name_is_reported_and_the_others_are_linted() {
             .args(["lint", "--output-format", "concise"])
             .current_dir(dir.path())
             .env("RASP_CACHE_DIR", cache.path())
-            .env_remove("RASP_SHELLCHECK")
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&output.stdout);

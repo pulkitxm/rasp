@@ -98,8 +98,7 @@ impl Reason {
     }
 }
 
-const LINTERS: [&str; 10] = [
-    "shellcheck",
+const LINTERS: [&str; 9] = [
     "go vet",
     "clippy",
     "checkstyle",

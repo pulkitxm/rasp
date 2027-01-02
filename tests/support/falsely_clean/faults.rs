@@ -122,13 +122,6 @@ fn a_project_that_asks_for_another_tflint_is_told() {
 }
 
 #[test]
-fn shellcheck_that_fails_without_a_comment_is_told() {
-    let project = project(&[("run.sh", b"#!/bin/sh\necho a\n")]);
-    stand_in(&project, "shellcheck", "echo '{\"comments\":[]}'; exit 1");
-    assert_refused(&rasp(&project, &["lint"]), "shellcheck");
-}
-
-#[test]
 fn mago_that_says_nothing_is_told() {
     let project = project(&[("index.php", b"<?php\n\n$a = 1;\n")]);
     stand_in(&project, "mago", "exit 0");

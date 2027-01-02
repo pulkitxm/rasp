@@ -1770,12 +1770,12 @@ fn a_dry_run_keeps_what_failed_before_the_fixes_were_tried() {
     use std::os::unix::fs::PermissionsExt as _;
 
     let dir = git_repo();
-    write_files(dir.path(), &[("a.sh", "#!/bin/sh\necho hi\n")]);
+    write_files(dir.path(), &[("a.php", "<?php\necho 1;\n")]);
     let tools = tempfile::tempdir().unwrap();
-    let tool = tools.path().join("shellcheck");
+    let tool = tools.path().join("mago");
     std::fs::write(
         &tool,
-        "#!/bin/sh\ncase \"$*\" in *--version*) echo 'version: 0.11.0'; exit 0 ;; esac\nif [ -z \"$RASP_PREVIEW_DIFF\" ]; then echo broken >&2; exit 3; fi\necho '{\"comments\":[]}'\n",
+        "#!/bin/sh\nif [ -z \"$RASP_PREVIEW_DIFF\" ]; then echo broken >&2; exit 3; fi\necho '{\"issues\":[]}'\n",
     )
     .unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -1785,7 +1785,7 @@ fn a_dry_run_keeps_what_failed_before_the_fixes_were_tried() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .arg("mcp")
         .current_dir(dir.path())
-        .env("RASP_SHELLCHECK", &tool)
+        .env("RASP_MAGO", &tool)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

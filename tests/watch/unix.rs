@@ -47,14 +47,14 @@ fn the_exit_code_says_whether_findings_remain() {
 fn ctrl_c_leaves_no_process_behind() {
     for signal in ["INT", "TERM"] {
         for body in ["sleep 300", "trap '' TERM INT\nsleep 300"] {
-            let project = Project::new(&[("a.sh", "echo 1\n")]);
+            let project = Project::new(&[("a.php", "<?php\necho 1;\n")]);
             let pid = project.outside().join("pid");
             let tool = fake(
                 &project,
-                "shellcheck",
+                "mago",
                 &format!("echo $$ > \"{}\"\n{body}", pid.display()),
             );
-            let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_SHELLCHECK", &tool)]);
+            let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_MAGO", &tool)]);
             let pid = wait_for(&pid).trim().to_owned();
             let alive = || runs(&pid, &[tool.to_str().unwrap()]);
             assert!(alive());
@@ -141,14 +141,14 @@ fn ctrl_c_during_a_burst_stops() {
 
 #[test]
 fn a_check_that_has_not_finished_is_not_a_success() {
-    let project = Project::new(&[("a.sh", "echo 1\n")]);
+    let project = Project::new(&[("a.php", "<?php\necho 1;\n")]);
     let started = project.outside().join("started");
     let tool = fake(
         &project,
-        "shellcheck",
+        "mago",
         &format!("echo run > \"{}\"\nsleep 60", started.display()),
     );
-    let mut watch = project.watch_with(&["--exit-code"], &[("RASP_SHELLCHECK", &tool)]);
+    let mut watch = project.watch_with(&["--exit-code"], &[("RASP_MAGO", &tool)]);
     drop(wait_for(&started));
     assert_eq!(watch.interrupt().code(), Some(2));
 }
@@ -175,29 +175,26 @@ fn a_fix_that_could_not_be_taken_out_is_named() {
     assert!(project.read("src/lib.rs").ends_with("// mine\n"));
 }
 
-const IN_BETWEEN: &str = r#"{"comments":[{"file":"a.sh","line":1,"endLine":1,"column":1,"endColumn":2,"level":"warning","code":2034,"message":"in between","fix":null}]}"#;
+const IN_BETWEEN: &str = r#"{"issues":[{"level":"Warning","code":"x","message":"in between","annotations":[{"kind":"Primary","span":{"file_id":{"path":"a.php"},"start":{"line":1,"column":1},"end":{"line":1,"column":2}}}]}]}"#;
 
 #[test]
 fn a_file_that_a_run_saw_in_between_two_equal_saves_is_checked_again() {
-    let project = Project::new(&[("a.sh", "echo 1\n")]);
+    let project = Project::new(&[("a.php", "<?php\necho 1;\n")]);
     let tool = fake(
         &project,
-        "shellcheck",
+        "mago",
         &format!(
-            "if grep -q 2 a.sh && [ ! -e \"$0.ran\" ]; then\nsleep 1\n: > \"$0.ran\"\necho '{IN_BETWEEN}'\nexit 1\nfi\necho '{{\"comments\":[]}}'"
+            "if grep -q 2 a.php && [ ! -e \"$0.ran\" ]; then\nsleep 1\n: > \"$0.ran\"\necho '{IN_BETWEEN}'\nexit 1\nfi\necho '{{\"issues\":[]}}'"
         ),
     );
     let mut watch = project.watch_with(
         &["--only", "lint"],
-        &[
-            ("RASP_SHELLCHECK", &tool),
-            ("RASP_NO_CACHE", Path::new("1")),
-        ],
+        &[("RASP_MAGO", &tool), ("RASP_NO_CACHE", Path::new("1"))],
     );
     drop(watch.whole_project());
-    project.write("a.sh", "echo 2\n");
+    project.write("a.php", "<?php\necho 2;\n");
     drop(watch.until(|summary| summary.names("in between")));
-    project.write("a.sh", "echo 2\n");
+    project.write("a.php", "<?php\necho 2;\n");
     let again = watch.until(|summary| summary.has(" 0 remaining"));
     assert!(again.has(" 1 fixed"), "{again:?}");
     let nothing = watch.quiet(Duration::from_secs(1));
@@ -206,26 +203,26 @@ fn a_file_that_a_run_saw_in_between_two_equal_saves_is_checked_again() {
 
 #[test]
 fn a_file_saved_again_with_the_same_text_during_a_run_is_checked_again() {
-    let project = Project::new(&[("a.sh", "echo 1\n")]);
+    let project = Project::new(&[("a.php", "<?php\necho 1;\n")]);
     let tool = fake(
         &project,
-        "shellcheck",
+        "mago",
         &format!(
-            "if grep -q 2 a.sh && [ ! -e \"$0.ran\" ]; then\nsleep 1\n: > \"$0.ran\"\nsleep 5\necho '{IN_BETWEEN}'\nexit 1\nfi\necho '{{\"comments\":[]}}'"
+            "if grep -q 2 a.php && [ ! -e \"$0.ran\" ]; then\nsleep 1\n: > \"$0.ran\"\nsleep 5\necho '{IN_BETWEEN}'\nexit 1\nfi\necho '{{\"issues\":[]}}'"
         ),
     );
-    let ran = project.outside().join("shellcheck.ran");
-    let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_SHELLCHECK", &tool)]);
+    let ran = project.outside().join("mago.ran");
+    let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_MAGO", &tool)]);
     drop(watch.whole_project());
-    project.write("a.sh", "echo 2\n");
+    project.write("a.php", "<?php\necho 2;\n");
     let end = Instant::now() + Duration::from_secs(30);
     while !ran.exists() {
         assert!(Instant::now() < end, "the linter never ran");
         std::thread::sleep(Duration::from_millis(10));
     }
-    let copy = project.outside().join("copy.sh");
-    std::fs::write(&copy, "echo 2\n").unwrap();
-    std::fs::rename(&copy, project.path("a.sh")).unwrap();
+    let copy = project.outside().join("copy.php");
+    std::fs::write(&copy, "<?php\necho 2;\n").unwrap();
+    std::fs::rename(&copy, project.path("a.php")).unwrap();
     let after = watch.until(|summary| !summary.has("still linting"));
     assert!(after.has(" 0 remaining"), "{after:?}");
     let nothing = watch.quiet(Duration::from_secs(1));
@@ -234,17 +231,20 @@ fn a_file_saved_again_with_the_same_text_during_a_run_is_checked_again() {
 
 #[test]
 fn a_change_during_a_run_is_not_missed() {
-    let project = Project::new(&[("a.sh", "echo 1\n"), ("b.js", "let b;\n")]);
+    let project = Project::new(&[("a.php", "<?php\necho 1;\n"), ("b.js", "let b;\n")]);
     let started = project.outside().join("started");
     let tool = fake(
         &project,
-        "shellcheck",
-        &format!("echo run >> \"{}\"\nsleep 1\necho '[]'", started.display()),
+        "mago",
+        &format!(
+            "echo run >> \"{}\"\nsleep 1\necho '{{\"issues\":[]}}'",
+            started.display()
+        ),
     );
-    let mut watch = project.watch_with(&["--only", "check,lint"], &[("RASP_SHELLCHECK", &tool)]);
+    let mut watch = project.watch_with(&["--only", "check,lint"], &[("RASP_MAGO", &tool)]);
     drop(watch.whole_project());
     std::fs::remove_file(&started).unwrap();
-    project.write("a.sh", "echo 2\n");
+    project.write("a.php", "<?php\necho 2;\n");
     drop(wait_for(&started));
     project.write("b.js", "debugger;\n");
     project.write("c.js", "debugger;\n");
@@ -256,17 +256,17 @@ fn a_change_during_a_run_is_not_missed() {
 
 #[test]
 fn a_slow_linter_does_not_hold_up_the_summary() {
-    let project = Project::new(&[("a.sh", "echo 1\n")]);
-    let tool = fake(&project, "shellcheck", "sleep 4\necho '[]'");
-    let mut watch = project.watch_with(&["--only", "check,lint"], &[("RASP_SHELLCHECK", &tool)]);
+    let project = Project::new(&[("a.php", "<?php\necho 1;\n")]);
+    let tool = fake(&project, "mago", "sleep 4\necho '{\"issues\":[]}'");
+    let mut watch = project.watch_with(&["--only", "check,lint"], &[("RASP_MAGO", &tool)]);
     drop(watch.next());
     drop(watch.next());
     let saved = Instant::now();
-    project.write("a.sh", "echo 2 \n");
+    project.write("a.php", "<?php\necho 2; \n");
     let quick = watch.next();
     let waited = saved.elapsed();
     assert!(quick.has("still linting"), "{quick:?}");
-    assert!(quick.names("a.sh"), "{quick:?}");
+    assert!(quick.names("a.php"), "{quick:?}");
     assert!(waited < Duration::from_secs(4), "{waited:?}");
     let slow = watch.next();
     assert!(!slow.has("still linting"), "{slow:?}");
@@ -415,25 +415,18 @@ fn a_file_that_is_no_longer_ignored_is_checked_and_not_rewritten() {
 #[test]
 fn a_script_is_linted_together_with_what_it_sources() {
     let project = Project::new(&[
-        ("lib.sh", "export foo=1\n"),
-        ("main.sh", ". ./lib.sh\necho \"$foo\"\n"),
+        ("lib.sh", "#!/bin/sh\nexport foo=1\n"),
+        ("main.sh", "#!/bin/sh\n. ./lib.sh\necho \"$foo\"\n"),
     ]);
-    let runs = project.outside().join("runs");
-    let tool = fake(
-        &project,
-        "shellcheck",
-        &format!(
-            "case \"$*\" in *--version*) echo 'version: 0.11.0'; exit;; esac\necho \"$*\" >> \"{}\"\necho '{{\"comments\":[]}}'",
-            runs.display()
-        ),
-    );
-    let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_SHELLCHECK", &tool)]);
-    drop(watch.whole_project());
-    std::fs::write(&runs, "").unwrap();
-    project.write("main.sh", ". ./lib.sh\necho \"$foo\"\necho 2\n");
-    drop(watch.next());
-    let run = wait_for(&runs);
-    assert!(run.contains("main.sh") && run.contains("lib.sh"), "{run}");
+    let mut watch = project.watch(&["--only", "lint"]);
+    let first = watch.whole_project();
+    assert!(first.has(" 0 remaining"), "{first:?}");
+    project.write("main.sh", "#!/bin/sh\n. ./lib.sh\necho \"$foo\" \"$bar\"\n");
+    let second = watch.until(|summary| summary.names("bar is"));
+    assert!(second.has(" 1 remaining"), "{second:?}");
+    project.write("lib.sh", "#!/bin/sh\nexport bar=1\n");
+    let third = watch.until(|summary| summary.names("foo is"));
+    assert!(third.has(" 1 remaining"), "{third:?}");
 }
 
 #[test]

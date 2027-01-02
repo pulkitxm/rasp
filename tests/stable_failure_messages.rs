@@ -19,9 +19,9 @@ impl Project {
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         let root = dir.path().join("project");
         std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
-        std::fs::write(root.join("deploy.sh"), "#!/bin/sh\nexit 0\n")
+        std::fs::write(root.join("deploy.php"), "<?php\n")
             .unwrap_or_else(|error| panic!("{error}"));
-        let path = dir.path().join("shellcheck");
+        let path = dir.path().join("mago");
         std::fs::write(&path, tool).unwrap_or_else(|error| panic!("{error}"));
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
             .unwrap_or_else(|error| panic!("{error}"));
@@ -38,7 +38,7 @@ impl Project {
             .args(args)
             .arg(".")
             .current_dir(&self.root)
-            .env("RASP_SHELLCHECK", &self.tool)
+            .env("RASP_MAGO", &self.tool)
             .env("RASP_NO_CACHE", "1")
             .env_remove("GITHUB_ACTIONS")
             .output()
@@ -62,7 +62,9 @@ fn a_failure_message_is_the_same_on_every_run_and_verbose_adds_the_rest() {
     for _ in 0..2 {
         assert_eq!(
             failures(&project.lint(&[])),
-            ["shellcheck could not lint deploy.sh: error: the config is broken at tool.yaml:3:1"]
+            [
+                "mago could not lint deploy.php: mago lint failed: error: the config is broken at tool.yaml:3:1"
+            ]
         );
     }
     let report = project.lint(&["--verbose"]);

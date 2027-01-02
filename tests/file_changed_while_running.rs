@@ -6,6 +6,8 @@ use std::process::{Command, Output};
 
 #[path = "support/ended.rs"]
 mod ended;
+#[path = "support/held.rs"]
+mod held;
 #[path = "support/running.rs"]
 mod running;
 #[path = "support/signals.rs"]
@@ -68,36 +70,34 @@ fn fmt_leaves_a_file_saved_while_it_was_being_formatted() {
 #[test]
 fn lint_fix_leaves_a_file_saved_while_it_was_being_linted() {
     let project = tempfile::tempdir().unwrap();
-    let tools = tempfile::tempdir().unwrap();
     let path = project.path().join("a.sh");
-    let source = "#!/bin/sh\necho $1\n";
-    let report = r#"{"comments":[{"file":"a.sh","line":2,"endLine":2,"column":6,"endColumn":8,"level":"info","code":2250,"message":"braces","fix":{"replacements":[{"line":2,"column":7,"endLine":2,"endColumn":7,"replacement":"{"},{"line":2,"column":8,"endLine":2,"endColumn":8,"replacement":"}"}]}}]}"#;
-    for (save, expected) in [
-        ("", "#!/bin/sh\necho ${1}\n"),
-        (
-            "[ -e \"$0.ran\" ] || printf '#!/bin/sh\\nset -eu\\necho $1\\n' > a.sh\n: > \"$0.ran\"\n",
-            "#!/bin/sh\nset -eu\necho $1\n",
-        ),
-    ] {
-        std::fs::write(&path, source).unwrap();
-        let shellcheck = tool(
-            tools.path(),
-            "shellcheck",
-            &format!("{save}cat <<'REPORT'\n{report}\nREPORT\nexit 1"),
-        );
-        let output = rasp(
-            project.path(),
-            &["lint", "--fix"],
-            "RASP_SHELLCHECK",
-            &shellcheck,
-        );
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            expected,
-            "{}",
-            text(&output)
-        );
-    }
+    let source = "#!/bin/sh\necho \"`date`\"\n";
+    let saved = "#!/bin/sh\nset -eu\necho \"`date`\"\n";
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
+        .args(["lint", "--fix"])
+        .current_dir(project.path())
+        .env("RASP_NO_CACHE", "1")
+        .env("NO_COLOR", "1")
+        .env_remove("GITHUB_ACTIONS");
+    std::fs::write(&path, source).unwrap();
+    let output = command.output().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "#!/bin/sh\necho \"$(date)\"\n",
+        "{}",
+        text(&output)
+    );
+    std::fs::write(&path, source).unwrap();
+    let output = held::held(&mut command, "linted scripts", || {
+        std::fs::write(&path, saved).unwrap();
+    });
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        saved,
+        "{}",
+        text(&output)
+    );
 }
 
 fn crate_with_a_name_to_fix(root: &Path) -> (std::path::PathBuf, String) {
@@ -379,35 +379,26 @@ fn cargo_ends_with_rasp_and_leaves_no_lockfile() {
 #[test]
 fn findings_of_a_file_saved_while_it_was_being_linted_are_not_kept_for_its_old_text() {
     let project = tempfile::tempdir().unwrap();
-    let tools = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();
     let path = project.path().join("a.sh");
-    let source = "#!/bin/sh\necho $1\n";
-    let report = r#"{"comments":[{"file":"a.sh","line":2,"endLine":2,"column":6,"endColumn":8,"level":"error","code":2086,"message":"quotes"}]}"#;
-    let shellcheck = tool(
-        tools.path(),
-        "shellcheck",
-        &format!(
-            "if [ ! -e \"$0.ran\" ]; then : > \"$0.ran\"; printf '#!/bin/sh\\n' > a.sh; fi\nif grep -q echo a.sh; then cat <<'REPORT'\n{report}\nREPORT\nexit 1; fi\necho '{{\"comments\":[]}}'"
-        ),
-    );
     let lint = || {
-        std::fs::write(&path, source).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        std::fs::write(&path, "#!/bin/sh\necho $1\n").unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        _ = command
             .arg("lint")
             .current_dir(project.path())
-            .env("RASP_SHELLCHECK", &shellcheck)
             .env("RASP_CACHE_DIR", cache.path())
             .env("NO_COLOR", "1")
             .env_remove("RASP_NO_CACHE")
-            .env_remove("GITHUB_ACTIONS")
-            .output()
-            .unwrap();
-        text(&output)
+            .env_remove("GITHUB_ACTIONS");
+        command
     };
-    assert!(!lint().contains("SC2086"));
+    let first = held::held(&mut lint(), "linting scripts", || {
+        std::fs::write(&path, "#!/bin/sh\n").unwrap();
+    });
+    assert!(!text(&first).contains("SC2086"), "{}", text(&first));
     for run in ["second", "third"] {
-        let output = lint();
+        let output = text(&lint().output().unwrap());
         assert!(output.contains("SC2086"), "{run}: {output}");
     }
 }

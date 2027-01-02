@@ -121,7 +121,6 @@ impl Project {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         for name in [
-            "RASP_SHELLCHECK",
             "RASP_BUF",
             "RASP_CLANG_TIDY",
             "RASP_CHECKSTYLE",
@@ -151,10 +150,10 @@ fn all(output: &Output) -> String {
     )
 }
 
-const SCRIPT: &str = "#!/bin/sh\nrm $1\n";
+const SCRIPT: &str = "<?php\n\necho 1;\n";
 
 fn scripts(count: usize) -> Project {
-    let names: Vec<String> = (0..count).map(|at| format!("run{at}.sh")).collect();
+    let names: Vec<String> = (0..count).map(|at| format!("run{at}.php")).collect();
     let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), SCRIPT)).collect();
     Project::new(&files)
 }
@@ -201,7 +200,7 @@ fn a_wrong_download_is_tried_once_for_all_files() {
     assert!(
         asked[0]
             .0
-            .starts_with("/tools/github.com/koalaman/shellcheck/"),
+            .starts_with("/tools/github.com/carthage-software/mago/"),
         "{asked:?}"
     );
     assert_eq!(leftovers(&project.tools()), Vec::<String>::new());
@@ -210,7 +209,7 @@ fn a_wrong_download_is_tried_once_for_all_files() {
 #[test]
 fn the_tools_of_a_project_are_asked_for_together() {
     let project = Project::new(&[
-        ("run.sh", "echo hi\n"),
+        ("README.md", "# a\n\n[b](b.md)\n"),
         ("main.cpp", "int main() { return 0; }\n"),
         ("app.php", "<?php\n\necho 1;\n"),
     ]);
@@ -234,7 +233,7 @@ fn the_tools_of_a_project_are_asked_for_together() {
     let output = command.env("RASP_LINT_JOBS", "1").output().unwrap();
     let text = all(&output);
     let asked = mirror.asked();
-    for tool in ["shellcheck", "clang_tidy", "mago"] {
+    for tool in ["lychee", "clang_tidy", "mago"] {
         let is_asked = asked.iter().any(|(path, _)| path.contains(tool));
         assert!(is_asked, "{tool}: {asked:?} {text}");
     }
@@ -465,7 +464,7 @@ fn a_tool_without_its_loader_is_named_and_fails_the_run() {
 
     let project = scripts(1);
     let mirror = Mirror::start(|stream, _, _, _| refuse(stream));
-    let binary = project.tools().join("shellcheck-0.12.0/shellcheck");
+    let binary = project.tools().join("mago-1.66.3/mago");
     std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
     std::fs::write(&binary, "#!/no/such/loader\n").unwrap();
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -476,7 +475,7 @@ fn a_tool_without_its_loader_is_named_and_fails_the_run() {
         text.contains("this system does not have /no/such/loader"),
         "{text}"
     );
-    assert!(text.contains("RASP_SHELLCHECK"), "{text}");
+    assert!(text.contains("RASP_MAGO"), "{text}");
 }
 
 #[cfg(unix)]

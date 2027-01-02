@@ -6,6 +6,8 @@ use std::process::Command;
 
 use pause::said;
 
+#[path = "support/held.rs"]
+mod held;
 #[path = "support/pause.rs"]
 mod pause;
 
@@ -445,37 +447,23 @@ fn an_edit_while_clippy_runs_survives_its_fixes() {
     }
 }
 
-#[cfg(unix)]
-fn with_tool(dir: &Path, name: &str, script: &str) -> std::process::Output {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let tool = dir.join("tool.sh");
-    fs::write(&tool, format!("#!/bin/sh\n{script}")).unwrap();
-    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
-    Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--fix", "."])
-        .current_dir(dir)
-        .env(name, &tool)
-        .env("USERS", dir)
-        .env("RASP_NO_CACHE", "1")
-        .env("NO_COLOR", "1")
-        .output()
-        .unwrap()
-}
-
-#[cfg(unix)]
 #[test]
 fn a_fix_that_was_not_saved_because_of_an_edit_is_reported() {
-    let dir = project(&[("a.sh", "#!/bin/sh\necho $1\n")]);
-    let found = r#"{"comments":[{"file":"a.sh","line":2,"endLine":2,"column":6,"endColumn":8,"level":"style","code":2250,"message":"Prefer braces","fix":{"replacements":[{"line":2,"endLine":2,"column":6,"endColumn":8,"insertionPoint":"beforeStart","precedence":1,"replacement":"${1}"}]}}]}"#;
-    let script = format!("echo 'echo mine' >> \"$USERS/a.sh\"\ncat <<'END'\n{found}\nEND\n");
-    let output = with_tool(dir.path(), "RASP_SHELLCHECK", &script);
+    let source = "#!/bin/sh\necho \"`date`\"\n";
+    let dir = project(&[("a.sh", source)]);
+    let edited = format!("{source}echo mine\n");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
+        .args(["lint", "--fix", "."])
+        .current_dir(dir.path())
+        .env("RASP_NO_CACHE", "1")
+        .env("NO_COLOR", "1");
+    let output = held::held(&mut command, "linted scripts", || {
+        fs::write(dir.path().join("a.sh"), &edited).unwrap();
+    });
     let said = said(&output);
     let text = fs::read_to_string(dir.path().join("a.sh")).unwrap();
-    assert!(
-        text.contains("echo mine") && text.contains("echo $1"),
-        "{said}"
-    );
+    assert_eq!(text, edited, "{said}");
     assert!(!output.status.success(), "{said}");
     assert!(said.contains("changed while"), "{said}");
 }

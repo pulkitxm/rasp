@@ -410,9 +410,9 @@ fn findings(project: &Project, env: &[(&OsStr, &OsStr)]) -> usize {
     report["diagnostics"].as_array().unwrap().len()
 }
 
-const SHELLCHECK: &str = r#"#!/bin/sh
+const MAGO: &str = r#"#!/bin/sh
 if [ -n "$NEW" ]; then cp "$NEW" "$OLD"; touch "$OLD.done"; fi
-printf '{"comments":[]}'
+printf '{"issues":[]}'
 "#;
 
 const SLOW_JAVA: &str = r#"#!/bin/sh
@@ -449,15 +449,15 @@ fn a_config_chosen_while_the_run_was_going_on_is_not_mixed_up_with_the_first() {
         ("checkstyle.xml", None, quiet.clone()),
     ] {
         let project = Project::new(&[
-            ("run.sh", "#!/bin/sh\necho a\n"),
+            ("run.php", "<?php\necho 1;\n"),
             ("loud.xml", &loud),
             ("quiet.xml", &quiet),
             ("config/checkstyle/checkstyle.xml", &loud),
         ]);
         project.write("java", SLOW_JAVA);
-        project.write("shellcheck", SHELLCHECK);
+        project.write("mago", MAGO);
         std::fs::set_permissions(
-            project.dir.path().join("shellcheck"),
+            project.dir.path().join("mago"),
             std::fs::Permissions::from_mode(0o755),
         )
         .unwrap();
@@ -466,13 +466,13 @@ fn a_config_chosen_while_the_run_was_going_on_is_not_mixed_up_with_the_first() {
         if let Some(first) = &first {
             project.write(&format!("project/{old}"), first);
         }
-        let shellcheck = project.dir.path().join("shellcheck");
+        let mago = project.dir.path().join("mago");
         let new = project.dir.path().join("new");
-        let shellcheck = ("RASP_SHELLCHECK".as_ref(), shellcheck.as_os_str());
+        let mago = ("RASP_MAGO".as_ref(), mago.as_os_str());
         _ = findings(
             &project,
             &[
-                shellcheck,
+                mago,
                 ("NEW".as_ref(), new.as_os_str()),
                 ("OLD".as_ref(), path.as_os_str()),
             ],
@@ -481,8 +481,8 @@ fn a_config_chosen_while_the_run_was_going_on_is_not_mixed_up_with_the_first() {
             Some(first) => project.write(&format!("project/{old}"), first),
             None => std::fs::remove_file(&path).unwrap(),
         }
-        assert_eq!(findings(&project, &[shellcheck]), 2, "{old}");
-        assert_eq!(findings(&project, &[shellcheck]), 2, "{old}");
+        assert_eq!(findings(&project, &[mago]), 2, "{old}");
+        assert_eq!(findings(&project, &[mago]), 2, "{old}");
     }
 }
 

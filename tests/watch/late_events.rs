@@ -70,39 +70,32 @@ fn a_file_that_only_moved_is_never_fixed() {
 
 #[test]
 fn a_folder_that_was_away_during_a_run_is_checked_again() {
-    let project = Project::new(&[("a.sh", "echo 1\n"), ("sub/b.sh", "echo 2\n")]);
-    let tool = project.outside().join("shellcheck");
+    let project = Project::new(&[("a.c", "int a;\n"), ("sub/b.c", "int b;\n")]);
+    let tool = project.outside().join("clang-tidy");
     let at = |name: &str| project.outside().join(name);
-    let finding = r#"{"file":"sub/b.sh","line":1,"endLine":1,"column":1,"endColumn":2,"level":"warning","code":2034,"message":"still there","fix":null}"#;
-    let script = format!(
-        r#"#!/bin/sh
+    let script = r#"#!/bin/sh
 here="$(dirname "$0")"
-if [ -e .shellcheckrc ] && mkdir "$here/began" 2>/dev/null; then
+case "$*" in *--version*) exit ;; esac
+printf ' "-fdebug-compilation-dir=%s"\n' "$PWD" >&2
+printf '#include <...> search starts here:\nEnd of search list.\n' >&2
+case "$*" in *sub/b.c*) ;; *) exit ;; esac
+if [ -e .clang-tidy ] && mkdir "$here/began" 2>/dev/null; then
     while [ ! -e "$here/away" ]; do sleep 0.02; done
 fi
-case "$*" in
-*sub/b.sh*) ;;
-*)
-    echo '{{"comments":[]}}'
-    exit 0
-    ;;
-esac
-if [ -e sub/b.sh ]; then
-    echo '{{"comments":[{finding}]}}'
-    exit 1
+if [ -e sub/b.c ]; then
+    echo "$PWD/sub/b.c:1:1: warning: still there [bugprone-probe]"
+    exit
 fi
-echo '{{"comments":[]}}'
-echo 'sub/b.sh: openBinaryFile: does not exist' >&2
+echo "error: no such file or directory: 'sub/b.c' [clang-diagnostic-error]"
 mkdir "$here/missed" 2>/dev/null
-exit 2
-"#
-    );
+exit 1
+"#;
     std::fs::write(&tool, script).unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_SHELLCHECK", &tool)]);
+    let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_CLANG_TIDY", &tool)]);
     let first = watch.whole_project();
     assert!(first.names("still there"), "{first:?}");
-    project.write(".shellcheckrc", "disable=SC2086\n");
+    project.write(".clang-tidy", "Checks: 'bugprone-*'\n");
     wait_for(&at("began"));
     while_it_sleeps(&watch, || {
         project.rename("sub", "other");
@@ -117,7 +110,7 @@ exit 2
     if !is_settled(&last) {
         drop(watch.until(is_settled));
     }
-    project.write("a.sh", "echo 3\n");
+    project.write("a.c", "int c;\n");
     let end = watch.until(|summary| summary.has(" remaining"));
     assert!(end.names("still there"), "{end:?}");
     assert!(!end.has("not finished"), "{end:?}");

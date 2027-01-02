@@ -19,7 +19,6 @@ fn lint(root: &std::path::Path, flags: &[&str]) -> Output {
         .args(flags)
         .current_dir(root)
         .env("RASP_NO_CACHE", "1")
-        .env("RASP_SHELLCHECK", root.join("no-shellcheck"))
         .output()
         .unwrap_or_else(|error| panic!("{error}"))
 }
