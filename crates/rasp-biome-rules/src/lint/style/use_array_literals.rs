@@ -11,7 +11,7 @@ use biome_js_syntax::{
 use biome_rowan::{AstNode, AstSeparatedList, BatchMutationExt};
 use biome_rule_options::use_array_literals::UseArrayLiteralsOptions;
 
-use crate::{JsRuleAction, services::semantic::Semantic};
+use crate::{JsRuleAction, ast_utils::starts_unterminated_statement, services::semantic::Semantic};
 
 declare_lint_rule! {
     /// Disallow Array constructors.
@@ -76,8 +76,7 @@ impl Rule for UseArrayLiterals {
     fn run(ctx: &RuleContext<Self>) -> Self::Signals {
         let node = ctx.query();
         let callee = node.callee().ok()?.omit_parentheses();
-        let (reference, name) =
-            global_identifier(&callee.as_any_global_identifier_expression()?)?;
+        let (reference, name) = global_identifier(&callee.as_any_global_identifier_expression()?)?;
         if name.text() != "Array" || ctx.model().binding(&reference).is_some() {
             return None;
         }
@@ -131,6 +130,9 @@ impl Rule for UseArrayLiterals {
         {
             // Ignore useless expression statements.
             // This avoids issues with missing semicolons.
+            return None;
+        }
+        if starts_unterminated_statement(&AnyJsExpression::from(node.clone())) {
             return None;
         }
         let mut mutation = ctx.root().begin();

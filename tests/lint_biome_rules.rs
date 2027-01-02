@@ -515,3 +515,13 @@ fn a_copied_rule_is_explained_by_the_pages_of_biome() {
         assert!(out.contains(place), "{out}");
     }
 }
+
+#[test]
+fn an_array_literal_never_continues_the_line_above() {
+    let text = "const a = b\nArray(1, 2).forEach(a)\n";
+    let repo = Repo::new("useArrayLiterals", "");
+    repo.write("a.js", text);
+    assert_eq!(repo.found().len(), 1);
+    drop(repo.lint(&["--fix", "--fix-suggestions"]));
+    assert_eq!(repo.read("a.js"), text);
+}
