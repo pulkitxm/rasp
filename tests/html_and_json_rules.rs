@@ -1283,3 +1283,26 @@ fn a_heading_has_more_than_one_way_to_its_name() {
     );
     each_found("html-heading-content", &[("<h1><i></i></h1>\n", "1:1")]);
 }
+
+#[test]
+fn a_drawing_with_a_name_needs_no_title() {
+    nothing_found(
+        "html-svg-without-title",
+        &[
+            "<svg><defs></defs><title>Tea</title></svg>\n",
+            "<svg role=\"img\" aria-labelledby=\"a\"><g><title id=\"a\">Tea</title></g></svg>\n",
+            "<svg style=\"display: none\"><path d=\"M0\"/></svg>\n",
+            "<svg><symbol id=\"a\"></symbol></svg>\n",
+            "<span aria-hidden=\"true\"><svg><path d=\"M0\"/></svg></span>\n",
+            "<button aria-label=\"Close\"><svg><path d=\"M0\"/></svg></button>\n",
+        ],
+    );
+    each_found(
+        "html-svg-without-title",
+        &[
+            ("<svg><path d=\"M0\"/></svg>\n", "1:1"),
+            ("<svg><title></title></svg>\n", "1:1"),
+            ("<button><svg><path d=\"M0\"/></svg></button>\n", "1:9"),
+        ],
+    );
+}

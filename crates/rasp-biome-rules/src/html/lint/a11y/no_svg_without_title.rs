@@ -1,12 +1,16 @@
 use biome_analyze::{Rule, RuleDiagnostic, context::RuleContext, declare_lint_rule};
 use biome_console::markup;
 use biome_diagnostics::Severity;
-use biome_html_syntax::{AnyHtmlElement, HtmlAttribute, HtmlElementList, T};
+use biome_html_syntax::{
+    AnyHtmlAttribute, AnyHtmlElement, HtmlAttribute, HtmlElement, HtmlElementList, T,
+};
 use biome_rowan::AstNode;
 use biome_rule_options::no_svg_without_title::NoSvgWithoutTitleOptions;
 
 use crate::html::Aria;
-use crate::html::a11y::is_aria_hidden_true;
+use crate::html::a11y::{
+    get_truthy_aria_hidden_attribute, has_accessible_name, is_aria_hidden_true,
+};
 
 declare_lint_rule! {
     /// Require a supported labeling pattern for non-decorative SVG elements.
@@ -133,17 +137,16 @@ impl Rule for NoSvgWithoutTitle {
             return None;
         }
 
-        if is_aria_hidden_true(&tag_element) {
+        if is_aria_hidden_true(&tag_element) || is_not_shown(node) {
             return None;
         }
 
         // Checks if a `svg` element has a valid `title` element in a childlist
         let html_element = node.as_html_element()?;
-        if html_element.opening_element().is_ok() {
-            let has_valid_title = has_valid_title_element(&html_element.children());
-            if has_valid_title.is_some_and(|bool| bool) {
-                return None;
-            }
+        if html_element.opening_element().is_ok()
+            && has_valid_title_element(&html_element.children())
+        {
+            return None;
         }
 
         if ctx.aria_roles().has_name_required_image_role(node) {
@@ -154,17 +157,11 @@ impl Rule for NoSvgWithoutTitle {
 
             let aria_labelledby_attribute = node.find_attribute_by_name("aria-labelledby");
             if let Some(aria_labelledby_attribute) = aria_labelledby_attribute
-                && let Some(aria_labelledby_html_attribute) =
-                    aria_labelledby_attribute.as_html_attribute()
-                && is_valid_attribute_value(
-                    aria_labelledby_html_attribute,
-                    &html_element.children(),
-                )
-                .unwrap_or(false)
+                && has_target(&aria_labelledby_attribute, node)
             {
                 return None;
             }
-            Some(())
+            (!is_named_or_hidden_around(node)).then_some(())
         } else {
             None
         }
@@ -176,7 +173,7 @@ impl Rule for NoSvgWithoutTitle {
                 rule_category!(),
                 node.syntax().text_trimmed_range(),
                 markup! {
-                    "Alternative text "<Emphasis>"title"</Emphasis>" element cannot be empty"
+                    "Give the svg element a "<Emphasis>"title"</Emphasis>" or an "<Emphasis>"aria-label"</Emphasis>", or hide it with "<Emphasis>"aria-hidden"</Emphasis>"."
                 },
             )
             .note(markup! {
@@ -186,38 +183,68 @@ impl Rule for NoSvgWithoutTitle {
     }
 }
 
-// Checks if the first element of the given `HtmlElementList` is a valid `title` element.
-fn has_valid_title_element(html_child_list: &HtmlElementList) -> Option<bool> {
-    let first_child = html_child_list.into_iter().next()?;
-    let html_element = first_child.as_html_element()?;
-    let opening_element = html_element.opening_element().ok()?;
-    let name = opening_element.name().ok()?;
-    let name_text = name.token_text_trimmed()?;
-    let has_title_name = name_text == "title";
-    if !has_title_name {
-        return Some(false);
-    }
-    let has_child = html_element.children().into_iter().count() > 0;
-    Some(has_child)
+fn has_valid_title_element(html_child_list: &HtmlElementList) -> bool {
+    html_child_list.into_iter().any(|child| {
+        let Some(element) = child.as_html_element() else {
+            return false;
+        };
+        let name = child.name();
+        name.is_some_and(|name| name.trim().eq_ignore_ascii_case("title"))
+            && element.children().into_iter().next().is_some()
+    })
 }
 
-/// Checks if the given attribute is attached to the `svg` element and the attribute value is used by the `id` of the child element.
-fn is_valid_attribute_value(
-    attribute: &HtmlAttribute,
-    html_child_list: &HtmlElementList,
-) -> Option<bool> {
-    let attribute_value = attribute.initializer()?.value().ok()?;
-    let is_used_attribute = html_child_list
-        .into_iter()
-        .filter_map(|child| {
-            let html_element = child.as_html_element()?;
-            let id_attribute = html_element.find_attribute_by_name("id")?;
-            let id_html_attribute = id_attribute.as_html_attribute()?;
-            let child_attribute_value = id_html_attribute.initializer()?.value().ok()?;
-            let is_valid = attribute_value.as_static_value()?.text()
-                == child_attribute_value.as_static_value()?.text();
-            Some(is_valid)
+fn is_not_shown(node: &AnyHtmlElement) -> bool {
+    let Some(element) = node.as_html_element() else {
+        return false;
+    };
+    let style = node.find_attribute_by_name("style");
+    let style = style.and_then(|style| style.as_static_value());
+    let is_off = style.is_some_and(|style| {
+        let style = style.text().to_ascii_lowercase().replace(' ', "");
+        style.contains("display:none")
+    });
+    let mut parts = element.children().into_iter().peekable();
+    let holds_parts_only = parts.peek().is_some()
+        && parts.all(|part| {
+            let name = part.name();
+            name.is_some_and(|name| {
+                let name = name.trim();
+                name.eq_ignore_ascii_case("symbol") || name.eq_ignore_ascii_case("defs")
+            })
+        });
+    is_off || holds_parts_only || node.find_attribute_by_name("hidden").is_some()
+}
+
+fn is_named_or_hidden_around(node: &AnyHtmlElement) -> bool {
+    let around = node.syntax().ancestors().skip(1);
+    around
+        .filter_map(HtmlElement::cast)
+        .filter_map(|element| AnyHtmlElement::from(element).as_any_html_tag_element())
+        .any(|element| {
+            let is_control = matches!(element.tag_name_kind(), Some(T![a] | T![button]));
+            get_truthy_aria_hidden_attribute(&element).is_some()
+                || (is_control && has_accessible_name(&element))
         })
-        .any(|x| x);
-    Some(is_used_attribute)
+}
+
+fn has_target(attribute: &AnyHtmlAttribute, node: &AnyHtmlElement) -> bool {
+    let Some(names) = attribute.as_static_value() else {
+        return true;
+    };
+    let is_inside = |id: &str| {
+        let mut inside = node.syntax().descendants().filter_map(HtmlAttribute::cast);
+        inside.any(|attribute| {
+            let name = attribute
+                .name()
+                .ok()
+                .and_then(|name| name.token_text_trimmed());
+            name.is_some_and(|name| name.text().eq_ignore_ascii_case("id"))
+                && attribute
+                    .as_static_value()
+                    .is_some_and(|value| value.text() == id)
+        })
+    };
+    let mut names = names.text().split_ascii_whitespace();
+    names.any(is_inside)
 }
