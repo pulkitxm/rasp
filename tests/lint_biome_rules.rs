@@ -494,6 +494,20 @@ fn process_is_imported_once_and_only_where_it_is_there() {
 }
 
 #[test]
+fn a_typescript_file_gets_a_default_import_only_in_a_package_of_modules() {
+    let text = "export const words = process.argv;\n";
+    stays_as_it_is("noProcessGlobal", "a.ts", &[text]);
+    let repo = Repo::new("noProcessGlobal", "");
+    repo.write("package.json", "{ \"type\": \"module\" }\n");
+    repo.write("a.ts", text);
+    drop(repo.lint(&["--fix", "--fix-suggestions"]));
+    assert_eq!(
+        repo.read("a.ts"),
+        format!("import process from \"node:process\";\n{text}")
+    );
+}
+
+#[test]
 fn use_strict_is_not_added_to_a_file_that_then_no_longer_parses() {
     stays_as_it_is(
         "useStrictMode",
@@ -546,6 +560,8 @@ fn a_function_that_is_used_as_a_class_stays_a_function() {
         &[
             "Shop.mockImplementation(function () { return shop; });\n",
             "const Shop = vi.fn(function () { return shop; });\n",
+            "export const Shop = function () { return shop; };\n",
+            "proxyquire(\"./street\", { \"./shop\": function () { return shop; } });\n",
         ],
     );
 }

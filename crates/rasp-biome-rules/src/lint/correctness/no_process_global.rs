@@ -1,6 +1,6 @@
 use crate::JsRuleAction;
 use crate::services::semantic::Semantic;
-use crate::utils::module_kind::takes_an_import;
+use crate::utils::module_kind::takes_a_default_import;
 use biome_analyze::{
     FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
 };
@@ -100,7 +100,7 @@ impl Rule for NoProcessGlobal {
         let root = ctx.root();
         let is_first = first_process(&root, ctx.model())
             .is_some_and(|first| first == *ctx.query().syntax());
-        if !is_first || !takes_an_import(&root, ctx.file_path()) || asks_for_process(&root) {
+        if !is_first || !takes_a_default_import(&root, ctx.file_path()) || asks_for_process(&root) {
             return None;
         }
         let top_level_statement = ctx

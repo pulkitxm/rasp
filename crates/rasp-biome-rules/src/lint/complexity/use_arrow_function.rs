@@ -1,6 +1,6 @@
 use crate::{
     JsRuleAction,
-    services::{constructed::Constructed, semantic::Semantic},
+    services::{constructed::{Constructed, names_of}, semantic::Semantic},
 };
 use biome_analyze::{
     FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
@@ -295,16 +295,36 @@ fn ends_in_a_line_comment(function: &JsFunctionExpression) -> bool {
 }
 
 fn stands_in_for_a_class(function: &JsFunctionExpression) -> bool {
-    const MOCKS: [&str; 3] = ["fn", "mockImplementation", "mockImplementationOnce"];
-    function
-        .syntax()
-        .parent()
-        .and_then(|list| list.grand_parent())
-        .and_then(JsCallExpression::cast)
-        .and_then(|call| call.callee().ok())
-        .and_then(|callee| callee.as_js_static_member_expression()?.member().ok())
-        .and_then(|member| member.value_token().ok())
-        .is_some_and(|name| MOCKS.contains(&name.text_trimmed()))
+    const TAKES_A_CLASS: [&str; 3] = ["fn", "mockImplementation", "mockImplementationOnce"];
+    const TAKES_MODULES: [&str; 3] = ["doMock", "mock", "proxyquire"];
+    let has_name_of_a_class = || {
+        names_of(function.syntax())
+            .iter()
+            .any(|name| name.text().starts_with(char::is_uppercase))
+    };
+    let is_mock = || {
+        let mut calls = function
+            .syntax()
+            .ancestors()
+            .filter_map(JsCallExpression::cast);
+        let nearest = calls.next();
+        let takes_it = nearest.as_ref().is_some_and(|call| {
+            let list = function.syntax().grand_parent();
+            let is_argument = list.is_some_and(|list| {
+                list.parent().as_ref() == Some(call.syntax())
+            });
+            is_argument && is_call_of(call, &TAKES_A_CLASS)
+        });
+        takes_it || nearest.into_iter().chain(calls).any(|call| is_call_of(&call, &TAKES_MODULES))
+    };
+    has_name_of_a_class() || is_mock()
+}
+
+fn is_call_of(call: &JsCallExpression, names: &[&str]) -> bool {
+    call.callee()
+        .ok()
+        .and_then(|callee| callee.syntax().last_token())
+        .is_some_and(|name| names.contains(&name.text_trimmed()))
 }
 
 fn has_a_parameter_twice(function: &JsFunctionExpression) -> bool {

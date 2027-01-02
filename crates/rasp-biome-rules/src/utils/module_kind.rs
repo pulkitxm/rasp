@@ -33,9 +33,13 @@ pub(crate) fn module_kind(root: &AnyJsRoot, path: &Utf8Path) -> ModuleKind {
     }
 }
 
-pub(crate) fn takes_an_import(root: &AnyJsRoot, path: &Utf8Path) -> bool {
-    path.extension() != Some("cjs")
-        && (has_module_syntax(root) || module_kind(root, path) == ModuleKind::EsModule)
+pub(crate) fn takes_a_default_import(root: &AnyJsRoot, path: &Utf8Path) -> bool {
+    match path.extension() {
+        Some("cjs" | "cts") => false,
+        Some("mjs" | "mts") => true,
+        Some("ts" | "tsx") => is_a_module_by_its_package(path) == Some(true),
+        _ => has_module_syntax(root) || module_kind(root, path) == ModuleKind::EsModule,
+    }
 }
 
 fn has_module_syntax(root: &AnyJsRoot) -> bool {

@@ -76,7 +76,7 @@ fn inherited(call: JsSyntaxNode) -> Vec<TokenText> {
         .collect()
 }
 
-fn names_of(function: &JsSyntaxNode) -> Vec<TokenText> {
+pub(crate) fn names_of(function: &JsSyntaxNode) -> Vec<TokenText> {
     let mut names = Vec::new();
     let mut at = function.clone();
     while let Some(parent) = at.parent() {
