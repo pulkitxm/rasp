@@ -473,11 +473,11 @@ fn add_variables(
     all: &mut Vec<u8>,
     node: &Node,
     named: &[Arc<Named>],
-    tools: &Tools,
+    (tools, is_early): (&Tools, bool),
     notes: &mut Notes,
 ) {
     const CI: &str = "CI";
-    let (has_java, has_node) = (tools.contains_key("java"), tools.contains_key("node"));
+    let [has_java, has_node] = ["java", "node"].map(|name| is_early || tools.contains_key(name));
     let in_the_task = variables_of_the_task(node);
     let starts: Names = named
         .iter()
@@ -641,7 +641,7 @@ impl Machine {
         loaded: &Loaded,
         (node, own): (&Node, Option<&Own>),
         read: &[(&Path, &Content)],
-        brought: &[&Brought],
+        (brought, is_early): (&[&Brought], bool),
         notes: &mut Notes,
     ) -> Option<Self> {
         let around = &loaded.around;
@@ -673,7 +673,7 @@ impl Machine {
             seen.extend(part.as_bytes());
             seen.push(0);
         }
-        add_variables(&mut seen, node, &named, &tools, notes);
+        add_variables(&mut seen, node, &named, (&tools, is_early), notes);
         for called in &called {
             called.add_to(&mut seen);
         }
@@ -683,7 +683,7 @@ impl Machine {
             asked.add(&named.asked);
         }
         seen.extend(repository::state(&node.dir, &asked));
-        for file in chosen::settings_above(node, &tools) {
+        for file in chosen::settings_above(node, &tools, is_early) {
             notes.file_at(Part::Around, &file, || super::place_of(&loaded.root, &file));
             programs::add_file(around, &mut seen, &file);
         }

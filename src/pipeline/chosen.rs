@@ -32,13 +32,14 @@ const AT_HOME: [(&str, &str, &str, &[&str]); 2] = [
     ),
 ];
 
-pub(super) fn settings_above(node: &Node, tools: &Tools) -> Vec<PathBuf> {
-    let has_a_tool = tools
-        .iter()
-        .any(|(name, tool)| !SHELLS.contains(&name.as_str()) && tool.was_found());
+pub(super) fn settings_above(node: &Node, tools: &Tools, is_early: bool) -> Vec<PathBuf> {
+    let has_a_tool = is_early
+        || tools
+            .iter()
+            .any(|(name, tool)| !SHELLS.contains(&name.as_str()) && tool.was_found());
     let wanted = ABOVE
         .iter()
-        .filter(|(tool, _)| tools.contains_key(*tool))
+        .filter(|(tool, _)| is_early || tools.contains_key(*tool))
         .flat_map(|(_, files)| files.iter())
         .chain(ABOVE_FOR_ALL.iter().filter(|_| has_a_tool));
     let wanted: Vec<&str> = wanted.copied().collect();

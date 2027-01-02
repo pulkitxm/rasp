@@ -1091,8 +1091,11 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     variables, and the system, its version and the processor. So the same script
     on the same kind of machine reuses the results, and a changed script runs
     both tasks again. When another task behind them has to run, rasp starts the
-    installing task first, so that the program is there. A program that is
-    already there always counts by what it contains.
+    installing task first, so that the program is there. rasp cannot know what a
+    missing program reads, so <code>CI</code>, <code>JAVA_HOME</code> and every
+    file that chooses a version, such as <code>.tool-versions</code> or{" "}
+    <code>.nvmrc</code>, count there for each task behind the installing task. A
+    program that is already there always counts by what it contains.
   </p>
   <p>Some results are left out there on purpose, and the tasks run again:</p>
   <ul>

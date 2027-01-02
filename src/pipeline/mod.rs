@@ -798,7 +798,8 @@ fn look_at_the_machine(
         .chain(beyond)
         .collect();
     let task = (node, own);
-    Machine::look(ring.cache, ring.loaded, task, &read, ring.brought, notes)
+    let brought = (ring.brought, ring.system.is_some());
+    Machine::look(ring.cache, ring.loaded, task, &read, brought, notes)
 }
 
 fn node_key(

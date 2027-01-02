@@ -72,6 +72,10 @@ impl Machine {
     }
 
     fn rasp(&self, args: &[&str]) -> String {
+        self.rasp_with(args, &[])
+    }
+
+    fn rasp_with(&self, args: &[&str], env: &[(&str, &str)]) -> String {
         let of_the_system: Vec<PathBuf> = if cfg!(windows) {
             let has_one = |folder: &PathBuf| {
                 let mut names = PROGRAMS.iter();
@@ -99,6 +103,7 @@ impl Machine {
             .env_remove("GITHUB_ACTIONS")
             .env_remove("GITHUB_STEP_SUMMARY")
             .env_remove("RASP_CACHE_DIR")
+            .envs(env.iter().copied())
             .output()
             .unwrap();
         let [said, errors] = [out.stdout, out.stderr].map(|text| String::from_utf8(text).unwrap());
@@ -639,6 +644,48 @@ const IN_A_PACKAGE: [(&str, &str); 6] = [
     ("lib/package.json", "{ \"name\": \"lib\" }\n"),
     ("lib/a.js", "export const a = 1;\n"),
 ];
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_chooses_a_version_counts_while_the_program_is_missing() {
+    for (chooses, says) in [
+        (".tool-versions", "echo 1"),
+        (".java-version", "java -version || true"),
+    ] {
+        let install = INSTALL.replace("echo 1", says);
+        let chooses = format!("app/{chooses}");
+        let files = [
+            IN_A_PACKAGE[0],
+            ("install.sh", install.as_str()),
+            IN_A_PACKAGE[2],
+            (chooses.as_str(), "1\n"),
+        ];
+        let first = Machine::new(&files);
+        first.run("check").all_ran(&BOTH);
+        let same = Machine::with_the_cache_of(&first, &files);
+        same.run("check").all_cached(&BOTH);
+        assert_eq!(same.installs(), 0);
+        let other = Machine::with_the_cache_of(&first, &files);
+        other.write(&chooses, "2\n");
+        other.run("check").all_ran(&BOTH);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_build_server_counts_while_the_program_that_starts_node_is_missing() {
+    let install = INSTALL.replace("echo 1", "node --version || true");
+    let files = [FILES[0], ("install.sh", install.as_str()), FILES[2]];
+    let run =
+        |machine: &Machine, ci: &str| Said(machine.rasp_with(&["run", "check"], &[("CI", ci)]));
+    let first = Machine::new(&files);
+    run(&first, "one").all_ran(&BOTH);
+    let same = Machine::with_the_cache_of(&first, &files);
+    run(&same, "one").all_cached(&BOTH);
+    assert_eq!(same.installs(), 0);
+    let other = Machine::with_the_cache_of(&first, &files);
+    run(&other, "two").all_ran(&["check"]);
+}
 
 #[cfg(unix)]
 #[test]
