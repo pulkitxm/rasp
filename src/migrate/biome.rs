@@ -425,6 +425,7 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> (Table, Table
     }
     unknown(base, "", source);
     let mut overrides = Vec::new();
+    let mut changed: BTreeSet<&str> = BTreeSet::new();
     let places = [config.pointer("/files"), config.pointer("/linter")];
     let (files, exclude) = of_biome(places.into_iter().flatten());
     let everywhere = rules.clone();
@@ -455,7 +456,11 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> (Table, Table
                 is_explicit: false,
             };
             let now = in_force.get(name).unwrap_or(&off);
-            if settings.get(name).unwrap_or(&off).level != now.level {
+            let known = settings.get(name).unwrap_or(&off);
+            let differs =
+                known.level != now.level || (now.level != "off" && known.options != now.options);
+            if differs || (changed.contains(name) && names_rule(item, name)) {
+                _ = changed.insert(*name);
                 missing.add(name, now, in_force, &mut rules, source);
             }
         }
@@ -492,6 +497,14 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> (Table, Table
         put(&mut table, "plugins", Value::Array(all));
     }
     (table, natives.table())
+}
+
+fn names_rule(item: &Json, name: &str) -> bool {
+    let groups = item.pointer("/linter/rules").and_then(Json::as_object);
+    groups
+        .into_iter()
+        .flatten()
+        .any(|(_, rules)| rules.get(name).is_some())
 }
 
 fn like_biome(rule: &str, level: &str) -> Value {

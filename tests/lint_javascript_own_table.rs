@@ -905,3 +905,32 @@ fn a_linter_that_is_off_does_not_delete_the_rest_of_the_biome_config() {
         assert!(repo.exists("biome.json"), "{rest}:\n{out}");
     }
 }
+
+#[test]
+fn an_override_of_biome_that_changes_options_or_turns_a_rule_on_again_moves_too() {
+    let biome = r#"{
+  "linter": { "rules": { "preset": "none",
+    "style": { "useFilenamingConvention": { "level": "error", "options": { "filenameCases": ["PascalCase", "kebab-case"] } } },
+    "suspicious": { "noVar": "error" } } },
+  "overrides": [
+    { "includes": ["src/**"], "linter": { "rules": { "suspicious": { "noVar": "off" } } } },
+    { "includes": ["src/new/**"], "linter": { "rules": { "suspicious": { "noVar": "error" } } } },
+    { "includes": ["src/pages/**"], "linter": { "rules": { "style": { "useFilenamingConvention": { "level": "error", "options": { "filenameCases": ["kebab-case"] } } } } } }
+  ],
+  "assist": { "enabled": false }, "formatter": { "enabled": false }
+}
+"#;
+    let repo = Repo::new(&[
+        ("biome.json", biome),
+        ("src/old.js", VAR),
+        ("src/new/a.js", VAR),
+        ("src/pages/Home.js", "export const a = 1;\n"),
+    ]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = repo.run(&["lint", "--format", "json"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("src/new/a.js"), "{out}");
+    assert!(out.contains("src/pages/Home.js"), "{out}");
+    assert!(!out.contains("src/old.js"), "{out}");
+}
