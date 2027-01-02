@@ -199,6 +199,29 @@ describe("published versions never change", () => {
     );
   });
 
+  test("fails when the published index is gone", async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch: () => new Response("", { status: 404 }),
+    });
+    const dir = folder();
+    writeFileSync(join(dir, "index.json"), JSON.stringify({ index: "{}" }));
+    const check = Bun.spawn(
+      [
+        "node",
+        join(import.meta.dir, "../scripts/doctor.mjs"),
+        "check-published",
+        dir,
+        `http://127.0.0.1:${server.port}/index.json`,
+      ],
+      { stderr: "pipe" },
+    );
+    const code = await check.exited;
+    server.stop(true);
+    expect(code).toBe(1);
+    expect(await new Response(check.stderr).text()).toContain("is gone");
+  });
+
   test("refuses an index whose serial does not go up", () => {
     const published = buildIndex(packs(), now);
     expect(changedReleases(published, buildIndex(packs(), now))).toEqual([
