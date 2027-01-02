@@ -210,9 +210,9 @@ rules = { debug-leftovers = "off" }`}</code></pre>
     <code>shellcheck/SC2086</code>. Their levels go in the same{" "}
     <code>[rules]</code> table, either one rule at a time or for a whole family
     such as <code>sqruff = "warn"</code>. ruff and oxlint are the exception: set
-    their levels in their own files, <code>ruff.toml</code> or{" "}
-    <code>[lint.python]</code> for ruff and <code>.oxlintrc.json</code> for
-    oxlint. See <a href="/docs/configuration/#rules">Configuration</a>.
+    their levels in <code>[lint.python]</code> or <code>ruff.toml</code> for
+    ruff, and in <code>[lint.javascript]</code> or <code>.oxlintrc.json</code>{" "}
+    for oxlint. See <a href="/docs/configuration/#rules">Configuration</a>.
   </p>
 
   <h2>Related</h2>

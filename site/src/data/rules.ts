@@ -730,7 +730,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "css-unknown-at-rules": {
     flags: [
-      "At-rules that are not part of CSS, mostly typing mistakes. The at-rules of Tailwind CSS, such as `@apply`, `@theme` and `@utility`, are known.",
+      "At-rules that are not part of CSS, mostly typing mistakes. The at-rules of Tailwind CSS 4, such as `@apply`, `@theme` and `@utility`, are known. Older ones, such as `@tailwind` and `@screen`, are not.",
     ],
     example: {
       path: "app.css",

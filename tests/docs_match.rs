@@ -173,3 +173,13 @@ fn the_help_says_what_happens_without_a_list() {
     let from = option("ci import", "--from");
     assert!(from.contains("no job rasp can import"), "{from}");
 }
+
+#[test]
+fn the_pages_name_the_tables_of_actionlint_and_oxlint() {
+    let languages = text("site/src/pages/docs/languages.astro");
+    assert_eq!(
+        languages.matches("actionlint.yaml").count(),
+        languages.matches("`[lint.actions]`").count()
+    );
+    assert!(text("site/src/pages/docs/rules/index.astro").contains("[lint.javascript]"));
+}
