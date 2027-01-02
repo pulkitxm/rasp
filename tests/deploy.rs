@@ -52,8 +52,7 @@ fn wait_until(what: &str, is_so: impl Fn() -> bool) {
 
 fn state(project: &Project) -> Value {
     let said = project.passes(&["deploy", "--status", "--json"]);
-    let document = said.split("\nShowed").next().unwrap();
-    serde_json::from_str::<Value>(document).unwrap()[0].clone()
+    serde_json::from_str::<Value>(&said).unwrap()[0].clone()
 }
 
 #[test]

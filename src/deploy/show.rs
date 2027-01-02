@@ -216,8 +216,10 @@ pub(super) fn status(loaded: &Loaded, name: Option<&str>, as_json: bool) -> Resu
     }
     if as_json {
         writeln!(out, "{}", serde_json::to_string_pretty(&told)?)?;
+        crate::footer::say_beside_data("Showed what is out");
+    } else {
+        crate::footer::say("Showed what is out");
     }
-    crate::footer::say("Showed what is out");
     Ok(ExitCode::SUCCESS)
 }
 
