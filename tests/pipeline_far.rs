@@ -2171,6 +2171,54 @@ const ON_THE_WAY: &[Case] = &[
         ..APP
     },
     Case {
+        name: "dotnet: a property and the folder of the solution",
+        at: "src",
+        files: &[
+            ("src/Shop.sln", "\n"),
+            (
+                "src/App/App.csproj",
+                "<Project>\n  <ItemGroup>\n    <ProjectReference Include=\"$(LibDir)/Lib.csproj\" />\n    <ProjectReference Include=\"$(SolutionDir)../more/More.csproj\" />\n  </ItemGroup>\n</Project>\n",
+            ),
+            (
+                "src/Directory.Build.props",
+                "<Project>\n  <PropertyGroup>\n    <LibDir>$(MSBuildThisFileDirectory)../lib</LibDir>\n  </PropertyGroup>\n</Project>\n",
+            ),
+            ("lib/Lib.csproj", "<Project />\n"),
+            ("lib/a.cs", "1\n"),
+            ("more/More.csproj", "<Project />\n"),
+            ("more/a.cs", "1\n"),
+        ],
+        changes: &["lib/a.cs", "more/a.cs"],
+        ..APP
+    },
+    Case {
+        name: "npm workspace with a broken member",
+        files: &[
+            (
+                "package.json",
+                "{\"name\": \"top\", \"workspaces\": [\"packages/**\"]}\n",
+            ),
+            (
+                "packages/a/package.json",
+                "{\"name\": \"a\", \"dependencies\": {\"b\": \"*\"}}\n",
+            ),
+            (
+                "packages/b/package.json",
+                "{\"name\": \"b\", \"dependencies\": {\"c\": \"*\"}}\n",
+            ),
+            ("packages/deep/c/package.json", "{\"name\": \"c\"}\n"),
+            ("packages/d/package.json", "{\"name\": \"d\"}\n"),
+            ("packages/broken/package.json", "{\"name\": \n"),
+        ],
+        changes: &[
+            "packages/b/index.js",
+            "packages/deep/c/index.js",
+            "packages/broken/index.js",
+        ],
+        keeps: &["packages/d/index.js"],
+        ..IN_A
+    },
+    Case {
         name: "xcode: a folder on one line",
         files: &[
             (
@@ -2782,4 +2830,39 @@ fn a_pipe_among_the_sources_does_not_stop_rasp() {
     assert!(made.unwrap().success());
     let said = run(dir.path(), &["run", "test"]);
     assert!(said.contains("1 passed"), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_behind_a_link_is_followed_where_it_leads_to_something_new() {
+    let dir = project(&[
+        ("app/a.txt", "1\n"),
+        ("left/a.txt", "1\n"),
+        ("far/a.txt", "1\n"),
+        ("left/node_modules/big/a.txt", "1\n"),
+        ("store/node_modules/tool/a.txt", "1\n"),
+        ("other/a.txt", "1\n"),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"git --version\"\ncache = true\ncwd = \"app\"\n",
+        ),
+    ]);
+    let link = |target: &str, at: &str| {
+        std::os::unix::fs::symlink(target, dir.path().join(at)).unwrap();
+    };
+    link("../left", "app/left");
+    link("../far", "left/far");
+    link("../left", "far/back");
+    link("..", "far/top");
+    link("../store/node_modules/tool", "left/tool");
+    let again = |path: &str| {
+        write(dir.path(), path, "2\n");
+        !is_cached(&run(dir.path(), &["run", "test"]), "test")
+    };
+    assert!(!is_cached(&run(dir.path(), &["run", "test"]), "test"));
+    assert!(is_cached(&run(dir.path(), &["run", "test"]), "test"));
+    assert!(again("left/a.txt"));
+    assert!(again("far/a.txt"));
+    assert!(!again("store/node_modules/tool/a.txt"));
+    assert!(!again("other/a.txt"));
 }

@@ -468,6 +468,13 @@ impl Reader<'_> {
                 self.texts.push((path, text));
             }
         }
+        self.texts.sort_by_key(|(path, _)| {
+            let is_shared = above::is_of_dot_net(path);
+            (!is_shared, is_shared.then(|| path.components().count()))
+        });
+        if let Some(solution) = self.solution_of_dot_net() {
+            drop(self.properties.insert("SolutionDir".to_owned(), solution));
+        }
         self.look_above();
         let texts = std::mem::take(&mut self.texts);
         for (path, text) in &texts {
