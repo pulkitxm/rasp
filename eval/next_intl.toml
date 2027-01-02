@@ -22,6 +22,16 @@ change = '[^:]+: 500 -> 404'
 why = "an address whose unknown language looks like the name of a file made the page fail with next-intl, and is not found now"
 
 [[refusal]]
+project = "compose-yogi"
+line = "next-intl 3 sends each visitor a language cookie"
+why = "It uses next-intl 3, which sends other headers than version 4 and rasp. With --force every page is the same, and only the language cookie and the links in the header of a redirect differ."
+
+[[refusal]]
+project = "resume-builder"
+line = "next-intl 3 sends each visitor a language cookie"
+why = "It uses next-intl 3, which sends other headers than version 4 and rasp. With --force every page is the same, and only the language cookie and the links in the header of a redirect differ."
+
+[[refusal]]
 project = "mown"
 line = "en has no translation of \\d+ texts"
 why = "One language lacks texts. next-intl shows their keys and rasp would show the source language, so the missing texts have to be added first."

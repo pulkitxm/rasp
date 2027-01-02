@@ -195,6 +195,10 @@ export const sections = (recorded: string): Section[] => {
                 "Mostly a test that replaces a part of next-intl. Change it to the new name",
               ],
               [
+                "next-intl 3 sends each visitor a language cookie",
+                "Update to next-intl 4 first, which sends it only when a visitor uses another language than the one of the browser. Or add `--force` when this cookie and the `link` header of a redirect do not matter to you",
+              ],
+              [
                 "the Pages Router is not supported",
                 "Stay with next-intl, or move the page to the `app` folder first",
               ],
@@ -213,10 +217,6 @@ export const sections = (recorded: string): Section[] => {
               [
                 "this file is new",
                 "Your app had no proxy. The new one sends visitors to the address of their language",
-              ],
-              [
-                "next-intl 3 set the language cookie on each visit",
-                "Now it is set only when a visitor uses another language than the one of the browser, as in next-intl 4. To keep it longer than the session, give `cookie` a `max-age`",
               ],
               [
                 "`now` is dropped",

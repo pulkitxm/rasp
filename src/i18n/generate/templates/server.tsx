@@ -47,7 +47,8 @@ const requestedLocale = cache(async (): Promise<Locale> => {
 });
 
 export async function getLocale(): Promise<Locale> {
-  return asked(request().locale) ?? requestedLocale();
+  const { locale } = request();
+  return locale ? (asked(locale) ?? defaultLocale) : requestedLocale();
 }
 
 export async function getTimeZone(): Promise<string> {
@@ -61,7 +62,7 @@ export async function getNow(): Promise<Date> {
 }
 
 const language = cache(async (named: GivenLocale | undefined) => {
-  const locale = asked(named) ?? (await getLocale());
+  const locale = asked(named) ?? (named && isRouted ? defaultLocale : await getLocale());
   const { default: messages } = await load[locale]();
   return { ...handlers, locale, messages, timeZone: await getTimeZone() };
 });

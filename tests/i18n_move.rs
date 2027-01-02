@@ -807,7 +807,7 @@ fn the_404_of_next_intl_3_without_a_language_stays() {
         "\"next-intl\": \"4.17.5\"",
         "\"next-intl\": \"^3.4.0\"",
     );
-    drop(app.moves());
+    drop(app.forces());
     let config = app.read("rasp.toml");
     assert!(
         config.contains("unknown-locale = \"not-found\""),
@@ -1173,8 +1173,8 @@ fn code_in_folders_with_the_name_of_an_output_moves_too() {
 }
 
 #[test]
-fn the_other_cookie_of_version_3_is_named() {
-    let line = "package.json:11 next-intl 3 set the language cookie on each visit";
+fn the_other_headers_of_version_3_stop_the_move() {
+    let line = "package.json:11 next-intl 3 sends each visitor a language cookie";
     let app = App::new();
     assert!(!app.moves().contains(line));
     let app = App::new();
@@ -1183,6 +1183,7 @@ fn the_other_cookie_of_version_3_is_named() {
         "\"next-intl\": \"4.17.5\"",
         "\"next-intl\": \"^3.26.3\"",
     );
-    let out = app.moves();
+    drop(app.refuses(line));
+    let out = app.forces();
     assert!(out.contains(line), "{out}");
 }

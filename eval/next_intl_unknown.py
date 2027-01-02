@@ -14,6 +14,12 @@ import next_intl
 FIXTURE = next_intl.HERE.parent / "tests/fixtures/next-intl-app"
 LAYOUT, REQUEST = "src/app/[locale]/layout.tsx", "src/i18n/request.ts"
 CHECK = "  if (!hasLocale(routing.locales, locale)) notFound();\n"
+METADATA = """export async function generateMetadata() {
+  const t = await getTranslations("Nav");
+  return { title: t("home") };
+}
+
+"""
 IMPORTS = """import { hasLocale } from "next-intl";
 import { getRequestConfig } from "next-intl/server";
 import { notFound } from "next/navigation";
@@ -72,6 +78,26 @@ export default async function Cart({{ params }}: {{ params: Promise<{{ locale: s
 {CHECK}  return <p>cart {{locale}}</p>;
 }}
 """
+STATIC = """import type { Metadata } from "next";
+import { useTranslations } from "next-intl";
+import { getTranslations, setRequestLocale } from "next-intl/server";
+import { use } from "react";
+
+type Props = { params: Promise<{ locale: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale: locale as "en", namespace: "Nav" });
+  return { title: t("home") };
+}
+
+export default function Page({ params }: Props) {
+  const { locale } = use(params);
+  setRequestLocale(locale as "en");
+  const t = useTranslations("Nav");
+  return <p>{t("cart")} {locale}</p>;
+}
+"""
 TOP = """import type { ReactNode } from "react";
 
 export default function Top({ children }: { children: ReactNode }) {
@@ -110,10 +136,12 @@ FORMS = {
     "layout": {},
     "layout-not-found": LOST,
     "page": {"src/app/[locale]/cart/page.tsx": CART},
+    "static-pages": {f"src/app/[locale]/{page}page.tsx": STATIC for page in ("", "about/", "cart/")},
     "default-language": {},
     "version-3": {REQUEST: VERSION_3},
 }
-CHECKED_BY_LAYOUT = ("layout", "layout-not-found")
+CHECKED_BY_LAYOUT = ("layout", "layout-not-found", "static-pages")
+NEXT_WITHOUT_ROOT_PARAMS = "16.2.6"
 OLD_PACKAGES = {
     "dependencies": {"next": "14.2.35", "next-intl": "3.26.5", "react": "18.3.1", "react-dom": "18.3.1"},
     "devDependencies": {"@types/node": "20.19.9", "@types/react": "18.3.23", "typescript": "5.9.2"},
@@ -147,12 +175,19 @@ def write(name, folder):
             text = text.replace("setRequestLocale(locale)", 'setRequestLocale(locale as "en")')
     if name == "request-locale-nested":
         text = text.replace("<html lang={locale}>\n      <body>", "<div>").replace("</body>\n    </html>", "</div>")
+    if name == "static-pages":
+        text = text.replace(METADATA, "").replace("getTranslations, ", "")
     layout.write_text(text, "utf-8")
     for path, content in FORMS[name].items():
         (folder / path).parent.mkdir(parents=True, exist_ok=True)
         (folder / path).write_text(content, "utf-8")
     if name == "version-3":
         as_version_3(folder)
+    if name == "static-pages":
+        package = json.loads((folder / "package.json").read_text("utf-8"))
+        package["dependencies"]["next"] = NEXT_WITHOUT_ROOT_PARAMS
+        package["devDependencies"] = OLD_PACKAGES["devDependencies"] | {"@types/react": "19.3.4"}
+        (folder / "package.json").write_text(json.dumps(package, indent=2) + "\n", "utf-8")
 
 
 def as_version_3(folder):
@@ -213,7 +248,8 @@ def compare(name, rasp, work, is_again):
             before_the_move(name, place, env, log)
         before = json.loads((place / "before.json").read_text("utf-8"))
         write(name, folder)
-        done = subprocess.run([rasp, "i18n", "migrate", "--write"], cwd=folder, capture_output=True, text=True, check=False)
+        forced = ["--force"] if name == "version-3" else []
+        done = subprocess.run([rasp, "i18n", "migrate", "--write", *forced], cwd=folder, capture_output=True, text=True, check=False)
         if done.returncode:
             return f"refused\n{done.stdout}{done.stderr}", {}
         after = answers(folder, env, log)

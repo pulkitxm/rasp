@@ -108,8 +108,8 @@ pub(crate) fn run(args: &MigrateArgs) -> Result<ExitCode> {
         found.check_formats(&sources, &resolver, &config.i18n.generate.formats);
     }
     if is_version_3 && app.segment.is_some() {
-        let what = "next-intl 3 set the language cookie on each visit and kept it for a year: as in next-intl 4, it is now set only when the language is not the one of the browser, and ends with the session unless `cookie` has a `max-age`; a redirect no longer names the other languages in a `link` header";
-        found.lose(Lost::told(&package, line_of(&text, "\"next-intl\""), what));
+        let what = "next-intl 3 sends each visitor a language cookie for a year, and a redirect names the other languages in a `link` header; next-intl 4 and rasp do neither: update to next-intl 4 first, or add --force if only these two headers differ for you";
+        found.lose(Lost::open(&package, line_of(&text, "\"next-intl\""), what));
     }
     let is_free = !found.keeps_package;
     if is_free {
