@@ -2568,3 +2568,20 @@ fn a_task_that_generates_types_itself_is_kept_after_its_first_run() {
         );
     }
 }
+
+#[test]
+fn generated_types_that_move_to_another_folder_count() {
+    let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
+    let root = dir.path();
+    write(root, ".gitignore", OF_GENERATORS);
+    write(
+        root,
+        "tsconfig.json",
+        "{\"include\": [\".next/types/**/*.ts\"]}",
+    );
+    write(root, ".next/types/tea/page.ts", "1\n");
+    assert!(!cached("types"));
+    assert!(cached("types"));
+    std::fs::rename(root.join(".next/types/tea"), root.join(".next/types/pot")).unwrap();
+    assert!(!cached("types"));
+}

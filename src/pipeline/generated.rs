@@ -286,6 +286,8 @@ pub(super) fn digest(around: &Around, node: &Node, read: &[(&Path, &Content)]) -
             }
         }
         for path in search.found {
+            let name = path.strip_prefix(dir).unwrap_or(&path);
+            all.extend(name.to_string_lossy().replace('\\', "/").as_bytes());
             programs::add_file(around, &mut all, &path);
         }
     }
