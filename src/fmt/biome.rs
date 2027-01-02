@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 use anyhow::{Result, anyhow, bail};
 use biome_formatter::{
@@ -162,7 +163,55 @@ pub(super) fn script_as(
             _ => OperatorLinebreak::After,
         });
     let formatted = biome_js_formatter::format_node(format, &parsed.syntax(), Vec::new())?;
-    Ok(formatted.print()?.into_code())
+    let code = formatted.print()?.into_code();
+    if text.contains("//") || text.contains("/*") {
+        let mut comments = Vec::new();
+        let mut next = parsed.syntax().first_token();
+        while let Some(token) = next {
+            for trivia in [token.leading_trivia(), token.trailing_trivia()] {
+                let found = trivia.pieces().filter_map(|piece| {
+                    let line = piece.text().lines().next()?.trim();
+                    piece.is_comments().then(|| line.to_owned())
+                });
+                comments.extend(found);
+            }
+            next = token.next_token();
+        }
+        if let Some(comment) = lost_comment(&comments, &code) {
+            bail!("the biome style would lose the comment `{comment}` of {path}");
+        }
+    }
+    Ok(code)
+}
+
+fn lost_comment<'a>(comments: &'a [String], code: &str) -> Option<&'a str> {
+    let mut end = 0;
+    let mut found = HashSet::new();
+    for comment in comments {
+        let from = |start: usize| {
+            code.get(start..)
+                .unwrap_or_default()
+                .match_indices(comment.as_str())
+                .map(move |(at, _)| start + at)
+                .filter(|at| {
+                    let rest = code.get(at + comment.len()..).unwrap_or_default();
+                    if comment.ends_with("*/") {
+                        true
+                    } else if comment.starts_with("/*") {
+                        rest.trim_start_matches([' ', '\t'])
+                            .starts_with(['\n', '\r'])
+                    } else {
+                        rest.is_empty() || rest.starts_with(char::is_whitespace)
+                    }
+                })
+        };
+        let Some(at) = from(end).chain(from(0)).find(|at| !found.contains(at)) else {
+            return Some(comment);
+        };
+        _ = found.insert(at);
+        end = at + comment.len();
+    }
+    None
 }
 
 fn json(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
@@ -254,4 +303,39 @@ fn graphql(options: &Options, text: &str) -> Result<String> {
         .with_quote_style(quote(options.single_quote));
     let formatted = biome_graphql_formatter::format_node(format, &parsed.syntax())?;
     Ok(formatted.print()?.into_code())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lost_comment;
+
+    fn lost(comments: &[&str], code: &str) -> Option<String> {
+        let comments: Vec<String> = comments.iter().map(ToString::to_string).collect();
+        lost_comment(&comments, code).map(str::to_owned)
+    }
+
+    #[test]
+    fn a_comment_that_is_gone_is_found() {
+        for (comments, code, gone) in [
+            (&["// c"][..], "a;\n", "// c"),
+            (&["// c", "// c"], "a; // c\n", "// c"),
+            (&["// c", "// c d"], "a; // c d\n", "// c d"),
+            (&["// c"], "a; // cd\n", "// c"),
+            (&["/* c", "/* c */"], "a; /* c */\n", "/* c"),
+        ] {
+            assert_eq!(lost(comments, code).as_deref(), Some(gone), "{code:?}");
+        }
+    }
+
+    #[test]
+    fn a_comment_that_moved_or_shares_its_line_is_no_loss() {
+        for (comments, code) in [
+            (&["// c"][..], "a; // c"),
+            (&["// c", "// d"], "a; // d // c\n"),
+            (&["/* c", "/* c */"], "/* c */ a;\n/* c \r\n d */\n"),
+            (&["/* é */", "// é"], "/* é */ a; // é\r\n"),
+        ] {
+            assert_eq!(lost(comments, code), None, "{code:?}");
+        }
+    }
 }
