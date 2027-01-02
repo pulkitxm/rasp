@@ -113,9 +113,14 @@ pub(crate) fn set_up(root: &Path) -> Result<ExitCode> {
     let mut code = ExitCode::SUCCESS;
     if import::has_a_file(root)? {
         if let Err(error) = import::import(root, &[], false) {
+            let next = if error.is::<import::NothingToRun>() {
+                ", so `rasp ci` runs rasp's own checks until rasp.toml has a ci pipeline"
+            } else {
+                ""
+            };
             let error = format!("{error:#}");
             let shown = crate::style::visible_lines(&error);
-            writeln!(std::io::stderr(), "rasp: {shown}")?;
+            writeln!(std::io::stderr(), "rasp: {shown}{next}")?;
             code = ExitCode::from(1);
         }
     } else {

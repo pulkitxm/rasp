@@ -943,6 +943,19 @@ pub(crate) fn shown_diff(diff: &str) -> String {
     lines.join("\r\n")
 }
 
+#[derive(Debug)]
+pub(super) struct NothingToRun(Vec<String>);
+
+impl std::fmt::Display for NothingToRun {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let have = if self.0.len() == 1 { "has" } else { "have" };
+        let files = self.0.join(", ");
+        write!(f, "{files} {have} nothing rasp can run on this machine")
+    }
+}
+
+impl std::error::Error for NothingToRun {}
+
 pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<ExitCode> {
     let allow = merge::Target::read(root, &[])?.allow();
     let root = &Root::new(root, &allow);
@@ -967,10 +980,7 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
                 "found no CI to import; rasp reads .github/workflows, .gitlab-ci.yml, Makefile, justfile, Taskfile.yml and package.json scripts"
             );
         }
-        bail!(
-            "{} has nothing rasp can run on this machine",
-            found.files.join(", ")
-        );
+        return Err(NothingToRun(found.files).into());
     }
     let change = target.with(&imported)?;
     if dry_run {

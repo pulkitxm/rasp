@@ -931,3 +931,35 @@ fn a_run_that_takes_the_hooks_of_rasp_away_says_so() {
     let said = rasp(&root, &["ci"]);
     assert!(!said.contains(NOTE), "{said}");
 }
+
+#[test]
+fn init_with_a_ci_that_cannot_run_here_says_what_runs_instead() {
+    let dir = shop("");
+    let root = dir.path().join("shop");
+    std::fs::remove_file(root.join("rasp.toml")).unwrap();
+    for name in ["a", "b"] {
+        write(
+            &root,
+            &format!(".github/workflows/{name}.yml"),
+            "on: push\njobs:\n  ship:\n    runs-on: ubuntu-latest\n    steps:\n      - run: shipper --now\n",
+        );
+    }
+    let out = start(
+        env!("CARGO_BIN_EXE_rasp"),
+        &root,
+        &["init", "--local-ci"],
+        &[],
+    );
+    let said = shown(&out);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains(
+            ".github/workflows/a.yml, .github/workflows/b.yml have nothing rasp can run on this machine, so `rasp ci` runs rasp's own checks until rasp.toml has a ci pipeline"
+        ),
+        "{said}"
+    );
+    assert!(
+        read(&root, "rasp.toml").contains("rasp ci --push"),
+        "{said}"
+    );
+}
