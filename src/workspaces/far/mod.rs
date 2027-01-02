@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use self::manifests::Format;
 use self::names::Names;
-use self::once::{Aliases, Distance, Memory, Understood};
+use self::once::{Aliases, Memory, Understood};
 use super::{Upstream, Workspace};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -386,12 +386,14 @@ impl Known {
         manifests: Option<&[PathBuf]>,
         above: Above<'_>,
     ) -> Arc<Direct> {
+        if manifests.is_some_and(<[PathBuf]>::is_empty) {
+            return Arc::default();
+        }
         let key = key_of(dir, above.workspace);
         if let Some(known) = self.memory(|memory| memory.folders.get(&key).cloned()) {
             return known;
         }
         let found = match manifests {
-            Some([]) => Arc::default(),
             Some(manifests) => Arc::new(self.look(dir, manifests, above)),
             None => Arc::new(self.look(dir, &self.manifests_of_a_far_folder(dir), above)),
         };
@@ -568,7 +570,7 @@ impl Reader<'_> {
         let understood = understood();
         self.take(path, &understood.mentions);
         if !understood.mentions.aliases.is_empty() {
-            let aliases = Aliases::of(path, &understood.mentions.aliases);
+            let aliases = Aliases::of(path, false, &understood.mentions.aliases);
             self.aliases.push(Arc::new(aliases));
         }
         if let Some(patches) = &understood.patches {
@@ -584,7 +586,7 @@ impl Reader<'_> {
         self.properties = std::mem::take(&mut mentions.properties);
         self.take(path, &mentions);
         if !mentions.aliases.is_empty() {
-            let aliases = Aliases::of(path, &mentions.aliases);
+            let aliases = Aliases::of(path, mentions.is_outside, &mentions.aliases);
             self.aliases.push(Arc::new(aliases));
         }
     }
@@ -606,15 +608,8 @@ impl Reader<'_> {
                 };
                 is_found = true;
                 let base = self.top.as_deref().unwrap_or(&self.dir);
-                match once::distance(&path, base, is_absolute) {
-                    Distance::Near => {}
-                    Distance::OfTheSystem => continue,
-                    Distance::Apart => {
-                        if mention.way != Way::Seen {
-                            self.doubt(manifest, "names a folder far from the repository");
-                        }
-                        continue;
-                    }
+                if once::is_of_the_system(&path, base, is_absolute) {
+                    continue;
                 }
                 if mention.way == Way::Seen {
                     has_other |= !sure.contains(&path)

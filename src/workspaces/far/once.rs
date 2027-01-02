@@ -18,11 +18,12 @@ use crate::workspaces::{self, Upstream, Workspace, detect};
 #[derive(Debug)]
 pub(super) struct Aliases {
     pub(super) manifest: PathBuf,
+    is_of_another: bool,
     pub(super) all: Vec<Alias>,
 }
 
 impl Aliases {
-    pub(super) fn of(manifest: &Path, aliases: &[Alias]) -> Self {
+    pub(super) fn of(manifest: &Path, is_of_another: bool, aliases: &[Alias]) -> Self {
         let resolved = aliases.iter().filter_map(|alias| {
             let text = alias.target.to_string_lossy().into_owned();
             let target = found_at(Path::new(""), &text)?;
@@ -33,6 +34,7 @@ impl Aliases {
         });
         Self {
             manifest: manifest.to_path_buf(),
+            is_of_another,
             all: resolved.collect(),
         }
     }
@@ -99,7 +101,7 @@ pub(super) struct Memory {
     scripts: Shelf<PathBuf, (Arc<Understood>, Arc<Aliases>)>,
     modules: Shelf<PathBuf, Arc<Aliases>>,
     carried: Shelf<PathBuf, Arc<[PathBuf]>>,
-    used: Shelf<(PathBuf, PathBuf), Arc<[usize]>>,
+    used: Shelf<(PathBuf, PathBuf, bool), Arc<[usize]>>,
     packages: Shelf<(PathBuf, PathBuf), PathBuf>,
     workspaces: Shelf<PathBuf, Option<Arc<Whole>>>,
     declared: Shelf<PathBuf, bool>,
@@ -259,7 +261,7 @@ impl Known {
             &path.to_path_buf(),
             || {
                 let understood = make();
-                let aliases = Aliases::of(path, &understood.mentions.aliases);
+                let aliases = Aliases::of(path, true, &understood.mentions.aliases);
                 (understood, Arc::new(aliases))
             },
         )
@@ -269,7 +271,7 @@ impl Known {
         self.once(
             |memory| &mut memory.modules,
             &path.to_path_buf(),
-            || Arc::new(Aliases::of(path, &make())),
+            || Arc::new(Aliases::of(path, true, &make())),
         )
     }
 
@@ -282,7 +284,11 @@ impl Known {
     }
 
     pub(super) fn used(&self, folder: &Path, aliases: &Aliases) -> Arc<[usize]> {
-        let key = (folder.to_path_buf(), aliases.manifest.clone());
+        let key = (
+            folder.to_path_buf(),
+            aliases.manifest.clone(),
+            aliases.is_of_another,
+        );
         self.once(
             |memory| &mut memory.used,
             &key,
@@ -398,9 +404,30 @@ pub(super) fn needs_of(text: &str, parts: &[&str]) -> Option<Vec<String>> {
     Some(keys_of(&json, parts))
 }
 
-const OF_THE_SYSTEM: [&str; 24] = [
+const SHARED_BY_ALL: [&str; 20] = [
     "/Applications",
     "/Library",
+    "/Users",
+    "/home",
+    "/mnt",
+    "/opt",
+    "/private",
+    "/private/tmp",
+    "/private/var",
+    "/root",
+    "/run",
+    "/snap",
+    "/srv",
+    "/tmp",
+    "/usr/local",
+    "/usr/local/include",
+    "/usr/local/lib",
+    "/var",
+    "/var/lib",
+    "/var/tmp",
+];
+
+const OF_THE_SYSTEM: [&str; 14] = [
     "/System",
     "/bin",
     "/boot",
@@ -410,45 +437,41 @@ const OF_THE_SYSTEM: [&str; 24] = [
     "/lib32",
     "/lib64",
     "/nix",
-    "/opt",
     "/private/etc",
-    "/private/tmp",
-    "/private/var",
     "/proc",
-    "/run",
     "/sbin",
-    "/snap",
     "/sys",
-    "/tmp",
     "/usr",
-    "/var",
-    "/var/tmp",
 ];
 
-const NAMED_BY_WINDOWS: [&str; 4] = [
-    "ProgramData",
-    "ProgramFiles",
-    "ProgramFiles(x86)",
-    "SystemRoot",
-];
+fn named_by_windows(names: &[&str]) -> Vec<PathBuf> {
+    let found = names.iter().filter_map(std::env::var_os);
+    found
+        .filter_map(|folder| real(Path::new(&folder)))
+        .collect()
+}
 
 static PERSONAL: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
     let folders = [Some(std::env::temp_dir()), std::env::home_dir()];
-    folders
+    let named = folders
         .into_iter()
         .flatten()
-        .filter_map(|folder| real(&folder))
+        .filter_map(|folder| real(&folder));
+    named
+        .chain(named_by_windows(&["ProgramData", "PUBLIC"]))
         .collect()
 });
 
 static SYSTEM: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
-    let named = NAMED_BY_WINDOWS.iter().filter_map(std::env::var_os);
-    let fixed = OF_THE_SYSTEM.iter().map(PathBuf::from);
-    named
-        .map(PathBuf::from)
-        .chain(fixed)
-        .chain([std::env::temp_dir()])
-        .filter_map(|folder| real(&folder))
+    let fixed = OF_THE_SYSTEM
+        .iter()
+        .filter_map(|folder| real(Path::new(folder)));
+    fixed
+        .chain(named_by_windows(&[
+            "ProgramFiles",
+            "ProgramFiles(x86)",
+            "SystemRoot",
+        ]))
         .collect()
 });
 
@@ -456,28 +479,56 @@ pub(super) fn holds_a_personal_folder(path: &Path) -> bool {
     PERSONAL.iter().any(|folder| folder.starts_with(path))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Distance {
-    Near,
-    OfTheSystem,
-    Apart,
+pub(super) fn is_of_the_system(path: &Path, base: &Path, is_absolute: bool) -> bool {
+    if path.starts_with(base) {
+        return false;
+    }
+    let is_shared = path.parent().is_none()
+        || holds_a_personal_folder(path)
+        || SHARED_BY_ALL.iter().any(|folder| path == Path::new(folder));
+    let is_inside = |folder: &PathBuf| path.starts_with(folder) && !base.starts_with(folder);
+    is_shared && (is_absolute || !base.starts_with(path))
+        || !path.starts_with("/usr/local") && SYSTEM.iter().any(is_inside)
 }
 
-pub(super) fn distance(path: &Path, base: &Path, is_absolute: bool) -> Distance {
-    if path.starts_with(base) {
-        return Distance::Near;
-    }
-    let is_apart = |folder: &PathBuf| path.starts_with(folder) && !base.starts_with(folder);
-    let is_personal = holds_a_personal_folder(path) && (is_absolute || !base.starts_with(path));
-    if is_personal || SYSTEM.iter().any(is_apart) {
-        return Distance::OfTheSystem;
-    }
-    let is_beside = base
-        .parent()
-        .is_some_and(|folder| path != folder && path.starts_with(folder));
-    if is_absolute && !is_beside {
-        Distance::Apart
-    } else {
-        Distance::Near
+#[cfg(all(test, unix))]
+mod tests {
+    use std::path::Path;
+
+    use super::is_of_the_system;
+
+    #[test]
+    fn only_what_all_share_is_left_out() {
+        let base = Path::new("/home/dev/shop");
+        let is_left_out = |path: &str| is_of_the_system(Path::new(path), base, true);
+        for path in [
+            "/",
+            "/home",
+            "/opt",
+            "/run",
+            "/usr",
+            "/usr/include",
+            "/var",
+            "/etc/x",
+        ] {
+            assert!(is_left_out(path), "{path}");
+        }
+        for path in [
+            "/home/dev/far",
+            "/home/dev/shop/far",
+            "/mnt/far",
+            "/opt/far",
+            "/run/far",
+            "/srv/far",
+            "/usr/local/far",
+            "/var/far",
+        ] {
+            assert!(!is_left_out(path), "{path}");
+        }
+        assert!(!is_of_the_system(
+            Path::new("/opt"),
+            Path::new("/opt/shop"),
+            false
+        ));
     }
 }

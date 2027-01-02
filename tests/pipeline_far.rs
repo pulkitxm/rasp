@@ -3070,7 +3070,7 @@ fn two_hundred_packages_that_share_their_manifests_are_planned_in_good_time() {
 }
 
 #[test]
-fn a_path_from_the_root_that_is_far_from_the_repository_runs_the_task_and_says_why() {
+fn a_path_from_the_root_that_is_far_from_the_repository_counts_by_its_content() {
     let outer = tempfile::tempdir().unwrap();
     let top = dunce::canonicalize(outer.path()).unwrap();
     let app = top.join("work/app");
@@ -3087,9 +3087,46 @@ fn a_path_from_the_root_that_is_far_from_the_repository_runs_the_task_and_says_w
         "rasp.toml",
         "[tasks.test]\nrun = \"git --version\"\ncache = true\n",
     );
-    for _ in 0..2 {
-        let said = run(&app, &["run", "test"]);
-        assert!(!is_cached(&said, "test"), "{said}");
-        assert!(said.contains("far from the repository"), "{said}");
-    }
+    let is_kept = || is_cached(&run(&app, &["run", "test"]), "test");
+    assert!(!is_kept());
+    assert!(is_kept());
+    write(&top, "shared/lib/a.txt", "2\n");
+    assert!(!is_kept());
+    assert!(is_kept());
+}
+
+#[test]
+fn a_key_does_not_depend_on_the_package_that_was_looked_at_before() {
+    let dir = project(&[
+        (
+            "package.json",
+            "{ \"private\": true, \"workspaces\": [\"libs/*\"] }\n",
+        ),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"git --version\"\ncache = true\nworkspaces = true\n",
+        ),
+        ("libs/p/package.json", "{ \"name\": \"p\" }\n"),
+        ("libs/q/package.json", "{ \"name\": \"q\" }\n"),
+        ("libs/s/package.json", "{ \"name\": \"s\" }\n"),
+        ("libs/t/package.json", "{ \"name\": \"t\" }\n"),
+        (
+            "libs/p/tsconfig.json",
+            "{ \"compilerOptions\": { \"baseUrl\": \".\", \"paths\": { \"@z/*\": [\"../*/x.ts\"], \"@s\": [\"../s/foo/x.ts\"], \"@t\": [\"../t/src/index.ts\"] } } }\n",
+        ),
+        (
+            "libs/q/tsconfig.json",
+            "{ \"extends\": \"../p/tsconfig.json\" }\n",
+        ),
+        ("libs/p/src/index.ts", "import \"@z/s/foo\";\n"),
+        ("libs/q/src/index.ts", "import \"@s\";\n"),
+        ("libs/s/foo/x.ts", "import \"@t\";\n"),
+        ("libs/t/src/index.ts", "export const t = 1;\n"),
+    ]);
+    drop(run(dir.path(), &["run", "test"]));
+    let again = run(dir.path(), &["run", "test"]);
+    assert!(again.contains("4 passed (4 cached)"), "{again}");
+    write(dir.path(), "libs/t/src/index.ts", "export const t = 2;\n");
+    let changed = run(dir.path(), &["run", "test#q"]);
+    assert!(!is_cached(&changed, "test#q"), "{changed}");
 }
