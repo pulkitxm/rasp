@@ -1,6 +1,7 @@
 use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
+use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -193,6 +194,22 @@ pub(crate) fn asks_for_swap(address: &str) -> Option<&'static str> {
         "&display=swap"
     } else {
         "?display=swap"
+    })
+}
+
+pub(crate) fn automatic_display(address: &str) -> Option<Range<usize>> {
+    const ASKED: &str = "display=auto";
+    _ = google_styles(address)?;
+    address.match_indices(ASKED).find_map(|(at, _)| {
+        let end = at + ASKED.len();
+        let begins = address.get(..at)?.ends_with(['?', '&', ';']);
+        let ends = address
+            .get(end..)?
+            .trim_end()
+            .chars()
+            .next()
+            .is_none_or(|next| next == '&');
+        (begins && ends).then_some(end - "auto".len()..end)
     })
 }
 
