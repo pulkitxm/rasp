@@ -1,0 +1,457 @@
+diff --git a/site/src/pages/docs/languages.astro b/site/src/pages/docs/languages.astro
+index cfc6f229..44e82716 100644
+--- a/site/src/pages/docs/languages.astro
++++ b/site/src/pages/docs/languages.astro
+@@ -367,7 +367,7 @@ const sections: Section[] = [
+     title: "Go",
+     blocks: [
+       "`rasp fmt` formats `.go` files in process with a Rust port of gofmt from Go 1.27.5. Nothing is downloaded and no Go toolchain is needed. On 75,539 files of 55 public repositories and Go itself the output is byte for byte gofmt's, except for 21 files where a second run of gofmt changes its own output: there rasp writes the text gofmt settles on, so a second run of `rasp fmt` changes nothing. `[fmt.go]` takes `simplify = true`, the same as `gofmt -s`.",
+-      "When a Go toolchain is on `PATH`, or named by `RASP_GO`, `rasp lint` runs `go vet` in every module that holds a linted file and reports findings as `govet/printf`, `govet/assign` and so on, and code that does not compile as `govet/compile`. It also runs `go mod tidy -diff` and reports an untidy module as `gomod/tidy`. Vet needs types, so it uses your toolchain and module cache. When some of the modules a project needs are not there, packages that do not need them still get all of `go vet`, the others get the part that needs no types, and rasp counts their files as skipped. Files that are not built on your machine, such as `a_windows.go` on Linux, get that part as well and are counted too, and so do Go files outside every module. An example finding:",
++      "When a Go toolchain is on `PATH`, or named by `RASP_GO`, `rasp lint` runs `go vet` in every module that holds a linted file and reports findings as `govet/printf`, `govet/assign` and so on, and code that does not compile as `govet/compile`. Vet stops at the first type error of a package, so rasp then asks the compiler for the others, and one run names them all. It also runs `go mod tidy -diff` and reports an untidy module as `gomod/tidy`. Vet needs types, so it uses your toolchain and module cache. When some of the modules a project needs are not there, packages that do not need them still get all of `go vet`, the others get the part that needs no types, and rasp counts their files as skipped. Files that are not built on your machine, such as `a_windows.go` on Linux, get that part as well and are counted too, and so do Go files outside every module. An example finding:",
+       {
+         code: 'svc/main.go:4:14: error [govet/printf] fmt.Printf format %d has arg "x" of wrong type string',
+       },
+diff --git a/src/tools/cfamily.rs b/src/tools/cfamily.rs
+index 992a7724..79cfc48d 100644
+--- a/src/tools/cfamily.rs
++++ b/src/tools/cfamily.rs
+@@ -1036,11 +1036,19 @@ struct Consulted {
+     reach: BTreeMap<String, Reach>,
+ }
+ 
++#[derive(Clone, Copy, Default, PartialEq, Eq)]
++enum Limit {
++    #[default]
++    Kept,
++    Lifted,
++    LiftedOnceReached,
++}
++
+ #[derive(Default)]
+ struct Learned {
+     crashed: BTreeSet<String>,
+     unknown: BTreeSet<String>,
+-    many_errors: bool,
++    limit: Limit,
+     no_cuda: bool,
+     ends_options: bool,
+ }
+@@ -1611,7 +1619,7 @@ impl Tidy<'_> {
+                 .iter()
+                 .map(|flag| format!("--removed-arg={flag}")),
+         );
+-        if learned.many_errors {
++        if learned.limit != Limit::Kept {
+             args.push("--extra-arg=-ferror-limit=0".to_owned());
+         }
+         if request.headers {
+@@ -1763,14 +1771,15 @@ impl Tidy<'_> {
+                 continue;
+             }
+             let mut run = self.read(request, &output, &folders, &learned);
+-            if !learned.many_errors
+-                && run
+-                    .failure
+-                    .as_deref()
+-                    .is_some_and(|reason| reason.contains(TOO_MANY_ERRORS))
+-            {
+-                learned.many_errors = true;
+-                continue;
++            if learned.limit == Limit::Kept {
++                learned.limit = match run.failure.as_deref() {
++                    None if run.ending == Ending::CutOff => Limit::LiftedOnceReached,
++                    Some(reason) if reason.contains(TOO_MANY_ERRORS) => Limit::Lifted,
++                    _ => Limit::Kept,
++                };
++                if learned.limit != Limit::Kept {
++                    continue;
++                }
+             }
+             run.refused = [&stdout, &stderr]
+                 .into_iter()
+@@ -1876,7 +1885,9 @@ impl Tidy<'_> {
+             partial: failure.is_some() && !found.is_empty(),
+             settled: false,
+             refused: false,
+-            ending: if stdout.contains(TOO_MANY_ERRORS) {
++            ending: if learned.limit == Limit::LiftedOnceReached
++                || stdout.contains(TOO_MANY_ERRORS)
++            {
+                 Ending::CutOff
+             } else {
+                 Ending::Reached
+diff --git a/src/tools/golang/module.rs b/src/tools/golang/module.rs
+index b36bbc23..989c8112 100644
+--- a/src/tools/golang/module.rs
++++ b/src/tools/golang/module.rs
+@@ -7,9 +7,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
+ use anyhow::{Context as _, Result, bail};
+ 
+ use super::super::Found;
+-use super::packages::{Left, NOT_LOADED, Packages};
++use super::packages::{Left, NOT_LOADED, Packages, Problem};
+ use super::vet_output::{self, Missing, Placed, place};
+ use crate::diagnostic::Severity;
++use crate::text::Text;
+ 
+ pub(super) struct Module<'a> {
+     go: &'a Path,
+@@ -71,9 +72,10 @@ impl<'a> Module<'a> {
+         settings: &[(&str, &str)],
+         flags: &[&str],
+         fields: &str,
++        names: &[&str],
+     ) -> Result<Output> {
+         let list = |json: &str| {
+-            let args = [&["list", "-e"], flags, &[json, "./..."]].concat();
++            let args = [&["list", "-e"], flags, &[json], names].concat();
+             self.run_with(settings, &args)
+         };
+         let output = list(&format!("-json={fields}"))?;
+@@ -230,6 +232,51 @@ impl Vetted {
+         }
+     }
+ 
++    fn add_what_vet_left_unsaid(&mut self, compiled: Vec<Found>) {
++        let mut more: Vec<Found> = Vec::new();
++        for error in compiled {
++            if !more.contains(&error) {
++                more.push(error);
++            }
++        }
++        let told: Vec<Found> = self
++            .found
++            .iter()
++            .filter(|item| item.rule == super::COMPILE)
++            .cloned()
++            .collect();
++        let is_syntax = |error: &&Found| error.message.starts_with(super::SYNTAX);
++        let by_the_compiler: HashSet<Text> = told
++            .iter()
++            .filter(is_syntax)
++            .map(|error| error.path.clone())
++            .collect();
++        let not_parsed: HashSet<Text> = told
++            .iter()
++            .filter(|error| error.message.ends_with(MORE_SYNTAX_ERRORS))
++            .chain(more.iter().filter(is_syntax))
++            .map(|error| error.path.clone())
++            .filter(|path| !by_the_compiler.contains(path))
++            .collect();
++        more.retain(|error| !not_parsed.contains(&error.path));
++        for told in &told {
++            let is_there = |error: &Found| (&error.path, error.line) == (&told.path, told.line);
++            let is_placed_there = |error: &Found| is_there(error) && error.column == told.column;
++            if more.iter().any(is_placed_there) {
++                more.retain(|error| !is_placed_there(error));
++                continue;
++            }
++            let same = more
++                .iter()
++                .position(|error| is_there(error) && error.message == told.message)
++                .or_else(|| more.iter().position(is_there));
++            if let Some(same) = same {
++                drop(more.remove(same));
++            }
++        }
++        self.found.append(&mut more);
++    }
++
+     fn is_silent(&self) -> bool {
+         self.found.is_empty()
+             && self.problems.is_empty()
+@@ -252,6 +299,8 @@ impl Vetted {
+     }
+ }
+ 
++const MORE_SYNTAX_ERRORS: &str = " more errors)";
++
+ const PACKAGES_PER_RUN: usize = 200;
+ 
+ fn read(output: &Output) -> vet_output::Output {
+@@ -266,6 +315,37 @@ fn read(output: &Output) -> vet_output::Output {
+     said
+ }
+ 
++#[derive(serde::Deserialize)]
++#[serde(rename_all = "PascalCase")]
++struct Compiled {
++    error: Option<Problem>,
++}
++
++fn compile_errors(module: &Module<'_>, root: &Path, names: &[&str]) -> Vec<Found> {
++    let mut errors = Vec::new();
++    for names in names.chunks(PACKAGES_PER_RUN) {
++        let flags = ["-export", "-test", "-gcflags=-e"];
++        let Ok(output) = module.list(&[], &flags, "Error", names) else {
++            continue;
++        };
++        let mut said = vec![String::from_utf8_lossy(&output.stderr).into_owned()];
++        said.extend(
++            serde_json::Deserializer::from_slice(&output.stdout)
++                .into_iter::<Compiled>()
++                .map_while(Result::ok)
++                .filter_map(|package| Some(package.error?.err)),
++        );
++        errors.extend(
++            said.iter()
++                .filter(|said| said.starts_with("# "))
++                .flat_map(|said| vet_output::read("", said).errors)
++                .map(|error| compile_error(root, module.dir, error))
++                .filter(|error| !Path::new(&error.path).is_absolute()),
++        );
++    }
++    errors
++}
++
+ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
+     let mut vetted = Vetted::default();
+     let output = module.run(&["vet", "-json", "./..."])?;
+@@ -343,6 +423,8 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
+     vetted.left.retain(|folder, _| !checked.contains(&**folder));
+     vetted.left.extend(without.tests);
+     vetted.left.extend(packages.behind(&broken));
++    let compiled = compile_errors(module, root, &packages.not_compiled(&broken));
++    vetted.add_what_vet_left_unsaid(compiled);
+     if packages.is_empty() {
+         vetted.problems.append(&mut vetted.beyond);
+     }
+@@ -424,6 +506,7 @@ fn listed_files(module: &Module<'_>, settings: &[(&str, &str)]) -> Option<HashSe
+             settings,
+             &[],
+             "Dir,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles",
++            &["./..."],
+         )
+         .ok()?;
+     let mut built = HashSet::new();
+diff --git a/src/tools/golang/packages.rs b/src/tools/golang/packages.rs
+index 878823fd..83a97cb5 100644
+--- a/src/tools/golang/packages.rs
++++ b/src/tools/golang/packages.rs
+@@ -23,8 +23,8 @@ struct Package {
+ 
+ #[derive(Deserialize)]
+ #[serde(rename_all = "PascalCase")]
+-struct Problem {
+-    err: String,
++pub(super) struct Problem {
++    pub(super) err: String,
+ }
+ 
+ impl Package {
+@@ -97,6 +97,7 @@ impl Packages {
+             &[],
+             &["-test"],
+             "ImportPath,Dir,Deps,Incomplete,Error,DepsErrors,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles",
++            &["./..."],
+         );
+         output.map_or_else(|_| Self::default(), |output| Self::read(&output.stdout))
+     }
+@@ -171,6 +172,22 @@ impl Packages {
+         names
+     }
+ 
++    pub(super) fn not_compiled<'a>(&'a self, broken: &'a BTreeMap<String, Broken>) -> Vec<&'a str> {
++        let mut names: Vec<&str> = broken
++            .iter()
++            .filter(|(_, broken)| broken.why == super::vet_output::NOT_COMPILED)
++            .map(|(name, _)| {
++                self.0
++                    .iter()
++                    .find(|package| head(name) == head(&package.import_path))
++                    .map_or_else(|| head(name), Package::plain_name)
++            })
++            .collect();
++        names.sort_unstable();
++        names.dedup();
++        names
++    }
++
+     pub(super) fn behind(&self, broken: &BTreeMap<String, Broken>) -> Left {
+         let mut left = Left::new();
+         for package in &self.0 {
+diff --git a/tests/clang_tidy_commands.rs b/tests/clang_tidy_commands.rs
+index a8c1da73..a9146ed9 100644
+--- a/tests/clang_tidy_commands.rs
++++ b/tests/clang_tidy_commands.rs
+@@ -632,6 +632,41 @@ fn a_file_with_many_errors_of_a_check_is_read_to_its_end() {
+     assert_eq!(places(&linted), [("many.c", 122)]);
+ }
+ 
++#[test]
++fn a_file_with_many_compile_errors_is_read_to_its_end() {
++    let text: Vec<String> = (0..30)
++        .map(|at| format!("int f{at}(void) {{ return gone{at}; }}\n"))
++        .collect();
++    let text = text.concat();
++    let cpp: Vec<String> = (0..30)
++        .map(|at| format!("class C{at} {{ int f() {{ return gone{at}; }} }};\n"))
++        .collect();
++    let cpp = cpp.concat();
++    let check = |files: &[(&str, &String)], database: Option<&str>| {
++        let bytes: Vec<(&str, &[u8])> = files
++            .iter()
++            .map(|(file, text)| (*file, text.as_bytes()))
++            .collect();
++        let (_dir, root) = project(&bytes);
++        if let Some(file) = database {
++            write(&root, NAME, &[entry(&root, file, &[])]);
++        }
++        let linted = lint(&root, &["."], None);
++        for (file, _) in files {
++            let told: Vec<u64> = linted
++                .errors()
++                .iter()
++                .filter(|(_, path, _)| path == file)
++                .map(|(_, _, line)| *line)
++                .collect();
++            assert_eq!(told, (1..=30).collect::<Vec<u64>>(), "{file}");
++        }
++    };
++    check(&[("many.c", &text), ("listed.c", &text)], Some("listed.c"));
++    check(&[("plain.h", &text)], None);
++    check(&[("shape.h", &cpp), ("shape.hpp", &cpp)], None);
++}
++
+ #[test]
+ fn a_standard_in_compile_flags_txt_applies_to_its_language_only() {
+     let (_dir, root) = project(&[
+diff --git a/tests/go_unchecked.rs b/tests/go_unchecked.rs
+index 1cbe6357..5175e989 100644
+--- a/tests/go_unchecked.rs
++++ b/tests/go_unchecked.rs
+@@ -973,6 +973,134 @@ fn a_package_that_imports_one_with_a_type_error_is_named_and_partly_checked() {
+     assert_eq!(report.code, Some(1));
+ }
+ 
++#[test]
++fn a_type_error_beside_cgo_is_told_once() {
++    let Some(go) = official("RASP_PARITY_GO", "go") else {
++        return;
++    };
++    let report = Project::new(&[
++        ("go.mod", "module example.com/m\n\ngo 1.21\n"),
++        (
++            "a/a.go",
++            "package a\n\n// static int one(void) { return 1; }\nimport \"C\"\n\nvar A string = C.one()\n\nvar B int = \"\"\n",
++        ),
++        (
++            "b/b.go",
++            "package b\n\n// #include \"gone.h\"\nimport \"C\"\n\nvar A int = \"\"\n",
++        ),
++    ])
++    .lint(&[("RASP_GO", &go), ("CGO_ENABLED", Path::new("1"))]);
++    assert_eq!(
++        report.rules,
++        ["a/a.go:6 govet/compile", "a/a.go:8 govet/compile"]
++    );
++    assert_eq!(report.findings, 2, "none is told twice");
++    assert_eq!(
++        report.skipped,
++        ["b/b.go: waiting for a C library or compiler"]
++    );
++}
++
++#[cfg(unix)]
++#[test]
++fn the_compiler_is_asked_offline_and_only_about_broken_packages() {
++    use std::os::unix::fs::PermissionsExt as _;
++
++    let Some(go) = official("RASP_PARITY_GO", "go") else {
++        return;
++    };
++    let tools = empty();
++    let (log, asked) = (tools.path().join("log"), tools.path().join("go"));
++    let script = format!(
++        "#!/bin/sh\ncase \"$*\" in *-export*) echo \"$GOPROXY $GONOPROXY $GOTOOLCHAIN $*\" >> '{}';; esac\nexec '{}' \"$@\"\n",
++        log.display(),
++        go.display(),
++    );
++    std::fs::write(&asked, script).unwrap();
++    std::fs::set_permissions(&asked, std::fs::Permissions::from_mode(0o755)).unwrap();
++    let env: [(&str, &Path); 2] = [("RASP_GO", &asked), ("GOTOOLCHAIN", Path::new("auto"))];
++    let project = Project::new(&[
++        ("go.mod", "module example.com/m\n\ngo 1.21\n"),
++        ("a/a.go", "package a\n\nfunc A(x int) {\n\tx = x\n}\n"),
++        ("b/b.go", "package b\n"),
++        (
++            "e/e.go",
++            "package e\n\nimport _ \"embed\"\n\n//go:embed gone.txt\nvar E string\n",
++        ),
++    ]);
++    let report = project.lint(&env);
++    assert_eq!(report.rules, ["a/a.go:4 govet/assign"]);
++    assert!(!log.exists(), "no package is broken");
++    std::fs::write(project.root().join("b/b.go"), "package b\n\nvar B = gone\n").unwrap();
++    let report = project.lint(&env);
++    assert_eq!(
++        report.rules,
++        ["a/a.go:4 govet/assign", "b/b.go:3 govet/compile"]
++    );
++    assert_eq!(report.findings, 2);
++    assert_eq!(
++        std::fs::read_to_string(&log).unwrap(),
++        "off none local list -e -export -test -gcflags=-e -json=Error example.com/m/b\n"
++    );
++}
++
++#[test]
++fn every_type_error_is_told_and_not_only_the_first_of_each_package() {
++    let Some(go) = official("RASP_PARITY_GO", "go") else {
++        return;
++    };
++    let many = |package: &str| {
++        let wrong = (1..=12).map(|at| format!("var V{at} int = \"\"\n"));
++        format!("package {package}\n{}", wrong.collect::<String>())
++    };
++    let report = go_project(&[
++        ("go.mod", "module example.com/m\n\ngo 1.21\n".to_owned()),
++        ("imported/a.go", many("imported")),
++        (
++            "importer/a.go",
++            "package importer\n\nimport \"example.com/m/imported\"\n\nvar A = imported.V1\n"
++                .to_owned(),
++        ),
++        ("lone/a.go", many("lone")),
++        (
++            "other/a.go",
++            "package other\n\nfunc A[P any]() {}\n\nfunc B() int {\n\tA()\n}\n\nvar C = gone\n"
++                .to_owned(),
++        ),
++        ("tested/a.go", "package tested\n\nvar A int\n".to_owned()),
++        (
++            "tested/a_test.go",
++            "package tested\n\nvar B string = A\n\nfunc c() { unused := 1 }\n".to_owned(),
++        ),
++        (
++            "tested/b_test.go",
++            "package tested_test\n\nvar D = gone\n\nvar E = lost\n".to_owned(),
++        ),
++    ])
++    .lint(&[("RASP_GO", &go)]);
++    let mut expected: Vec<String> = ["imported", "lone"]
++        .iter()
++        .flat_map(|package| (2..=13).map(move |line| format!("{package}/a.go:{line}")))
++        .chain(
++            [
++                "other/a.go:6",
++                "other/a.go:7",
++                "other/a.go:9",
++                "tested/a_test.go:3",
++                "tested/a_test.go:5",
++                "tested/b_test.go:3",
++                "tested/b_test.go:5",
++            ]
++            .map(str::to_owned),
++        )
++        .map(|place| format!("{place} govet/compile"))
++        .collect();
++    expected.sort();
++    assert_eq!(report.rules, expected);
++    assert_eq!(report.findings, expected.len(), "none is told twice");
++    assert_eq!(report.code, Some(1));
++}
++
+ #[test]
+ fn a_test_file_that_does_not_parse_leaves_the_rest_of_its_package_vetted() {
+     let Some(go) = official("RASP_PARITY_GO", "go") else {
