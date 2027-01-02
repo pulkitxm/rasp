@@ -7,6 +7,7 @@ pub(crate) mod extract;
 pub(crate) mod formats;
 mod locate;
 pub(crate) mod message;
+mod notation;
 pub(crate) mod plural;
 mod splice;
 pub(crate) mod split;
@@ -511,6 +512,11 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
         }
         _ => std::collections::BTreeMap::new(),
     };
+    let catalog_place = catalog.iter().map(|(path, kind, _)| (path, *kind));
+    let code_place = files.iter().take(1).map(|(path, _)| (path, formats::Kind::Json));
+    let framework = catalog_place
+        .chain(code_place)
+        .find_map(|(path, kind)| discover::framework_near(&ctx.root, path, kind));
     let mut attributes: Vec<String> = extract::DEFAULT_ATTRIBUTES
         .iter()
         .map(|s| (*s).to_owned())
@@ -544,6 +550,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
         separator,
         function,
         writes: args.write,
+        notation: notation::Notation::of(framework, existing.values()),
     };
     let plan = extract::plan(&files, &existing, &options)?;
     let unread: Vec<(PathBuf, String)> = crate::skipped::take_unread()
