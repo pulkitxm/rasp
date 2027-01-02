@@ -177,9 +177,9 @@ fn has_every_mark(signs: Signs, before: &str, after: &str) -> bool {
         let Some(next) = memchr::memchr(sign, rest) else {
             return true;
         };
-        at += next;
-        let Some(mark) = signs.mark(before.get(at..).unwrap_or_default()) else {
-            at += 1;
+        let start = at + next;
+        let Some(mark) = signs.mark(before.get(start..).unwrap_or_default()) else {
+            at = start + 1;
             continue;
         };
         let wanted = mark.trim_end();
@@ -189,13 +189,13 @@ fn has_every_mark(signs: Signs, before: &str, after: &str) -> bool {
         };
         printed_at += found;
         if !mark.starts_with("/*") {
-            let line = lines.rest_of_line(at);
+            let line = lines.rest_of_line(start);
             let printed_line = printed_lines.rest_of_line(printed_at);
             if printed_line.len() > line.len() && printed_line.starts_with(line) {
                 return false;
             }
         }
-        at += mark.len();
+        at = start + mark.len();
         printed_at += wanted.len();
     }
 }
