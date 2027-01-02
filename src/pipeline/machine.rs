@@ -12,6 +12,7 @@ use super::cache::{Cache, Content, Kept, Reads};
 use super::graph::Node;
 use super::programs::{self, Names};
 use super::started::Started;
+use super::variables::{self, Counts};
 use crate::browsers;
 
 pub(super) const JAVA_HOME: &str = "JAVA_HOME";
@@ -155,21 +156,6 @@ const CALLED_BY_NAME: [(&str, &[&str]); 2] = [
     ("make", &["GNUmakefile", "makefile", "Makefile"]),
 ];
 
-const OF_THE_TERMINAL: [&str; 12] = [
-    "COLORTERM",
-    "COLUMNS",
-    "FORCE_COLOR",
-    "HOME",
-    "LINES",
-    "NO_COLOR",
-    "OLDPWD",
-    "PATH",
-    "PWD",
-    "SHLVL",
-    "TERM",
-    "_",
-];
-
 const BEFORE_A_NAME: [&[u8]; 13] = [
     b"(",
     b"[",
@@ -246,9 +232,18 @@ fn in_scripts(text: &[u8]) -> impl Iterator<Item = &str> {
 fn is_a_script(name: &str) -> bool {
     let last = name.rsplit('/').next().unwrap_or(name);
     let (stem, end) = last.rsplit_once('.').unwrap_or((last, ""));
-    matches!(end, "sh" | "bash" | "mk" | "just" | "yml" | "yaml")
-        || matches!(stem, "Makefile" | "makefile" | "GNUmakefile" | "justfile")
-        || last == "package.json"
+    const ENDS: [&str; 14] = [
+        "sh", "bash", "mk", "just", "yml", "yaml", "zsh", "fish", "ksh", "dash", "template",
+        "tmpl", "tpl", "envsubst",
+    ];
+    const NAMES: [&str; 5] = [
+        "Makefile",
+        "makefile",
+        "GNUmakefile",
+        "justfile",
+        "Justfile",
+    ];
+    ENDS.contains(&end) || NAMES.contains(&stem) || last == ".justfile" || last == "package.json"
 }
 
 fn is_of_the_ci(name: &str) -> bool {
@@ -294,6 +289,35 @@ fn is_binary(text: &[u8]) -> bool {
     memchr::memchr(0, text.get(..LOOK).unwrap_or(text)).is_some()
 }
 
+impl Named {
+    fn add(&mut self, file: &str, text: &[u8]) {
+        if is_binary(text) {
+            return;
+        }
+        add(&mut self.variables, in_code(text));
+        add(&mut self.variables, variables::in_code(text).into_iter());
+        if is_a_script(file) || text.starts_with(b"#!") {
+            add(&mut self.variables, in_scripts(text));
+            add(&mut self.variables, variables::in_scripts(text));
+        }
+        if variables::is_in_percent_signs(file) {
+            add(&mut self.variables, variables::in_percent_signs(text));
+        }
+        if programs::may_start_programs(file) {
+            let found = programs::programs_in(file, text);
+            add(&mut self.programs, found.into_iter());
+        }
+        if file.rsplit('/').next() == Some("binding.gyp") {
+            let needed = programs::to_build_an_addon();
+            add(&mut self.programs, needed.into_iter());
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.variables.is_empty() && self.programs.is_empty()
+    }
+}
+
 fn names_in(dir: &Path, files: &[String], kept: &[Option<Kept>]) -> Named {
     let mut named = Named::default();
     let mut path = OsString::new();
@@ -308,23 +332,7 @@ fn names_in(dir: &Path, files: &[String], kept: &[Option<Kept>]) -> Named {
             };
             Cow::Owned(text)
         };
-        if is_binary(&text) {
-            continue;
-        }
-        add(&mut named.variables, in_code(&text));
-        if is_a_script(file) || text.starts_with(b"#!") {
-            add(&mut named.variables, in_scripts(&text));
-        }
-        if programs::may_start_programs(file) {
-            add(
-                &mut named.programs,
-                programs::programs_in(file, &text).into_iter(),
-            );
-        }
-        if file.rsplit('/').next() == Some("binding.gyp") {
-            let needed = programs::to_build_an_addon();
-            add(&mut named.programs, needed.into_iter());
-        }
+        named.add(file, &text);
     }
     named
 }
@@ -362,18 +370,17 @@ struct Variable {
     name: String,
     value: OsString,
     is_read_by_tools: bool,
+    counts_in_files: bool,
 }
 
 static SET: LazyLock<Vec<Variable>> = LazyLock::new(|| {
     let mut set: Vec<_> = std::env::vars_os()
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
-        .filter(|(name, _)| {
-            !OF_THE_TERMINAL.iter().any(|own| is_the_same(own, name))
-                && !name.starts_with("GIT_")
-                && !name.starts_with("RASP_")
-        })
+        .filter(|(name, _)| variables::counts(name) != Counts::Never)
         .map(|(name, value)| Variable {
-            is_read_by_tools: READ_BY_TOOLS.iter().any(|read| is_the_same(read, &name)),
+            is_read_by_tools: READ_BY_TOOLS.iter().any(|read| is_the_same(read, &name))
+                || variables::is_read_by_tools(&name),
+            counts_in_files: variables::counts(&name) == Counts::WhereItIsNamed,
             name,
             value,
         })
@@ -382,11 +389,18 @@ static SET: LazyLock<Vec<Variable>> = LazyLock::new(|| {
     set
 });
 
-fn add_variables(all: &mut Vec<u8>, node: &Node, named: &[Arc<Named>], has_java: bool) {
+fn add_variables(all: &mut Vec<u8>, node: &Node, named: &[Arc<Named>], tools: &programs::Tools) {
+    const CI: &str = "CI";
+    let (has_java, has_node) = (tools.contains_key("java"), tools.contains_key("node"));
     let run = node.spec.run.as_deref().into_iter();
     let in_the_task: Vec<&str> = run
         .chain(node.spec.env.values().map(String::as_str))
-        .flat_map(|text| in_scripts(text.as_bytes()))
+        .flat_map(|text| {
+            let text = text.as_bytes();
+            let in_a_script = in_scripts(text).chain(variables::in_scripts(text));
+            let in_code = in_code(text).chain(variables::in_code(text));
+            in_a_script.chain(in_code)
+        })
         .collect();
     for variable in SET.iter() {
         let name = variable.name.as_str();
@@ -394,12 +408,14 @@ fn add_variables(all: &mut Vec<u8>, node: &Node, named: &[Arc<Named>], has_java:
             continue;
         }
         let is_in_the_task = in_the_task.iter().any(|named| is_the_same(named, name));
-        let is_in_a_file = named.iter().any(|named| {
-            let variables = &named.variables;
-            variables.contains(name)
-                || cfg!(windows) && variables.iter().any(|named| is_the_same(named, name))
-        });
-        let is_read_by_a_tool = variable.is_read_by_tools && (has_java || name != JAVA_HOME);
+        let is_in_a_file = variable.counts_in_files
+            && named.iter().any(|named| {
+                let variables = &named.variables;
+                variables.contains(name)
+                    || cfg!(windows) && variables.iter().any(|named| is_the_same(named, name))
+            });
+        let is_read_by_a_tool = variable.is_read_by_tools && (has_java || name != JAVA_HOME)
+            || has_node && is_the_same(name, CI);
         if is_in_the_task || is_in_a_file || is_read_by_a_tool {
             all.extend(name.as_bytes());
             let is_of_one_run = OF_ONE_RUN.iter().any(|own| is_the_same(own, name));
@@ -483,7 +499,7 @@ pub(super) fn fingerprint(
     let named: Vec<Arc<Named>> = read
         .iter()
         .map(|(dir, content)| known_names(cache, dir, content))
-        .filter(|named| !named.variables.is_empty() || !named.programs.is_empty())
+        .filter(|named| !named.is_empty())
         .collect();
     let mut programs = programs_of(node, &named);
     let mut tools = programs::tools(&loaded.around, programs.clone());
@@ -492,7 +508,7 @@ pub(super) fn fingerprint(
         tools = programs::tools(&loaded.around, programs);
     }
     let mut all = Vec::new();
-    add_variables(&mut all, node, &named, tools.contains_key("java"));
+    add_variables(&mut all, node, &named, &tools);
     for tool in tools.values() {
         all.extend(&tool.seen);
     }
