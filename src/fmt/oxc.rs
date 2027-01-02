@@ -421,6 +421,7 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
         Language::Js(source_type) => format_js(settings, &session(), text, source_type),
         Language::Json(variant) => {
             oxc_formatter_json::format(&allocator, text, settings.json_options(variant))
+                .map_err(|error| in_words_of_json(&error))
                 .and_then(print)
         }
         Language::Css(variant) => {
@@ -596,6 +597,19 @@ fn header(text: &str) -> &str {
             return body.get(..end).unwrap_or_default();
         }
     }
+}
+
+fn in_words_of_json(error: &OxcDiagnostic) -> OxcDiagnostic {
+    let found = if error.message.starts_with("Parenthesized expressions") {
+        Some("`,`")
+    } else {
+        error.message.strip_prefix("Expected `,` or `)` but found ")
+    };
+    let Some(found) = found else {
+        return error.clone();
+    };
+    let message = format!("Expected the end of the file but found {found}");
+    OxcDiagnostic::error(message).with_labels(error.labels.to_vec())
 }
 
 fn unread_flow(error: &OxcDiagnostic) -> OxcDiagnostic {

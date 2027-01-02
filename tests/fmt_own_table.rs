@@ -898,3 +898,26 @@ fn a_file_that_fails_is_named_once_and_with_its_path_in_the_project() {
     assert!(failed.starts_with("failed deep/run.sh:2:10: "), "{out}");
     assert_eq!(failed.matches("run.sh").count(), 1, "{out}");
 }
+
+#[test]
+fn json_that_does_not_parse_is_refused_in_the_words_of_json() {
+    let repo = Repo::new(&[
+        ("lines.json", "{\"a\": 1}\n{\"a\": 2}\n"),
+        ("comma.json", "[1],\n"),
+        ("call.json", "done({\"a\": 1});\n"),
+    ]);
+    let (code, out) = repo.run(&["fmt", "--check"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("lines.json  Expected the end of the file but found `{` at 2:1"),
+        "{out}"
+    );
+    assert!(
+        out.contains("comma.json  Expected the end of the file but found `,` at 1:4"),
+        "{out}"
+    );
+    assert!(
+        !out.contains("or `)`") && !out.contains("Parenthesized"),
+        "{out}"
+    );
+}
