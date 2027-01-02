@@ -682,11 +682,14 @@ fn flake8_setting(
     writer: &mut Writer,
     source: &mut Source,
     key: &str,
-    raw: &Raw,
+    settings: &Settings,
     has_black: bool,
     ignored: &mut Vec<String>,
 ) {
     let lint: &[&'static str] = &["lint"];
+    let Some(raw) = settings.get(key) else {
+        return;
+    };
     let shown = format!("{key} = {}", raw.shown());
     match key {
         "max-line-length" => match raw.int() {
@@ -704,8 +707,15 @@ fn flake8_setting(
                             width.into(),
                         );
                     }
+                } else if !checks_width(settings) {
+                    source.dropped(shown, "E501 is off, so no rule measures the lines");
                 } else {
                     writer.set(source, &[], "line-length", width.into());
+                    if width != BLACK_WIDTH {
+                        source.imported(format!(
+                            "the same width for `rasp fmt`, which wraps Python at {width} now and not at {BLACK_WIDTH}"
+                        ));
+                    }
                 }
             }
             None => source.lost(shown, "not a number"),
@@ -844,8 +854,8 @@ fn flake8(
         let width = Raw::Ini(PEP8_WIDTH.to_string());
         drop(settings.insert("max-line-length".to_owned(), width));
     }
-    for (key, raw) in &settings {
-        flake8_setting(writer, &mut source, key, raw, has_black, &mut ignored);
+    for key in settings.keys() {
+        flake8_setting(writer, &mut source, key, &settings, has_black, &mut ignored);
     }
     if !has_complexity && names(&settings, "select", COMPLEXITY) {
         source.dropped(

@@ -547,6 +547,27 @@ fn the_flake8_rule_that_ruff_does_not_have_is_named() {
 }
 
 #[test]
+fn a_width_of_flake8_that_no_rule_measures_leaves_the_formatter_alone() {
+    let repo = Repo::new(&[(
+        ".flake8",
+        "[flake8]\nmax-line-length = 80\nignore = E203, E501, W503\n",
+    )]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(
+        out.contains("left out max-line-length = 80: E501 is off, so no rule measures the lines"),
+        "{out}"
+    );
+    assert!(!repo.read("ruff.toml").contains("line-length"), "{out}");
+    let repo = Repo::new(&[(".flake8", "[flake8]\nmax-line-length = 80\n")]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(
+        out.contains("the same width for `rasp fmt`, which wraps Python at 80 now and not at 88"),
+        "{out}"
+    );
+    assert!(repo.read("ruff.toml").contains("line-length = 80"), "{out}");
+}
+
+#[test]
 fn an_array_that_ruff_already_has_keeps_its_comments_and_layout() {
     let repo = Repo::new(&[(
         "pyproject.toml",
