@@ -247,9 +247,20 @@ const MOST_STEPS: usize = 400_000;
 const MOST_ROUNDS: usize = 40;
 const DEEPEST_CALL: usize = 24;
 const KEPT_RUNS: usize = 6;
+const VARIABLES_A_STEP: usize = 16;
+const SEPARATE_RUNS: usize = 4;
 
 impl Flow {
     pub(crate) fn of(script: &Script<'_>) -> Self {
+        let most = script.settings.most_steps;
+        let exact = Self::within(script, MOST_STEPS.min(most), usize::MAX);
+        if exact.gave_up {
+            return Self::within(script, most, SEPARATE_RUNS);
+        }
+        exact
+    }
+
+    fn within(script: &Script<'_>, most_steps: usize, separate_runs: usize) -> Self {
         let mut names = HashMap::new();
         for event in &script.events().all {
             let next = number(names.len());
@@ -272,10 +283,13 @@ impl Flow {
             frames: vec![Frame::default()],
             active: Vec::new(),
             known: HashMap::new(),
+            entered: HashMap::new(),
             steps: 0,
+            most_steps,
+            separate_runs,
         };
         run.whole();
-        run.flow.gave_up = run.steps >= MOST_STEPS;
+        run.flow.gave_up = run.steps >= most_steps;
         run.flow
     }
 
@@ -345,7 +359,13 @@ struct Jumps {
     continues: Option<State>,
 }
 
-type Kept = Vec<(State, Option<State>)>;
+#[derive(Debug, Clone, Default)]
+struct Ends {
+    after: Option<State>,
+    exits: Option<State>,
+}
+
+type Kept = Vec<(State, Ends)>;
 
 struct Run<'s, 'a> {
     script: &'s Script<'a>,
@@ -354,7 +374,10 @@ struct Run<'s, 'a> {
     frames: Vec<Frame>,
     active: Vec<Id>,
     known: HashMap<Id, Kept>,
+    entered: HashMap<Id, (usize, Option<State>)>,
     steps: usize,
+    most_steps: usize,
+    separate_runs: usize,
 }
 
 impl<'a> Run<'_, 'a> {
@@ -408,7 +431,7 @@ impl<'a> Run<'_, 'a> {
 
     fn visit(&mut self, id: Id) {
         self.steps += 1;
-        if self.steps >= MOST_STEPS {
+        if self.steps >= self.most_steps {
             return;
         }
         if scope_kind(&self.script.tree, id).is_some_and(|_| !self.runs_here(id)) {
@@ -861,7 +884,7 @@ impl<'a> Run<'_, 'a> {
             end = join(end, jumps.breaks);
             let again = join(self.state.take(), jumps.continues);
             let next = join(entry.clone(), again);
-            if next == entry || self.steps >= MOST_STEPS {
+            if next == entry || self.steps >= self.most_steps {
                 break;
             }
             entry = next;
@@ -1017,21 +1040,45 @@ impl<'a> Run<'_, 'a> {
         }
     }
 
+    fn known_ends(&self, body: Id, entry: &State) -> Option<Ends> {
+        self.known
+            .get(&body)?
+            .iter()
+            .find(|(before, _)| before == entry)
+            .map(|(_, ends)| ends.clone())
+    }
+
+    fn leave(&mut self, ends: Ends) {
+        if let Some(outer) = self.frames.last_mut() {
+            outer.exits = join(outer.exits.take(), ends.exits);
+        }
+        self.state = ends.after;
+    }
+
     fn body(&mut self, body: Id) {
         if self.active.contains(&body) || self.active.len() >= DEEPEST_CALL {
             return;
         }
-        let Some(entry) = self.state.clone() else {
+        let Some(mut entry) = self.state.clone() else {
             return;
         };
-        let known = self.known.get(&body).and_then(|runs| {
-            runs.iter()
-                .find(|(before, _)| *before == entry)
-                .map(|(_, after)| after.clone())
-        });
-        if let Some(after) = known {
-            self.state = after;
+        if let Some(ends) = self.known_ends(body, &entry) {
+            self.leave(ends);
             return;
+        }
+        let (runs, all) = self.entered.entry(body).or_default();
+        *runs += 1;
+        if *runs > self.separate_runs {
+            self.steps += entry.variables.len().div_euclid(VARIABLES_A_STEP);
+            *all = join(all.take(), Some(entry.clone()));
+            if let Some(all) = all {
+                entry.clone_from(all);
+            }
+            if let Some(ends) = self.known_ends(body, &entry) {
+                self.leave(ends);
+                return;
+            }
+            self.state = Some(entry.clone());
         }
         self.active.push(body);
         self.frames.push(Frame::default());
@@ -1047,17 +1094,16 @@ impl<'a> Run<'_, 'a> {
                 }
             }
         }
-        if let Some(outer) = self.frames.last_mut() {
-            outer.exits = join(outer.exits.take(), frame.exits);
+        let ends = Ends {
+            after,
+            exits: frame.exits,
+        };
+        let runs = self.known.entry(body).or_default();
+        if runs.len() >= KEPT_RUNS {
+            drop(runs.remove(0));
         }
-        if self.active.is_empty() || after.is_some() {
-            let runs = self.known.entry(body).or_default();
-            if runs.len() >= KEPT_RUNS {
-                drop(runs.remove(0));
-            }
-            runs.push((entry, after.clone()));
-        }
-        self.state = after;
+        runs.push((entry, ends.clone()));
+        self.leave(ends);
     }
 }
 

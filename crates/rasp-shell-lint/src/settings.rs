@@ -14,6 +14,7 @@ pub struct Settings {
     pub source_paths: Vec<String>,
     pub external_sources: bool,
     pub extended_analysis: bool,
+    pub most_steps: usize,
 }
 
 impl Default for Settings {
@@ -28,6 +29,7 @@ impl Default for Settings {
             source_paths: Vec::new(),
             external_sources: false,
             extended_analysis: true,
+            most_steps: 30_000_000,
         }
     }
 }

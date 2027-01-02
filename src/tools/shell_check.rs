@@ -39,6 +39,8 @@ impl<'a> Given<'a> {
             given: self,
             seen: Mutex::default(),
         };
+        #[cfg(debug_assertions)]
+        let settings = &limited(settings.clone());
         let report = check(name, text, settings, &read).map_err(|error| error.to_string());
         let seen = read
             .seen
@@ -49,6 +51,15 @@ impl<'a> Given<'a> {
             sources: seen.into_values().flatten().collect(),
         }
     }
+}
+
+#[cfg(debug_assertions)]
+fn limited(mut settings: Settings) -> Settings {
+    let steps = std::env::var("RASP_MOST_SHELL_STEPS").ok();
+    if let Some(steps) = steps.and_then(|steps| steps.parse().ok()) {
+        settings.most_steps = steps;
+    }
+    settings
 }
 
 pub(super) struct Checked {

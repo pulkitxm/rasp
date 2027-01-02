@@ -22,6 +22,7 @@ SHEBANG = re.compile(
     rb"^#![ \t]*\S*/(?:env[ \t]+(?:-\S+[ \t]+)*)?(?:busybox[ \t]+)?(?:sh|bash|dash|ash|ksh|ksh93|mksh|oksh)\b"
 )
 MAX_BYTES = 200_000
+MAX_BYTES_ALONE = 2_000_000
 OPTIONAL = {
     2002,
     2230,
@@ -52,7 +53,7 @@ def members(repo):
         with tarfile.open(fileobj=answer, mode="r|gz") as archive:
             for member in archive:
                 name = member.name.partition("/")[2]
-                if not member.isfile() or not 0 < member.size <= MAX_BYTES:
+                if not member.isfile() or not 0 < member.size <= MAX_BYTES_ALONE:
                     continue
                 if not EXTENSION.search(name) and "." in name.rpartition("/")[2]:
                     continue
@@ -71,10 +72,10 @@ def fetch_repo(limit, repo):
             time.sleep(5 * (attempt + 1))
     else:
         raise SystemExit(f"cannot download {repo['name']}")
-    if len(found) <= limit:
-        return repo, found
     order = sorted(found, key=lambda name: hashlib.sha256(name.encode()).digest())
-    return repo, {name: found[name] for name in order[:limit]}
+    compared = [name for name in order if len(found[name]) <= MAX_BYTES][:limit]
+    alone = [name for name in order if len(found[name]) > MAX_BYTES]
+    return repo, {name: found[name] for name in compared + alone}
 
 
 def fetch(args):
@@ -108,6 +109,8 @@ def read_list(args):
 
 def official_file(program, files, name):
     folder, _, path = name.partition("/")
+    if (files / name).stat().st_size > MAX_BYTES:
+        return name, None
     kept = []
     for options in ([], ["--enable=all"]):
         command = [program, "-x", "--norc", *options, "--format=json1", "--", path]
@@ -155,10 +158,9 @@ def built_in(args):
         stdout=subprocess.PIPE,
         check=True,
     )
-    return {
-        answer["file"]: answer.get("comments")
-        for answer in map(json.loads, run.stdout.splitlines())
-    }
+    answers = [json.loads(line) for line in run.stdout.splitlines()]
+    stopped = sorted(answer["file"] for answer in answers if not answer.get("flow"))
+    return {answer["file"]: answer.get("comments") for answer in answers}, stopped
 
 
 def place(comment):
@@ -254,7 +256,7 @@ def publish(text):
 
 def compare(args):
     there = json.loads((args.work / "official.json").read_text())
-    here = built_in(args)
+    here, stopped = built_in(args)
     (args.work / "here.json").write_text(json.dumps(here))
     missing = sorted(name for name in there if here.get(name) is None)
     if args.codes:
@@ -270,6 +272,8 @@ def compare(args):
             whole.update(row)
     lines = [
         f"{len(there)} files, {len(missing)} without an answer from the built-in checks",
+        f"{len(stopped)} of {len(here)} files not followed to their end",
+        *stopped,
         "",
         "all checks that are on by default: "
         + ", ".join(f"{key} {value}" for key, value in sorted(whole.items())),
@@ -287,6 +291,7 @@ def compare(args):
     report = {
         "files": len(there),
         "missing": missing,
+        "stopped": stopped,
         "rows": {str(code): row for code, row in sorted(rows.items())},
         "examples": {str(code): kinds for code, kinds in sorted(examples.items())},
     }
@@ -295,6 +300,8 @@ def compare(args):
         100 * whole[part] / max(whole["there"], 1) for part in ("both", "only here")
     )
     print(f"{met:.2f}% of the findings are met, {added:.2f}% are added")
+    if args.all_followed and stopped:
+        raise SystemExit("every file must be followed to its end")
     if met < args.least_met or added >= args.most_added:
         raise SystemExit(
             f"at least {args.least_met}% must be met and less than {args.most_added}% added"
@@ -317,6 +324,7 @@ def main():
     step.add_argument("program")
     step.add_argument("--codes")
     step.add_argument("--examples", type=int, default=0)
+    step.add_argument("--all-followed", action="store_true")
     step.add_argument("--least-met", type=float, default=0)
     step.add_argument("--most-added", type=float, default=float("inf"))
     step.set_defaults(run=compare)

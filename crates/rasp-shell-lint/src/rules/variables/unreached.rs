@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use rasp_shell::Token;
 use rasp_shell::ast::Command;
 
@@ -10,10 +12,7 @@ pub(super) fn after_the_end(script: &Script<'_>, found: &mut Found) {
     let Some(flow) = script.flow() else {
         return;
     };
-    let jump_calls: Vec<Id> = script
-        .named(&["break", "continue"])
-        .map(|call| call.id)
-        .collect();
+    let first_jumps = first_jumps(script);
     for (id, stmt) in script.stmts() {
         let is_whole = !matches!(&stmt.cmd, Some(Command::Binary(binary))
                 if matches!(binary.op, Token::AndAnd | Token::OrOr));
@@ -22,7 +21,7 @@ pub(super) fn after_the_end(script: &Script<'_>, found: &mut Found) {
             || !is_whole
             || !is_unreached(flow, id)
             || has_unreached_parent(script, flow, id)
-            || follows_jump(script, &jump_calls, id)
+            || follows_jump(script, &first_jumps, id)
         {
             continue;
         }
@@ -52,23 +51,35 @@ fn has_unreached_parent(script: &Script<'_>, flow: &Flow, stmt: Id) -> bool {
         .any(|id| matches!(script.tree.node(id), Some(Node::Stmt(_))) && is_unreached(flow, id))
 }
 
-fn follows_jump(script: &Script<'_>, jump_calls: &[Id], stmt: Id) -> bool {
-    let around: Vec<(Id, Id)> = script
+fn first_jumps(script: &Script<'_>) -> HashMap<Id, Id> {
+    let mut first = HashMap::new();
+    let mut looked_at = HashSet::new();
+    for call in script.named(&["break", "continue"]) {
+        for around in script.tree.with_ancestors(call.id) {
+            if !looked_at.insert(around) {
+                break;
+            }
+            if let Some(parent) = script.tree.parent(around)
+                && jumps(script, around)
+            {
+                let known = first.entry(parent).or_insert(around);
+                *known = around.min(*known);
+            }
+        }
+    }
+    first
+}
+
+fn follows_jump(script: &Script<'_>, first_jumps: &HashMap<Id, Id>, stmt: Id) -> bool {
+    script
         .tree
         .with_ancestors(stmt)
         .take_while(|id| script.tree.role(*id) != Role::FunctionBody)
-        .filter_map(|id| Some((script.tree.parent(id)?, id)))
-        .collect();
-    jump_calls.iter().any(|call| {
-        let mut holders = script.tree.with_ancestors(*call);
-        holders.any(|before| {
-            let parent = script.tree.parent(before);
-            let is_before = around
-                .iter()
-                .any(|(outer, id)| Some(*outer) == parent && before < *id);
-            is_before && jumps(script, before)
+        .any(|id| {
+            let parent = script.tree.parent(id);
+            let first = parent.and_then(|parent| first_jumps.get(&parent));
+            first.is_some_and(|first| *first < id)
         })
-    })
 }
 
 fn is_loop(script: &Script<'_>, id: Id) -> bool {
