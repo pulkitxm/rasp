@@ -1898,6 +1898,55 @@ fn extract_escapes_what_a_message_would_read_as_syntax() {
 }
 
 #[test]
+fn extract_keeps_the_text_that_code_puts_between_two_texts() {
+    let package = r#"{"dependencies":{"i18next":"23"}}"#;
+    for (children, key, expected, shown) in [
+        (r#"Hello{" "}{name}"#, "hello", "Hello {{name}}", "@"),
+        (r#"Total{": "}{name}"#, "total", "Total: {{name}}", "@"),
+        (r#"Use {"{"}x{"}"} now"#, "useNow", "Use {x} now", "@"),
+        (
+            "Hello{\" \"}\n  {name}\n  {\", \"}\n  welcome",
+            "helloWelcome",
+            "Hello {{name}}, welcome",
+            "@",
+        ),
+        (
+            r#"{" "}Hello {name}{" "}"#,
+            "hello",
+            "Hello {{name}}",
+            r#"{" "}@{" "}"#,
+        ),
+        (r#"Fish{" &"}{name}"#, "fish", "Fish &{{name}}", "@"),
+        (r#"A{" &#38;"}{name}"#, "a38", "A &#38;{{name}}", "@"),
+        (
+            r#"A cat{"\u00a0"}{name}"#,
+            "aCat",
+            "A cat\u{a0}{{name}}",
+            "@",
+        ),
+    ] {
+        let jsx = format!("export const A = ({{ name }}) => <p>{children}</p>;\n");
+        let (catalog, component, _) = extracted(package, "{}", ("src/A.jsx", &jsx));
+        assert_eq!(catalog["a"][key], expected, "{children}: {catalog}");
+        let arguments = if expected.contains("name") {
+            ", { name }"
+        } else {
+            ""
+        };
+        let call = format!("{{t(\"a.{key}\"{arguments})}}");
+        let paragraph = format!("<p>{}</p>", shown.replace('@', &call));
+        assert!(component.contains(&paragraph), "{children}: {component}");
+    }
+    let text = (
+        "src/A.jsx",
+        "export const A = ({ name }) => <p>Use {\"{\"}x{\"}\"} now {name}</p>;\n",
+    );
+    let package = r#"{"dependencies":{"next-intl":"3"}}"#;
+    let (catalog, ..) = extracted(package, "{}", text);
+    assert_eq!(catalog["a"]["useNow"], "Use '{x}' now {name}", "{catalog}");
+}
+
+#[test]
 fn a_bar_in_quotes_is_no_plural_form_of_vue() {
     let dir = project();
     let d = dir.path();
