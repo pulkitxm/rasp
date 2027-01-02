@@ -44,3 +44,10 @@ In the evaluation itself: `eval/fix_effects/checks.py` counted a moved line numb
 - **Not found after a move from ESLint**: style rules such as `semi` and `quotes`, `no-undef`, `no-unreachable-loop`. Each is named by the command.
 - A few more rules of Biome find places that the oxlint rule of the same meaning does not, such as `noInvalidUseBeforeDeclaration`, `useAriaPropsSupportedByRole`, `noGlobalAssign` for names of the browser, and `noPrecisionLoss` for decimals. `tests/fixtures/biome-examples/missed.txt` lists the known ones. With Biome in `node_modules`, the command names each finding that gets lost. Without it, it says that nothing is proven.
 - **The same hole after ESLint**: `@typescript-eslint/no-this-alias`, `ban-ts-comment` and `triple-slash-reference` do not read JavaScript files in oxlint either. The command says that it does not compare with ESLint, and does not name these rules.
+
+## Checks so far
+
+- `cargo fmt --all --check` and `cargo clippy --all-targets -- -D warnings` are clean.
+- `cargo check --all-targets --target x86_64-pc-windows-msvc` passes, with a stand-in for the C compiler of Windows. It found an import that only a Unix test used.
+- `rasp audit web` and Lighthouse 13.9.1 on two small pages with planted mistakes: the same scores for accessibility and SEO, and one audit differs (`charset`), because the server of rasp names the charset.
+- The hooks and MCP probes give the same as before the changes.
