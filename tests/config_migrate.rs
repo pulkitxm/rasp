@@ -931,3 +931,22 @@ fn a_header_with_a_comment_ends_the_section_that_is_deleted() {
         assert_eq!(repo.read("setup.cfg"), kept, "{out}");
     }
 }
+
+#[test]
+fn a_second_run_keeps_the_width_that_the_first_one_wrote() {
+    let repo = Repo::new(&[
+        (
+            "pyproject.toml",
+            "[tool.black]\npreview = false\ntarget-version = [\"py311\"]\n",
+        ),
+        (
+            ".flake8",
+            "[flake8]\nmax-line-length = 160\nselect = E501\nmade-up = 1\n",
+        ),
+    ]);
+    drop(repo.rasp(&["config", "migrate", "--remove-sources"]));
+    let first = repo.read("pyproject.toml");
+    assert!(first.contains("max-line-length = 160"), "{first}");
+    drop(repo.rasp(&["config", "migrate", "--remove-sources"]));
+    assert_eq!(repo.read("pyproject.toml"), first);
+}
