@@ -311,15 +311,18 @@ pub fn problems(
             .then(|| signal.actions(ActionFilter::rule_fix()).next())
             .flatten()
             .and_then(|action| {
-                let after = action.mutation.commit();
+                let mut after = String::with_capacity(text.len());
+                let changed_root = action.mutation.commit();
+                changed_root
+                    .text_with_trivia()
+                    .for_each_chunk(|chunk| after.push_str(chunk));
                 if rule.rule_name() == "useStrictMode" {
-                    let strict = after.to_string();
                     let options = JsParserOptions::default();
-                    if biome_js_parser::parse(&strict, source, options).has_errors() {
+                    if biome_js_parser::parse(&after, source, options).has_errors() {
                         return None;
                     }
                 }
-                let change = changed(text, &after.to_string(), is_safe)?;
+                let change = changed(text, &after, is_safe)?;
                 Some(with_line_ends_of(text, change))
             });
         found.extend(problem(signal, fix));
