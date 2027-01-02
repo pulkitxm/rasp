@@ -3,6 +3,7 @@ use biome_rowan::{Direction, WalkEvent};
 use std::iter;
 
 pub mod batch;
+pub(crate) mod commonjs;
 pub mod escape;
 pub mod items;
 pub mod rename;

@@ -114,6 +114,9 @@ fn repaired(rule: &str, name: &str, text: &str) -> String {
     repo.read(name)
 }
 
+const OTHER_THAN_BIOME: [(&str, &str, &str, bool); 1] =
+    [("noRedundantUseStrict", "commonJsValid.js", "2:1", false)];
+
 #[test]
 fn every_copied_rule_finds_what_biome_finds_in_its_own_examples() {
     let expected = std::fs::read_to_string(fixtures().join("expected.json")).unwrap();
@@ -126,6 +129,16 @@ fn every_copied_rule_finds_what_biome_finds_in_its_own_examples() {
         for places in places.values_mut() {
             places.sort();
         }
+        for (_, file, place, is_found) in OTHER_THAN_BIOME.iter().filter(|other| other.0 == rule) {
+            let known = places.entry((*file).to_owned()).or_default();
+            if *is_found {
+                known.push((*place).to_owned());
+                known.sort();
+            } else {
+                known.retain(|known| known != place);
+            }
+        }
+        places.retain(|_, places| !places.is_empty());
         assert!(!places.is_empty(), "{rule}");
         let found = repo.found();
         if found != places {
@@ -427,4 +440,35 @@ fn a_file_with_a_parameter_decorator_or_a_slip_is_linted_like_any_other() {
     );
     assert_eq!(found["till.ts"], ["4:1"]);
     assert_eq!(found["scripts.js"], ["2:1"]);
+}
+
+#[test]
+fn a_js_file_of_node_without_an_import_is_a_script() {
+    let strict = "\"use strict\";\nexports.here = require(\"path\").join(__dirname, \"a\");\n";
+    let loose = "exports.here = __dirname;\n";
+    let module = [("package.json", "{ \"type\": \"module\" }\n")];
+    for (rule, text, as_script, as_module) in [
+        ("noRedundantUseStrict", strict, None, Some("1:1")),
+        ("noGlobalDirnameFilename", strict, None, Some("2:37")),
+        ("useStrictMode", strict, None, None),
+        ("useStrictMode", loose, Some("1:1"), None),
+        (
+            "useStrictMode",
+            "open(new URL(import.meta.url), exports);\n",
+            None,
+            None,
+        ),
+    ] {
+        let files = [("a.js", text)];
+        let found = |files: &[(&str, &str)]| {
+            let found = places(rule, files).remove("a.js");
+            found.map(|places| places.join(" "))
+        };
+        assert_eq!(found(&files).as_deref(), as_script, "{rule}");
+        assert_eq!(
+            found(&[files, module].concat()).as_deref(),
+            as_module,
+            "{rule}"
+        );
+    }
 }

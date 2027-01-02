@@ -28,13 +28,14 @@ use biome_aria::AriaRoles;
 use biome_diagnostics::{Diagnostic, PrintDescription};
 use biome_js_parser::{JsParserOptions, Parse};
 use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxToken};
-use biome_languages::javascript::LanguageVariant;
+use biome_languages::javascript::{LanguageVariant, ModuleKind};
 use biome_rowan::{AstNode, BatchMutation, Direction, TextRange};
 use camino::Utf8Path;
 use serde_json::Value;
 
 use crate::services::embedded::EmbeddedService;
 use crate::services::project::Project;
+use crate::utils::commonjs::is_commonjs;
 
 pub use biome_languages::JsFileSource;
 pub use biome_rule_options::organize_imports::OrganizeImportsOptions;
@@ -280,7 +281,12 @@ pub fn problems(
     let (Some(rule), Ok(options)) = (rules::key(rule), rules::options(rule, options)) else {
         return Vec::new();
     };
-    let (root, _) = parsed_with_errors(text, source);
+    let (mut root, _) = parsed_with_errors(text, source);
+    let mut source = source;
+    if ASK_FOR_A_MODULE.contains(&rule.rule_name()) && is_commonjs(&root, path) {
+        source = source.with_module_kind(ModuleKind::Script);
+        root = read(text, source).tree();
+    }
     let category = format!("lint/{}/{}", rule.group(), rule.rule_name());
     let mut found = Vec::new();
     analyzed(&root, source, path, rule, options, |signal| {
@@ -308,6 +314,12 @@ pub fn problems(
     }
     found
 }
+
+const ASK_FOR_A_MODULE: [&str; 3] = [
+    "noGlobalDirnameFilename",
+    "noRedundantUseStrict",
+    "useStrictMode",
+];
 
 const WRITES_COMMENTS: &str = "useSingleJsDocAsterisk";
 
