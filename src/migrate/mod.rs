@@ -43,6 +43,7 @@ const OTHERS: &[&str] = &[
     "_typos.toml",
     ".typos.toml",
     "typos.toml",
+    "lychee.toml",
     "knip.json",
     "knip.jsonc",
     ".knip.json",
@@ -56,7 +57,7 @@ const OTHERS: &[&str] = &[
     ".depcheckrc.yaml",
     ".depcheckrc.yml",
 ];
-const IN_A_PACKAGE: [&str; 4] = ["eslintConfig", "prettier", "knip", "depcheck"];
+const IN_A_PACKAGE: [&str; 5] = ["eslintConfig", "prettier", "knip", "depcheck", "lychee"];
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
@@ -434,8 +435,19 @@ fn holds_settings(path: &Path) -> bool {
             return IN_A_PACKAGE.iter().any(|key| package.get(key).is_some());
         }
         "setup.cfg" | "tox.ini" => &["[flake8", "[isort", "[tool:isort"],
-        "pyproject.toml" => &["[tool.black", "[tool.isort", "[tool.flake8", "[tool.typos"],
-        "Cargo.toml" => &["[package.metadata.typos", "[workspace.metadata.typos"],
+        "pyproject.toml" => &[
+            "[tool.black",
+            "[tool.isort",
+            "[tool.flake8",
+            "[tool.typos",
+            "[tool.lychee",
+        ],
+        "Cargo.toml" => &[
+            "[package.metadata.typos",
+            "[workspace.metadata.typos",
+            "[package.metadata.lychee",
+            "[workspace.metadata.lychee",
+        ],
         _ => return false,
     };
     let is_one = |line: &str| {

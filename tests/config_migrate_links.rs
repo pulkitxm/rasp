@@ -150,3 +150,17 @@ fn a_table_of_rasp_toml_with_other_settings_is_kept() {
     assert_eq!(repo.read("rasp.toml"), own);
     assert!(repo.root.join("lychee.toml").exists());
 }
+
+#[test]
+fn settings_of_lychee_below_the_top_folder_are_named() {
+    for (name, text) in [
+        ("lychee.toml", "timeout = 5\n"),
+        ("package.json", "{ \"lychee\": { \"timeout\": 5 } }\n"),
+        ("pyproject.toml", "[tool.lychee]\ntimeout = 5\n"),
+        ("Cargo.toml", "[workspace.metadata.lychee]\ntimeout = 5\n"),
+    ] {
+        let path = format!("docs/{name}");
+        let said = Repo::new(&[(&path, text)]).migrate(&[]);
+        assert!(said.contains(&format!("not read {path}: only")), "{said}");
+    }
+}
