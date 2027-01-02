@@ -67,13 +67,13 @@ files = ["src/**/*.ts"]
 
 ## Leave things out honestly
 
-Take the narrowest of these, say why in a comment, and tell the user:
+Take the narrowest, say why in a comment, tell the user:
 
-1. One line: a comment with `rasp-ignore debug-leftovers -- reason`.
+1. One line: `rasp-ignore debug-leftovers -- reason` in a comment at its end. For ids of `rasp check`; `rasp lint` reads `noqa` and `oxlint-disable`.
 2. One rule for some paths: an `[[overrides]]` entry.
 3. Files nobody edits by hand, such as generated code or fixtures: `.raspignore`, in `.gitignore` syntax.
 
-Never turn a rule off for the whole project, raise a limit or leave out source files to get a green result. When a rule is wrong for the project, show the user the findings and let them decide.
+Never turn a rule off for the whole project, raise a limit or leave out source files to get a green result. When a rule is wrong for the project, let the user decide.
 
 ## Check it
 

@@ -5,12 +5,13 @@ use std::process::{Command, Output};
 use regex::Regex;
 use serde_json::Value;
 
-const ELSEWHERE: [&str; 9] = [
+const ELSEWHERE: [&str; 10] = [
     "aria-label",
     "cargo-machete",
     "lint-staged",
     "maximum-scale",
     "no-debugger",
+    "oxlint-disable",
     "pre-commit",
     "pretty-quick",
     "simple-git-hooks",
