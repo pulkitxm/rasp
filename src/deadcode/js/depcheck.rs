@@ -34,7 +34,7 @@ fn find(root: &Path) -> Option<(PathBuf, Option<Json>)> {
         .find(|path| path.is_file())?;
     let settings = crate::engine::read_text(&path)
         .ok()
-        .and_then(|text| serde_yaml_ng::from_str::<Json>(&text).ok());
+        .and_then(|text| crate::merged_yaml::from_str(&text).ok());
     Some((path, settings))
 }
 

@@ -68,6 +68,7 @@ mod look;
 mod lsp;
 mod markup;
 mod memory;
+mod merged_yaml;
 mod migrate;
 mod nesting;
 mod output;
