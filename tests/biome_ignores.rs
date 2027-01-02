@@ -208,6 +208,60 @@ fn a_comment_for_biome_in_jsx_silences_the_element_below_it() {
 }
 
 #[test]
+fn a_comment_above_the_line_that_biome_reports_silences_the_rule_that_reports_another() {
+    let of_biome = OF_BIOME
+        .replace(
+            "\"useAltText\": \"error\"",
+            "\"useAltText\": \"error\", \"useValidAnchor\": \"error\"",
+        )
+        .replace(
+            "\"complexity\":",
+            "\"style\": { \"useConst\": \"error\" },\n      \"complexity\":",
+        );
+    let names = "{\n  open,\n  shut,\n}";
+    let constant = format!(
+        "import {{ till }} from \"./till\";\n\n// biome-ignore lint/style/useConst: changed by hand\nlet {names} = till;\n// biome-ignore lint/style/useConst: changed by hand\nlet late: number;\nlate = open;\nlet {names_again} = till;\nexport {{ open, shut, late, desk }};\n",
+        names_again = "{\n  desk,\n}",
+    );
+    let anchor = |comment: &str| {
+        format!(
+            "export const links = (\n  <p>\n    <a\n      className=\"a\"\n      {comment}\n      href=\"#\"\n    >\n      a\n    </a>\n    <a\n      className=\"b\"\n      {comment}\n      onClick={{open}}\n    >\n      b\n    </a>\n  </p>\n);\n"
+        )
+    };
+    let dir = project(&[
+        ("biome.json", &of_biome),
+        (
+            "package.json",
+            "{ \"name\": \"shop\", \"private\": true }\n",
+        ),
+        ("src/a.ts", &constant),
+        (
+            "src/b.tsx",
+            &anchor("// biome-ignore lint/a11y/useValidAnchor: opens a menu"),
+        ),
+        ("src/c.tsx", &anchor("// opens a menu")),
+        (
+            "src/till.ts",
+            "export const till = { open: 1, shut: 2, desk: 3 };\n",
+        ),
+    ]);
+    let status = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir.path())
+        .status();
+    assert!(status.unwrap().success());
+    drop(rasp(&dir, &["config", "migrate"]));
+    assert_eq!(
+        found_in(&dir),
+        [
+            "src/a.ts:12 prefer-const",
+            "src/c.tsx:10 anchor-is-valid",
+            "src/c.tsx:3 anchor-is-valid",
+        ]
+    );
+}
+
+#[test]
 fn a_migrated_project_keeps_what_its_comments_for_biome_silenced() {
     let files = [
         ("biome.json", OF_BIOME),

@@ -130,7 +130,7 @@ fn copy(from: &Path, name: &str, repo: &Repo) {
 fn every_copied_rule_finds_what_biome_finds_in_its_own_examples() {
     let expected = std::fs::read_to_string(fixtures().join("expected.json")).unwrap();
     let expected: BTreeMap<String, Places> = serde_json::from_str(&expected).unwrap();
-    assert_eq!(expected.len(), 76);
+    assert_eq!(expected.len(), 90);
     let mut others = Vec::new();
     for (rule, mut places) in expected {
         let repo = Repo::new(&rule, "");

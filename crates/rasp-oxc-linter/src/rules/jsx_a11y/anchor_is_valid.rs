@@ -173,7 +173,7 @@ impl Rule for AnchorIsValid {
 
             let href_names = self.href_names(ctx);
             let mut has_href = false;
-            let mut has_invalid_href = false;
+            let mut invalid_href = None;
             let mut has_spread_attr = false;
 
             for attr in &jsx_el.opening_element.attributes {
@@ -192,7 +192,7 @@ impl Rule for AnchorIsValid {
                                 HrefValueKind::Nullish => {}
                                 HrefValueKind::Invalid => {
                                     has_href = true;
-                                    has_invalid_href = true;
+                                    invalid_href = Some(attr.span);
                                 }
                                 HrefValueKind::Valid => has_href = true,
                             }
@@ -201,8 +201,16 @@ impl Rule for AnchorIsValid {
                 }
             }
 
-            let has_on_click =
-                has_jsx_prop_ignore_case(&jsx_el.opening_element, "onclick").is_some();
+            let on_click = has_jsx_prop_ignore_case(&jsx_el.opening_element, "onclick");
+            let has_on_click = on_click.is_some();
+            let reported_by_biome = match (has_href, on_click) {
+                (false, Some(on_click)) => Some(on_click.span()),
+                (true, None) => invalid_href,
+                _ => None,
+            };
+            if reported_by_biome.is_some_and(|span| ctx.is_silenced_for_biome(span)) {
+                return;
+            }
 
             if !has_href {
                 if !has_spread_attr
@@ -220,7 +228,7 @@ impl Rule for AnchorIsValid {
                 return;
             }
 
-            if has_invalid_href {
+            if invalid_href.is_some() {
                 if has_on_click && self.has_aspect(AnchorIsValidAspect::PreferButton) {
                     ctx.diagnostic(cant_be_anchor(get_span()));
                 } else if self.has_aspect(AnchorIsValidAspect::InvalidHref) {
