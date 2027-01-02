@@ -820,3 +820,24 @@ fn a_folder_that_only_the_root_names_counts_for_every_package_that_uses_it() {
     });
     assert_eq!(again, ["a"]);
 }
+
+#[test]
+fn a_folder_that_overrides_a_package_of_uv_counts() {
+    let dir = project(&[
+        (
+            "pyproject.toml",
+            "[tool.uv]\noverride-dependencies = [\"left\"]\n[tool.uv.workspace]\nmembers = [\"a\", \"d\"]\n[tool.uv.sources]\nleft = { path = \"vendor/left\" }\n",
+        ),
+        (
+            "a/pyproject.toml",
+            "[project]\nname = \"a\"\ndependencies = [\"big\"]\n",
+        ),
+        ("d/pyproject.toml", "[project]\nname = \"d\"\n"),
+        ("vendor/left/pyproject.toml", "[project]\nname = \"left\"\n"),
+        ("rasp.toml", PER_PACKAGE),
+    ]);
+    let again = rerun_after(dir.path(), "test", || {
+        write(dir.path(), "vendor/left/left.py", "2\n");
+    });
+    assert_eq!(again, ["a"]);
+}
