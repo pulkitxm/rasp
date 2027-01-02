@@ -2,104 +2,99 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Setup",
-  lead: "`rasp config migrate` moves the settings of other tools into the configs rasp reads: knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier and swift-format into `rasp.toml`, and Black, isort and Flake8 into ruff's config. It lists every setting it read, says which ones it could not import and why, and can delete each old config once everything in it was imported.",
+  lead: "`rasp config migrate` reads the settings of the tools that rasp replaces, such as Prettier, ESLint and knip, and writes them to `rasp.toml`. It lists every setting it read, names the ones it could not import and why, and can delete each old config once everything in it was imported.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "rasp works on the root of the git repository you run it in. It reads every old config it finds, works out the new files, and only then writes.",
-        { h3: "Settings that move into rasp.toml" },
-        "Each of these configs becomes a table in `rasp.toml`:",
+        "Run it in three steps. Each one is safe to repeat:",
         {
-          table: {
-            head: ["Read from", "Written to", "Proven with"],
-            rows: [
-              [
-                "A knip config, or the `depcheck` settings when there is none",
-                "`[deadcode]`",
-                "`rasp deadcode`",
-              ],
-              [
-                "`_typos.toml`, `typos.toml`, `.typos.toml`, or the typos table in `Cargo.toml` or `pyproject.toml`",
-                "`[spell]`",
-                "`rasp spell`",
-              ],
-              [
-                "`.github/actionlint.yaml` or `.github/actionlint.yml`",
-                "`[lint.actions]`",
-                "`rasp lint .github/workflows`",
-              ],
-              [
-                "The formatter settings of `biome.json`, or a Prettier config with `.prettierignore`",
-                "`[fmt]`",
-                "`rasp fmt --diff`",
-              ],
-              [
-                "`.swift-format`",
-                "`[fmt.swift]`, and the rules that only report to `[rules]`",
-                "`rasp fmt --diff` and `rasp lint`",
-              ],
-              [
-                "`.oxlintrc.json` or `.oxlintrc.jsonc`",
-                "`[lint.javascript]`",
-                "`rasp lint` on JavaScript and TypeScript",
-              ],
-            ],
-          },
-        },
-        "rasp proves each of these moves. It runs the command before and after, and when the findings differ in anything, it puts `rasp.toml` back, keeps the old config and prints what differs. A table that is already in `rasp.toml` is never changed. A dry run cannot prove anything and says so. An `oxlint.config.ts` is code, so write its settings by hand. The same goes for a Prettier config in JavaScript or TypeScript.",
-        { h3: "ESLint" },
-        "rasp reads `.eslintrc.yaml`, `.eslintrc.yml`, `.eslintrc.json`, `.eslintrc` or the `eslintConfig` key in `package.json`, in the order ESLint itself prefers them, and writes `[lint.javascript]` in `rasp.toml`. When the project has an `.oxlintrc.json`, the settings of ESLint are added to that file first, and both move together:",
-        {
-          list: [
-            "Rule levels (`0`, `1`, `2`, `off`, `warn`, `error`) and options. Rule names are resolved the way oxlint resolves them, so `@typescript-eslint/no-explicit-any` becomes `typescript/no-explicit-any` and `react-hooks/exhaustive-deps` becomes `react/exhaustive-deps`. When a typescript-eslint rule replaces a rule that ESLint has too, oxlint has one rule for both, and the level of the typescript-eslint rule counts.",
-            "`plugins`, mapped to oxlint's built-in plugins, and the plugins that imported rules need. When any are needed, oxlint's default plugins are listed too, because a `plugins` list replaces them.",
-            "`env`, `globals`, `ignorePatterns`, and `overrides` with their `files`, `excludedFiles`, `rules`, `env`, `globals` and `plugins`.",
-            "`settings` for `react`, `jsx-a11y`, `next`, `jsdoc` and `vitest`, the plugins oxlint reads settings for.",
+          steps: [
+            "`rasp config migrate --dry-run` prints the changes as a diff and writes nothing.",
+            "`rasp config migrate` writes them, and keeps the old configs.",
+            "`rasp config migrate --remove-sources` also deletes each old config of which every setting was imported.",
           ],
         },
-        "`eslint:recommended` is written out as the rules it turns on that oxlint has, without `no-undef`, whose version in oxlint is not finished, and `prettier` is left out because `rasp fmt` takes its place. Rules oxlint does not implement, options it cannot read, plugins it has no version of, and other shared configs in `extends` are named as not imported.",
-        "An `eslint.config.*` file is JavaScript, which only Node can evaluate. When `npx` is on your `PATH`, rasp runs `npx @oxlint/migrate`, pinned to the oxlint version rasp bundles, with `--js-plugins=false --details`, and writes what it produces. Without Node it prints that exact command. A `.eslintrc.js` or `.eslintrc.cjs` file is named with the command that turns it into a flat config first.",
-        "rasp formats what it writes with the options of your Prettier config. When that config is JavaScript or TypeScript that computes its options, Node evaluates it too, so it runs code of the project just as an `eslint.config.*` file does.",
-        { h3: "Biome" },
-        "rasp reads the lint rules of `biome.json` with its `extends`, `overrides`, `includes`, domains and presets, and works out which rules are on, also the recommended ones that the file does not name. Each rule that rasp has as well is written to `[lint.javascript]`. A rule that only Biome had is there as well, such as `biome/no-secrets`, with its options. Where oxlint's rule finds more than Biome's, it is written with the options that bring both closest. Where it finds less, as `vue/no-reserved-props` does, which does not read `defineComponent`, it is written too, and `rasp config migrate` names it after the words `the rest of`, because Biome finds more, and `biome.json` stays. Two linters can also differ on rare spellings of the same code, such as extra parentheses. The import order of Biome's `organizeImports` becomes `biome/organize-imports`. The rules for CSS, HTML and JSON go to `[rules]`, as `css-unknown-unit` or `html-button-type`, and [`rasp check`](/docs/rules/) runs them. On the examples of Biome, these rules report the same as Biome 2.6.4 on everything Biome can read. When Biome lints HTML and the project has pages with a `<script>`, `html = true` in `[lint.javascript]` keeps those scripts checked. A rule that Biome runs on JSX and on HTML is written to both tables when the project has HTML files. Every other rule is named, and so is one that Biome also runs on HTML and rasp only on JavaScript and TypeScript. Such a rule keeps `biome.json` only when the project has files of that language and Biome lints them. A rule whose options cannot carry over runs with its defaults and is named too. `useArrayFind`, `useArraySortCompare` and the other rules that read types need the npm package `oxlint-tsgolint`. When it is installed, they move as well, with `type_aware = true`, and the output says what it costs: the types of the whole project are read in every run, which took 0.6 s more on a website with 590 TypeScript files. Without it, the output names each of them with the package to add, and `biome.json` stays.",
-        "When Biome is in `node_modules`, rasp runs it and compares: `rasp lint` must find something in every file where Biome does, for every imported rule. When it does not, the difference is printed and `biome.json` stays. A rule that finds more than Biome's is named as stricter than before, with its files: repair them, or turn the rule off in `[lint.javascript]`. Without Biome there is no proof, the output says so, and `biome.json` stays as well.",
-        { h3: "Black, isort and Flake8" },
-        "rasp writes Python settings to `.ruff.toml` or `ruff.toml` when one exists, otherwise to `[tool.ruff]` in `pyproject.toml`, and creates `ruff.toml` when there is no `pyproject.toml`. It edits the file in place, so other tables, comments and formatting stay as they were.",
+        "rasp works on the top folder of the git repository you run it in. Configs in folders below it are not imported, and the output names those of ESLint, Black, isort and Flake8.",
+        { h3: "Where the settings go" },
         {
           table: {
-            head: ["Read from", "Imported"],
+            head: ["Tool", "Read from", "Written to"],
             rows: [
               [
+                "Prettier",
+                "`.prettierrc` in JSON, YAML or TOML, `prettier` in `package.json`, and `.prettierignore`",
+                "`[fmt]`",
+              ],
+              [
+                "Biome",
+                "`biome.json` or `biome.jsonc`",
+                "`[fmt]`, `[lint.javascript]` and `[rules]`",
+              ],
+              [
+                "ESLint",
+                "`.eslintrc.json`, `.eslintrc.yaml`, `.eslintrc.yml`, `.eslintrc`, `eslintConfig` in `package.json`, and `eslint.config.*` with Node",
+                "`[lint.javascript]`",
+              ],
+              [
+                "oxlint",
+                "`.oxlintrc.json` or `.oxlintrc.jsonc`",
+                "`[lint.javascript]`",
+              ],
+              [
+                "typos",
+                "`_typos.toml`, `typos.toml`, `.typos.toml`, or its table in `Cargo.toml` or `pyproject.toml`",
+                "`[spell]`",
+              ],
+              [
+                "knip, or depcheck when there is no knip config",
+                "`knip.json` and the other knip configs, `.depcheckrc`, or `knip` or `depcheck` in `package.json`",
+                "`[deadcode]`",
+              ],
+              [
+                "actionlint",
+                "`.github/actionlint.yaml` or `.github/actionlint.yml`",
+                "`[lint.actions]`",
+              ],
+              [
+                "swift-format",
+                "`.swift-format`",
+                "`[fmt.swift]`, and the rules that only report to `[rules]`",
+              ],
+              [
+                "Black",
                 "`[tool.black]` in `pyproject.toml`",
-                '`line-length`, the oldest `target-version` (`py37` when it is older than ruff supports), `skip-string-normalization` as `quote-style = "preserve"`, `skip-magic-trailing-comma`, `preview`, and `exclude`, `extend-exclude` and `force-exclude` when the pattern is a list of plain paths',
+                "ruff's config, not `rasp.toml`",
               ],
               [
-                "`.isort.cfg`, `[tool.isort]`, or `[isort]` in `setup.cfg` or `tox.ini`",
-                "The `known-*` lists, `extra-standard-library`, `force-single-line`, `force-sort-within-sections`, `combine-as-imports`, `order-by-type`, `lines-after-imports`, `no-lines-before`, `sections` as `section-order`, `default-section`, `add-imports` as `required-imports`, `src-paths` as `src` and the other options ruff's import sorting supports",
+                "isort",
+                "`.isort.cfg`, `[tool.isort]` in `pyproject.toml`, or `[isort]` in `setup.cfg` or `tox.ini`",
+                "ruff's config, not `rasp.toml`",
               ],
               [
-                "`[flake8]` in `setup.cfg`, `tox.ini` or `.flake8`, or `[tool.flake8]` in `pyproject.toml`",
-                "`max-line-length`, `max-doc-length`, `select`, `extend-select`, `ignore` and `extend-ignore`, `per-file-ignores`, `exclude`, `max-complexity`, `docstring-convention`, the flake8-quotes settings, `application-import-names` and `builtins`",
+                "Flake8",
+                "`.flake8`, `[flake8]` in `setup.cfg` or `tox.ini`, or `[tool.flake8]` in `pyproject.toml`",
+                "ruff's config, not `rasp.toml`",
               ],
             ],
           },
         },
-        "Flake8 codes are checked against ruff's own rule list, including the codes of the Flake8 plugins ruff implements, such as `B` for flake8-bugbear and `SIM` for flake8-simplify. Codes ruff does not have are named as not imported. Without a `select`, Flake8's defaults `E`, `F` and `W` are written, and `C90` when `max-complexity` is set. When Flake8 chose the rules and isort has a config, `I` is added, so the import order is still checked.",
-        "Black's line length sets ruff's `line-length`. Flake8's `max-line-length` goes to `[lint.pycodestyle]` only when it differs from that, so the formatter and the linter keep the widths they had. When neither Black nor ruff's config sets a width, Flake8's becomes `line-length`. Without a `max-line-length`, that is Flake8's default of 79.",
-        "Only the configs in the top folder of the repository are imported. The ones in folders below it are named in the output.",
+        "Git hooks have a command of their own: [rasp hooks migrate](/docs/commands/hooks/). The configs of other linters and formatters, such as `.rubocop.yml`, `rustfmt.toml` and `.clang-format`, have no table in `rasp.toml` yet. rasp goes on reading those files, so keep them.",
+        { h3: "How rasp proves a move" },
+        "For every table that it writes to `rasp.toml`, rasp runs the command that reads it before and after the move and compares the findings. When anything differs, it puts `rasp.toml` back, keeps the old config and prints the difference. A dry run cannot prove anything and says so. The settings that go to ruff's config are not proven this way, so compare `rasp lint` and `rasp fmt --check` yourself.",
+        "A table that is already in `rasp.toml` with other settings is never changed. Nor is a value that ruff's config sets already. rasp then reports the setting as not imported.",
         { h3: "What the output says" },
-        "Each old config gets a line naming the file the settings went to, then:",
+        "Each old config gets a line with the place its settings went to, then:",
         {
           defs: [
             ["imported", "Written, or already set to the same value."],
             [
               "left out",
-              "Nothing needs to carry over, such as Black's `required-version` or isort's `black` profile, which ruff already follows.",
+              "Nothing needs to carry over, such as isort's `black` profile, which ruff follows anyway.",
             ],
             [
               "not imported",
-              "Lost if you delete the old config: ruff or oxlint has no equivalent, or the new config already sets a different value. rasp never overwrites a value that is already there.",
+              "Lost if you delete the old config. The reason follows, for example that rasp has no such rule.",
             ],
           ],
         },
@@ -110,8 +105,8 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "When you move a repository from knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort or Flake8 to rasp. See [Switch an existing repo to rasp](/docs/switching/) for the whole move.",
-            "When you want to see which of your ESLint rules or Flake8 plugins rasp cannot run before you commit to the switch: `--dry-run` writes nothing.",
+            "When you move a repository to rasp. [Switch an existing repo to rasp](/docs/switching/) shows the whole move.",
+            "When you want to know which of your ESLint rules or Flake8 plugins rasp cannot run before you decide: `--dry-run` writes nothing.",
           ],
         },
       ],
@@ -127,7 +122,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--remove-sources",
-              text: "Delete each old config, or its table or section in a shared file such as `pyproject.toml`, `setup.cfg` or the `eslintConfig` key in `package.json`, once every setting in it was imported. A config with a setting that was not imported is kept. An `eslint.config.*` file is never deleted.",
+              text: "Delete each old config, or its table or section in a shared file such as `pyproject.toml`, `setup.cfg` or `package.json`, once every setting in it was imported. A config with a setting that was not imported is kept. An `eslint.config.*` file is never deleted.",
             },
           ],
         },
@@ -136,39 +131,115 @@ const guide: CommandGuide = {
     {
       title: "Output and exit codes",
       blocks: [
+        "On an `.eslintrc.json` that extends a React preset:",
+        {
+          code: "$ rasp config migrate --remove-sources\n.eslintrc.json -> [lint.javascript] in rasp.toml\n  imported eslint:recommended as 55 rules, env browser, rules no-debugger, eqeqeq, react/exhaustive-deps, plugins react\n  left out root: oxlint does not need it\n  left out no-dupe-args, no-extra-semi, no-mixed-spaces-and-tabs, no-new-symbol, no-octal of eslint:recommended: oxlint does not have them\n  left out no-undef of eslint:recommended: oxlint's version is not finished and does not read `/* global */` comments; TypeScript finds the same mistakes\n  not imported extends plugin:react/recommended: the preset's rules are not expanded; the react plugin is on, so set the rules you rely on\n  not imported rule no-restricted-syntax: oxlint does not implement it\nkept .eslintrc.json: 2 settings not imported\n`rasp lint` finds the same before and after [lint.javascript]: 0 findings\nMigrated 1 config in 19ms",
+        },
         "On a repository with Flake8 and isort settings in `setup.cfg`:",
         {
           code: '$ rasp config migrate --remove-sources\n[flake8] in setup.cfg -> ruff.toml\n  imported line-length = 79, lint.mccabe.max-complexity = 12, lint.select = ["E", "F", "W", "C90", "B"], lint.per-file-ignores."__init__.py" = ["F401"], lint.pydocstyle.convention = "google"\n  left out select E: 41 of its 59 ruff rules are preview rules; set preview = true to run them\n  left out select F: ruff does not have F824\n  left out select W: 1 of its 7 ruff rules are preview rules; set preview = true to run them\n  left out select B: 4 of its 43 ruff rules are preview rules; set preview = true to run them\n  not imported select B950: ruff does not implement it\n[isort] in setup.cfg -> ruff.toml\n  imported lint.extend-select = ["I"], lint.isort.known-first-party = ["shop"]\n  left out multi-line-output = 0 (isort\'s default): ruff wraps imports only in Black\'s style\n  left out line-length = 79: ruff wraps imports at line-length\nremoved [isort] from setup.cfg\nkept [flake8] in setup.cfg: 1 setting not imported\nMigrated 2 configs in 29ms',
         },
         {
-          code: 'line-length = 79\n\n[lint]\nselect = ["E", "F", "W", "C90", "B"]\nextend-select = ["I"]\n\n[lint.mccabe]\nmax-complexity = 12\n\n[lint.per-file-ignores]\n"__init__.py" = ["F401"]\n\n[lint.pydocstyle]\nconvention = "google"\n\n[lint.isort]\nknown-first-party = ["shop"]',
-          lang: "toml",
-          title: "ruff.toml",
+          table: {
+            head: ["Exit code", "Meaning"],
+            rows: [
+              [
+                "`0`",
+                "It ran, also when some settings were not imported or there was nothing to migrate.",
+              ],
+              [
+                "`2`",
+                "A config cannot be parsed, `.oxlintrc.json` has comments that a rewrite would lose, or `@oxlint/migrate` failed. Nothing is written then.",
+              ],
+            ],
+          },
         },
-        "On an `.eslintrc.json` that extends a React preset:",
-        {
-          code: "$ rasp config migrate --remove-sources\n.eslintrc.json -> [lint.javascript] in rasp.toml\n  imported eslint:recommended as 55 rules, env browser, rules no-debugger, eqeqeq, react/exhaustive-deps, plugins react\n  left out root: oxlint does not need it\n  left out no-dupe-args, no-extra-semi, no-mixed-spaces-and-tabs, no-new-symbol, no-octal of eslint:recommended: oxlint does not have them\n  left out no-undef of eslint:recommended: oxlint's version is not finished and does not read `/* global */` comments; TypeScript finds the same mistakes\n  not imported extends plugin:react/recommended: the preset's rules are not expanded; the react plugin is on, so set the rules you rely on\n  not imported rule no-restricted-syntax: oxlint does not implement it\nkept .eslintrc.json: 2 settings not imported\nMigrated 1 config in 19ms",
-        },
-        "Every run ends with how many configs it migrated and how long it took; with `--dry-run` that line goes to stderr, and only when stderr is a terminal. With no old config, it prints `Found no knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort or Flake8 config to migrate` and the time. It exits `0` when it ran, including when some settings were not imported, and `2` with a `rasp:` message when a config cannot be parsed, `.oxlintrc.json` has comments that rewriting it would lose, or `@oxlint/migrate` fails. In those cases nothing is written.",
       ],
     },
     {
-      title: "Limits and troubleshooting",
+      title: "Python settings",
       blocks: [
+        "rasp lints and formats Python with ruff. In this version, `rasp config migrate` writes the settings of Black, isort and Flake8 to ruff's own config and not to `rasp.toml`: to `.ruff.toml` or `ruff.toml` when one exists, otherwise to `[tool.ruff]` in `pyproject.toml`, and to a new `ruff.toml` when there is no `pyproject.toml`. Comments and other tables in these files stay as they were.",
+        "New settings can go in `rasp.toml`. `[lint.python]` takes the keys of a `ruff.toml` and wins over that file:",
+        {
+          title: "rasp.toml",
+          lang: "toml",
+          code: '[lint.python]\nline-length = 100\nselect = ["E", "F", "I"]\n\n[lint.python.isort]\nknown-first-party = ["shop"]',
+        },
+        "To have one settings file, move the keys of ruff's config there by hand and delete the old file. `rasp fmt` and `rasp lint` both read the table.",
+        {
+          table: {
+            head: ["Tool", "What is imported"],
+            rows: [
+              [
+                "Black",
+                '`line-length`, the oldest `target-version`, `skip-string-normalization` as `quote-style = "preserve"`, `skip-magic-trailing-comma`, `preview`, and the excludes when the pattern is a list of plain paths',
+              ],
+              [
+                "isort",
+                "The `known-*` lists, `extra-standard-library`, `force-single-line`, `force-sort-within-sections`, `combine-as-imports`, `order-by-type`, `lines-after-imports`, `no-lines-before`, `sections`, `default-section`, `add-imports`, `src-paths` and the other options that ruff's import sorting supports",
+              ],
+              [
+                "Flake8",
+                "`max-line-length`, `max-doc-length`, `select`, `extend-select`, `ignore`, `extend-ignore`, `per-file-ignores`, `exclude`, `max-complexity`, `docstring-convention`, the flake8-quotes settings, `application-import-names` and `builtins`",
+              ],
+            ],
+          },
+        },
         {
           list: [
-            "Shared configs in ESLint's `extends`, such as `airbnb` or `plugin:react/recommended`, are not expanded, because they are JavaScript packages. Copy the rules you rely on into `rules`, or convert to a flat config and let `@oxlint/migrate` expand them.",
-            "Black's exclude patterns are regular expressions and ruff's are globs. A pattern that is a list of plain paths, such as `/(\\.venv|build)/`, becomes `extend-exclude` entries; any other pattern is named as not imported.",
-            "Several of ruff's pycodestyle rules, mostly whitespace rules that `rasp fmt` fixes anyway, are preview rules. The output counts them for each selected group; set `preview = true` under `[tool.ruff.lint]` if you want them.",
-            "If a project has an ESLint config next to an `.oxlintrc.json` with comments, rasp stops rather than lose them. Move it aside, run `rasp config migrate --dry-run`, and merge by hand.",
+            "Codes of the Flake8 plugins that ruff implements carry over, such as `B` for flake8-bugbear. Codes that ruff does not have are named as not imported.",
+            "Without a `select`, the defaults of Flake8 are written: `E`, `F` and `W`, and `C90` when `max-complexity` is set. `I` is added when isort has a config, so the import order is still checked.",
+            "Black's line length becomes `line-length`. A different `max-line-length` of Flake8 goes to `[lint.pycodestyle]`, so the formatter and the linter keep the widths they had.",
+            "Several of ruff's whitespace rules are preview rules. The output counts them for each group. `preview = true` turns them on, but `rasp fmt` repairs most of what they find.",
           ],
         },
+      ],
+    },
+    {
+      title: "ESLint",
+      blocks: [
+        "`rasp lint` checks JavaScript and TypeScript with oxlint, which has most of ESLint's rules built in. What moves to `[lint.javascript]`:",
+        {
+          list: [
+            "Rule levels and options. Names become the names of oxlint, so `@typescript-eslint/no-explicit-any` becomes `typescript/no-explicit-any` and `react-hooks/exhaustive-deps` becomes `react/exhaustive-deps`. When a rule of typescript-eslint replaces one of ESLint, its level counts for both.",
+            "`plugins` that oxlint has built in, and those that the imported rules need.",
+            "`env`, `globals`, `ignorePatterns`, and `overrides` with their files, rules, `env`, `globals` and `plugins`.",
+            "`settings` for `react`, `jsx-a11y`, `next`, `jsdoc` and `vitest`.",
+            "`eslint:recommended`, as the rules it turns on that oxlint has.",
+          ],
+        },
+        "What does not, and is named in the output: rules and options that oxlint does not have, plugins it has no version of, and shared configs in `extends`, such as `airbnb` or `plugin:react/recommended`. These are JavaScript packages. Write the rules you rely on into `[lint.javascript.rules]` yourself.",
+        "An `eslint.config.*` file is JavaScript. When `npx` is on your `PATH`, rasp runs `npx @oxlint/migrate` in the version that fits, and Node then loads the config, so install the packages it imports first. Without Node, rasp prints the command. A `.eslintrc.js` or `.eslintrc.cjs` is named with the command that turns it into a flat config first. An `oxlint.config.ts` is code too: write its settings by hand.",
+        "An ESLint config and an `.oxlintrc.json` in the same project move together. When the `.oxlintrc.json` has comments, rasp stops rather than lose them. Move that file aside, run `rasp config migrate --dry-run` and merge by hand.",
+      ],
+    },
+    {
+      title: "Biome",
+      blocks: [
+        'The formatter settings of a `biome.json` go to `[fmt]`, with `style = "biome"`. The lint rules go to two tables:',
+        {
+          list: [
+            "Rules for JavaScript and TypeScript to `[lint.javascript]`, also the recommended ones that the file does not name. Rules that only Biome has are there as well, such as `biome/no-secrets`. The import order becomes `biome/organize-imports`.",
+            "Rules for CSS, HTML and JSON to `[rules]`, as `css-unknown-unit` or `html-button-type`. [`rasp check`](/docs/rules/) runs them.",
+          ],
+        },
+        "When Biome is in `node_modules`, rasp runs it and compares: for every imported rule, `rasp lint` must find something in every file where Biome does. Without Biome there is no proof. rasp keeps `biome.json` in these cases, and the output says why:",
+        {
+          list: [
+            "There was no proof, or Biome found something that `rasp lint` does not.",
+            "A rule has no version in rasp, and the project has files that it checks.",
+            "A rule finds less than Biome's, as `vue/no-reserved-props` does. It is written, and named after the words `the rest of`.",
+            "A rule reads types, such as `useArrayFind`, and the npm package `oxlint-tsgolint` is not installed. With it, these rules move too, with `type_aware = true`. rasp then reads the types of the whole project in every run, which takes longer.",
+          ],
+        },
+        "A rule that finds more than Biome's is named as stricter than before, with its files. Repair them, or turn the rule off in `[lint.javascript]`.",
       ],
     },
   ],
   related: [
     { href: "/docs/switching/", label: "Switch an existing repo to rasp" },
-    { href: "/docs/maintaining-config/", label: "Keeping config healthy" },
+    { href: "/docs/maintaining-config/", label: "Keeping rasp.toml healthy" },
     { href: "/docs/commands/lint/", label: "rasp lint" },
     { href: "/docs/commands/fmt/", label: "rasp fmt" },
     { href: "/docs/commands/hooks/", label: "rasp hooks" },

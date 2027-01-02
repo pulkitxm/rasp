@@ -2,7 +2,7 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp deadcode` finds code and dependencies that nothing uses: unused files, exports, types and dependencies in JavaScript and TypeScript, dead functions, classes and imports plus undeclared or unused dependencies in Python, and unused crates in Rust. It can also remove what it finds. It replaces knip, vulture, deptry and cargo-machete and reads their config files.",
+  lead: "`rasp deadcode` finds code and dependencies that nothing uses: unused files, exports, types and dependencies in JavaScript and TypeScript, dead functions, classes and imports plus undeclared or unused dependencies in Python, and unused crates in Rust. It can also remove what it finds. It replaces knip, vulture, deptry and cargo-machete. To learn it step by step on a small project, read [Dead code](/docs/deadcode/).",
   sections: [
     {
       title: "How it works",
@@ -33,11 +33,29 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "When the directory has none of those files, rasp looks in its subfolders, skipping what `.gitignore`, `.raspignore` and the default excludes (`node_modules`, virtualenvs, build output) leave out. Each language's shallowest folders with a manifest, such as `web/package.json` or `api/pyproject.toml`, are analyzed as separate projects, and rasp never looks inside a project it found, so a nested `package.json` stays with its parent or its workspaces. Paths stay relative to where you ran rasp. Python files that belong to none of the Python projects found, those in hidden folders such as `.github` included, are analyzed together as one more project. A `package.json` or `Cargo.toml` in a hidden folder counts as a project of its own. When you name several folders, the projects of all of them are analyzed; a `package.json` inside another project that you named stays with that project.",
-        "A `.py` file you pass is analyzed as Python even without a manifest, and also beside a `package.json` or a `Cargo.toml`. If nothing is found, rasp prints `nothing to analyze` with the files it looked for on stderr, reports no issues and exits `0`, so a shared pipeline still passes on a docs-only repository.",
+        "You need no settings to start. Run `rasp deadcode` in the root of the project, and read the report before you delete anything.",
+        { h3: "Several projects in one repository" },
+        {
+          list: [
+            "When the folder has none of these files, rasp looks in its subfolders. The topmost folders with such a file, for example `web/package.json` and `api/pyproject.toml`, are analyzed as separate projects.",
+            "rasp never looks for a project inside a project. A nested `package.json` stays with its parent or its workspaces.",
+            "Python files that belong to none of the Python projects are analyzed together as one more project. A `.py` file that you name is analyzed even without a manifest.",
+            "When you name several folders, the projects of all of them are analyzed. Paths in the output stay relative to where you ran rasp.",
+            "When there is nothing to analyze, rasp says `nothing to analyze` and exits `0`, so a shared pipeline still passes on a repository with only docs.",
+          ],
+        },
         { h3: "JavaScript and TypeScript" },
-        "Every workspace in the repository is analyzed together. rasp parses each file, resolves its imports, and walks the graph from the entry files. Entry files come from `package.json` (`main`, `bin`, `exports` and the scripts), from common names such as `index` and `main`, and from more than 220 built-in plugins for frameworks and tools. A plugin turns on when a workspace lists its package, so Next.js, Vite or Vitest entry files count only when those packages are dependencies.",
-        "Anything the walk does not reach is reported. These are the issue types, the same keys knip uses:",
+        "rasp starts at the entry files and follows every import. What it never reaches is unused. All workspaces of a repository are analyzed together. Entry files are:",
+        {
+          list: [
+            "the files that `package.json` names in `main`, `bin`, `exports` and its scripts",
+            "files with common names, such as `index` and `main`",
+            "the files that a framework or a tool loads, such as the pages of Next.js. rasp knows more than 220 frameworks and tools, and each one counts when a workspace lists its package",
+            "the files that you list as `entry` under [`[deadcode]`](#configuration)",
+          ],
+        },
+        "Exports of entry files are not reported by default, since other packages or tools use them. `--include-entry-exports` reports them too.",
+        "These are the kinds of issues, with the names that knip gave them:",
         {
           table: {
             head: ["Key", "Title in the output", "Meaning"],
@@ -85,7 +103,7 @@ const guide: CommandGuide = {
               [
                 "`types`",
                 "Unused exported types",
-                "An exported type or interface that nothing imports.",
+                "An exported type, interface or enum that nothing imports.",
               ],
               [
                 "`enumMembers`",
@@ -115,14 +133,18 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "Files that a used file loads with `import.meta.glob(...)`, `require.context(...)` or an import such as `./*_controller.js` are used.",
-        "Scripts are read command by command, in `package.json`, git hooks and GitHub workflows. rasp follows `cd` and `working-directory`, looks behind `npx`, yarn, pnpm, `c8` and `nyc`, reads `$( )` and quoted commands, and knows which files `node --test`, `bun test`, `tsx --test`, Mocha and Karma load. When a script branches, a file counts as used in every folder that it may run in.",
-        "Path aliases come from `tsconfig.json`, from the `alias` setting of a bundler config, from `moduleNameMapper` in a Jest config, and from `paths` in the knip config. rasp also reads them from the files those configs import.",
-        "rasp needs no `node_modules`. Without it, the lockfile and a built-in list say which package a command comes from. `--fix` then keeps a dependency that the lockfile does not describe, and says so.",
-        "Exports of entry files are not reported by default, since other packages or tools use them. `--include-entry-exports` reports them too.",
-        'A script file that the config of a build tool names is an entry file, for example `laravel({ input: ["resources/js/app.js"] })` in `vite.config.js` or `mix.js(...)` in the `webpack.mix.js` of Laravel Mix. The same goes for a `gulpfile.js`, a `Gruntfile.js`, a file that a `package.json` script passes to a bundler, and a script that `package.json` starts with node and that imports a bundler, such as esbuild. A file that such a config only leaves out, renames, watches or checks is not an entry file: names under `exclude`, `external`, `alias`, `output`, `watch` or `jshint`, for example, and a gulp pipeline that only runs linters and writes nothing, or writes back to the folder it read. With `@inertiajs/vite` the files in `resources/js/pages` are entry files.',
+        "How rasp finds out what is used:",
+        {
+          list: [
+            "Files that a used file loads with `import.meta.glob(...)`, `require.context(...)` or an import such as `./*_controller.js` are used.",
+            "Scripts are read command by command, in `package.json`, git hooks and GitHub workflows. rasp follows `cd` and `working-directory`, looks behind `npx`, yarn and pnpm, and knows which files test runners such as `node --test`, `bun test` and Mocha load.",
+            "Path aliases come from `tsconfig.json`, a bundler config, `moduleNameMapper` in a Jest config and `paths` under `[deadcode]`.",
+            "A script that the config of a build tool names is an entry file, for example in `vite.config.js`, `webpack.mix.js`, a `gulpfile.js` or a `Gruntfile.js`. A file that the config only excludes, watches or checks is not.",
+            "rasp needs no `node_modules`. Without it, the lockfile and a built-in list say which package a command comes from.",
+          ],
+        },
         { h3: "Python" },
-        "rasp parses every Python file under the paths you pass, or the project root, and applies vulture's rules. Each finding has a vulture code and a confidence: 100% for unused parameters, for conditions that never hold and for code after `return`, `raise`, `break` or `continue`, 90% for unused imports, and 60% for functions, classes, methods, attributes, properties and variables, which other code might reach in ways a static scan cannot see. The standard library whitelists that vulture ships are built in. Virtualenvs and `node_modules` are left out.",
+        "rasp reads every Python file of the project and applies the rules of vulture. Each finding has a code and a confidence. 100% is for unused parameters and for code that can never run. 90% is for unused imports. 60% is for functions, classes, methods, attributes, properties and variables, because other code may reach them in ways that rasp cannot see.",
         {
           table: {
             head: ["Code", "Finding"],
@@ -139,7 +161,7 @@ const guide: CommandGuide = {
           },
         },
         "A `# noqa` comment on the line silences every finding there, and `# noqa: V103` silences one code. `F401` and `F841` work as aliases for `V104` and `V107`, as in vulture.",
-        "Then the dependency checks run, like deptry. rasp reads the dependencies declared in `pyproject.toml` (PEP 621 dependencies and optional dependencies, dependency groups, the Poetry, uv and PDM tables, and the files named by `[tool.setuptools.dynamic]`) or, when that file describes no project, in `requirements.in` or `requirements.txt` and the dev requirements files, and compares them with the imports in your code:",
+        "Then rasp compares the declared dependencies with the imports in your code, as deptry does. It reads them from `pyproject.toml`, also from the tables of Poetry, uv and PDM, or from `requirements.in` or `requirements.txt` and the dev requirements files when `pyproject.toml` describes no project:",
         {
           defs: [
             [
@@ -159,7 +181,7 @@ const guide: CommandGuide = {
           ],
         },
         { h3: "Rust" },
-        "rasp reads `Cargo.toml`, including every member of a Cargo workspace, and searches each crate's `.rs` files for uses of each dependency, the way cargo-machete does. A dependency that `[features]` names counts as used, because cargo cannot read the manifest without it. It needs no build and no nightly toolchain. Dependencies listed under `ignored` in `[package.metadata.cargo-machete]`, `[workspace.metadata.cargo-machete]`, or the same tables for cargo-udeps and cargo-shear, are skipped.",
+        "rasp reads `Cargo.toml`, including every member of a Cargo workspace, and searches the `.rs` files of each crate for uses of each dependency, the way cargo-machete does. It needs no build. A dependency that `[features]` names counts as used.",
       ],
     },
     {
@@ -194,7 +216,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--reporter <REPORTER>",
-              text: "Output format: `symbols`, `compact`, `json`, `markdown`, `codeclimate`, `github-actions` or `whitelist`. See below.",
+              text: "Output format: `symbols`, `compact`, `json`, `markdown`, `codeclimate`, `github-actions` or `whitelist`. [Output and exit codes](#output-and-exit-codes) shows each.",
               default: "`symbols`",
             },
             {
@@ -311,8 +333,8 @@ const guide: CommandGuide = {
     {
       title: "Configuration",
       blocks: [
-        "Settings for JavaScript and TypeScript go in the `[deadcode]` table of `rasp.toml`. Python and Rust settings stay in `pyproject.toml` and `Cargo.toml`, next to the packages they describe. A project that comes from knip or depcheck [moves its config](#moving-from-knip-or-depcheck) with one command.",
-        { h3: "The [deadcode] table" },
+        "Settings for JavaScript and TypeScript go in the `[deadcode]` table of `rasp.toml`. Python and Rust have no table there yet: rasp reads their settings from `pyproject.toml` and `Cargo.toml`.",
+        { h3: "JavaScript and TypeScript in rasp.toml" },
         {
           title: "rasp.toml",
           lang: "toml",
@@ -369,17 +391,16 @@ const guide: CommandGuide = {
             ],
           ],
         },
-        "In a monorepo, all of it goes in the `rasp.toml` at the top. When you run rasp in a folder that is a project of its own, it follows the nearest `rasp.toml` with a `[deadcode]` table, and the settings under `[deadcode.workspaces]` for that folder.",
-        "With the config above, `src/legacy.ts` and `chalk` drop out of the report, and the unused type becomes a warning:",
+        "To leave files out, use `ignore`. `[files] exclude` does not change what `rasp deadcode` reports, and `.raspignore` counts only for the Python files. JavaScript and TypeScript files that git ignores are not read; Python files are, as in vulture.",
+        "In a monorepo, all of it goes in the `rasp.toml` at the top, with the settings of one package under `[deadcode.workspaces]`. They also count when you run rasp inside that package.",
+        "With this config, `src/legacy.ts` and `chalk` drop out of the [report below](#output-and-exit-codes), and the two unused types become warnings. `--reporter github-actions` shows the levels:",
         {
-          code: "::error file=src/price.ts,line=5,col=17,title=Unused exports::parsePrice\n::warning file=src/price.ts,line=9,col=13,title=Unused exported types::Currency\n::error file=src/price.ts,line=11,col=13,title=Unused exports::Region\n::error file=package.json,line=7,col=22,title=Unused dependencies::left-pad",
+          code: "::error file=src/price.ts,line=5,col=17,title=Unused exports::parsePrice\n::warning file=src/price.ts,line=9,col=13,title=Unused exported types::Currency\n::warning file=src/price.ts,line=11,col=13,title=Unused exported types::Region\n::error file=package.json,line=7,col=22,title=Unused dependencies::left-pad",
         },
         { h3: "Moving from knip or depcheck" },
-        "`rasp config migrate --remove-sources` writes the `[deadcode]` table from your knip or depcheck config, checks that `rasp deadcode` finds the same as before, and deletes the old config. See [rasp config](/docs/commands/config/).",
-        "Until then rasp reads the first of `knip.json`, `knip.jsonc`, `.knip.json`, `.knip.jsonc`, `knip.ts`, `knip.js`, `knip.config.ts` and `knip.config.js` in the project root, or the `knip` key in `package.json`. TypeScript and JavaScript configs are read statically from the exported object, so they must be a plain object literal; rasp says so when one is not. A key that rasp does not read, such as `tags`, `compilers` or `cycles`, is named in a warning.",
-        "Without a knip config, rasp follows `ignores` and `skip-missing` from a depcheck config: the `depcheck` key in `package.json`, or `.depcheckrc` with the ending `.json`, `.yaml`, `.yml` or none. Every other depcheck key that changes the result, such as `ignore-patterns` or `specials`, is named in a warning.",
-        "Once `rasp.toml` has a `[deadcode]` table, it is the only one that counts, and a warning names each old config that is no longer read.",
-        { h3: "pyproject.toml for Python" },
+        "`rasp config migrate --remove-sources` writes the `[deadcode]` table from your knip or depcheck config and checks that `rasp deadcode` finds the same as before. It deletes the old config when every setting came across. See [rasp config](/docs/commands/config/).",
+        "Until the table is there, rasp reads the old config: a knip config in the project root, such as `knip.json` or `knip.ts`, or the `knip` key in `package.json`, and without one `ignores` and `skip-missing` of depcheck. A config in TypeScript or JavaScript must be a plain object. A key that rasp does not read, such as `tags` or `compilers`, is named in a warning. Once `rasp.toml` has a `[deadcode]` table, only that table counts, and a warning names each old config that is no longer read.",
+        { h3: "Python in pyproject.toml" },
         {
           title: "pyproject.toml",
           code: '[tool.vulture]\nmin_confidence = 70\nignore_names = ["legacy_*"]\nignore_decorators = ["@app.route"]\nexclude = ["migrations"]\npaths = ["app"]\n\n[tool.deptry]\nknown_first_party = ["app"]\nignore = ["DEP003"]\nextend_exclude = ["scripts"]\n\n[tool.deptry.per_rule_ignores]\nDEP001 = ["yaml"]\n\n[tool.deptry.package_module_name_map]\npyyaml = "yaml"',
@@ -388,7 +409,7 @@ const guide: CommandGuide = {
           defs: [
             [
               "`[tool.vulture]` `min_confidence`, `ignore_names`, `ignore_decorators`, `exclude`, `paths`",
-              "Defaults for the matching options. A flag on the command line replaces the value from the file. A folder you name follows the file of the current folder, except `paths`, when it has no `[tool.vulture]` of its own.",
+              "Defaults for the matching options. A flag on the command line replaces the value from the file.",
             ],
             [
               "`[tool.deptry]` `known_first_party`",
@@ -418,21 +439,21 @@ const guide: CommandGuide = {
             ],
           ],
         },
-        { h3: "Cargo.toml for Rust" },
+        { h3: "Rust in Cargo.toml" },
         {
           title: "Cargo.toml",
           code: '[package.metadata.cargo-machete]\nignored = ["serde"]',
         },
-        "A crate listed in `ignored` is never reported, which is how you keep a dependency that is only used by a macro or a build script rasp cannot see.",
+        "A crate in `ignored` is never reported. Use it for a dependency that only a macro or a build script needs. `[workspace.metadata.cargo-machete]` and the tables of cargo-udeps and cargo-shear work too.",
       ],
     },
     {
       title: "Output and exit codes",
       blocks: [
-        "These examples come from a small TypeScript package with an orphan file, an unused export, an unused type, an unused dependency and an import of a package it does not list, a Python package with an unused import and dead code, and a Rust crate with two unused dependencies.",
+        "These examples come from a small TypeScript package with an orphan file, an unused export, two unused types, an unused dependency and an import of a package it does not list, a Python package with an unused import and dead code, and a Rust crate with two unused dependencies.",
         { h3: "symbols (default)" },
         {
-          code: "Unused files (1)\nsrc/legacy.ts\nUnused dependencies (1)\nleft-pad  package.json:7:22\nUnlisted dependencies (1)\nchalk  src/index.ts:3:19\nUnused exports (2)\nparsePrice  function  src/price.ts:5:17\nRegion      enum      src/price.ts:11:13\nUnused exported types (1)\nCurrency  type  src/price.ts:9:13",
+          code: "Unused files (1)\nsrc/legacy.ts\nUnused dependencies (1)\nleft-pad  package.json:7:22\nUnlisted dependencies (1)\nchalk  src/index.ts:3:19\nUnused exports (1)\nparsePrice  function  src/price.ts:5:17\nUnused exported types (2)\nCurrency  type  src/price.ts:9:13\nRegion    enum  src/price.ts:11:13",
         },
         "Python and Rust findings print one per line, in vulture's format:",
         {
@@ -444,7 +465,7 @@ const guide: CommandGuide = {
         { h3: "compact" },
         "JS issues are grouped by file on one line. Python and Rust lines are the same as `symbols`.",
         {
-          code: "Unused files (1)\nsrc/legacy.ts: src/legacy.ts\nUnused dependencies (1)\npackage.json: left-pad\nUnlisted dependencies (1)\nsrc/index.ts: chalk\nUnused exports (1)\nsrc/price.ts: parsePrice, Region\nUnused exported types (1)\nsrc/price.ts: Currency",
+          code: "Unused files (1)\nsrc/legacy.ts: src/legacy.ts\nUnused dependencies (1)\npackage.json: left-pad\nUnlisted dependencies (1)\nsrc/index.ts: chalk\nUnused exports (1)\nsrc/price.ts: parsePrice\nUnused exported types (1)\nsrc/price.ts: Currency, Region",
         },
         { h3: "json" },
         "One object with a key per language. The `js` value has knip's JSON shape: an `issues` array with one row per file and a list per issue type, each item with `name`, `line`, `col` and `pos`. The `python` and `rust` values are arrays of findings. When rasp cannot read a file or a folder, `failed` lists one message for each:",
@@ -488,19 +509,19 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "rasp could not run: a path that does not exist, or a config it cannot parse. Also when it could not read a file or folder, for example one without read permission, a script that is not UTF-8 text, or a script, a Python file, a module in an HTML page, a manifest or a `tsconfig.json` with a syntax error, or one of those that is not UTF-8 text; the run names it, and `--reporter json` lists it under `failed`. Also when it crashed on a file: dead code needs the whole project, so the run stops and names that file. JavaScript and TypeScript that nothing imports is listed as unused and not read. `--fix` then removes nothing that the file may use. Only a Rust crate that was read in full before it still loses its unused dependencies, because no other project uses those. With `--no-exit-code`, a file or folder that rasp could not read is a warning, and the exit code is `0`.",
+                "rasp could not run, for example because a path does not exist or a config cannot be parsed. Also when it could not read a file, such as a script, a manifest or a `tsconfig.json` with a syntax error. The run names the file, and `--reporter json` lists it under `failed`. With `--no-exit-code`, such a file is a warning and the exit code is `0`.",
               ],
             ],
           },
         },
-        "The exit code is the same when a program stops reading the output early, as in `| head` or `2>&1 | head`.",
-        "With `--fix`, the report still lists what was found before the fix, rasp prints a line such as `rasp deadcode: removed 3 exports, 1 dependencies and 0 files` to stderr, and the exit code is `0` unless rasp left a file alone, or `2` when it could not write one. A file or folder that rasp cannot read may use what looks unused, so `--fix` then removes nothing from that project, says so, and rasp exits `2`.",
+        "The exit code is the same when a program stops reading the output early, as in `| head`.",
+        "With `--fix`, the report still lists what was found before the fix, and a line such as `rasp deadcode: removed 3 exports, 1 dependencies and 0 files` on stderr says what is gone. The exit code is then `0`, unless rasp left a file alone.",
       ],
     },
     {
       title: "Fixing",
       blocks: [
-        "Run `--fix` on a clean git tree so you can review the result with `git diff`. In the TypeScript example it turned the unused exports into local declarations and dropped `left-pad`:",
+        "Run `--fix` on a clean git tree so you can review the result with `git diff`. In the TypeScript example it turns the unused exports into local declarations and drops `left-pad`:",
         {
           lang: "diff",
           code: '-export function parsePrice(text: string) {\n+function parsePrice(text: string) {\n\n-export type Currency = "USD" | "EUR";\n+type Currency = "USD" | "EUR";\n\n-export enum Region {\n+enum Region {',
@@ -510,7 +531,15 @@ const guide: CommandGuide = {
             "`--fix` rewrites `package.json` with each object on its own lines, so a compact manifest comes back expanded. Run `rasp fmt package.json` afterwards if your formatter prefers another layout.",
         },
         "Unlisted dependencies, unresolved imports and Python findings are never changed. Files are deleted only with `--allow-remove-files`, and `--fix-type files --allow-remove-files` deletes them without the other JavaScript fixes. Rust fixes still apply; add `--lang js` to leave `Cargo.toml` alone.",
-        "`--fix` never changes a file that `[files] exclude` or `.raspignore` leaves out. It also keeps an unused file whose path is written in another file of the repository, for example in a `Dockerfile`, a `Makefile`, a script or a workflow, together with the files, exports and dependencies that such a file uses. rasp names what it kept: `rasp deadcode: kept 1 unused file that other files name: scripts/seed.js`. While it cannot read a file that could name one, it removes nothing and exits with `2`. A dependency whose command a script or a task file such as a `Makefile` or `tasks.yml` runs stays too. Prose, lockfiles, ignore files, `tsconfig.json` and the knip config do not count, and neither does a glob or a path that a program puts together.",
+        "`--fix` is careful. It keeps, and names:",
+        {
+          list: [
+            "a file that `[files] exclude` or `.raspignore` leaves out",
+            "an unused file whose path is written in another file, such as a `Dockerfile`, a `Makefile`, a script or a workflow: `rasp deadcode: kept 1 unused file that other files name: scripts/seed.js`. What that file uses stays too",
+            "a dependency that is neither installed nor described by the lockfile, because rasp cannot know which commands it has",
+            "everything in a project with a file that rasp cannot read, since that file may use what looks unused. The run then exits `2`",
+          ],
+        },
       ],
     },
     {
@@ -518,6 +547,7 @@ const guide: CommandGuide = {
       blocks: [
         "`rasp deadcode` is not a built-in pipeline step. Add it as a task in `rasp.toml` so `rasp run` runs it with your other checks:",
         {
+          title: "rasp.toml",
           code: '[tasks.deadcode]\nrun = "rasp deadcode --reporter github-actions"\ninputs = ["src/**", "package.json", "Cargo.toml", "pyproject.toml"]\n\n[pipelines.ci]\ntasks = ["check", "deadcode"]',
         },
         {
@@ -567,7 +597,7 @@ const guide: CommandGuide = {
             {
               command:
                 "rasp deadcode --lang python --make-whitelist > whitelist.py",
-              text: "Accept the current Python findings. The whitelist is picked up on the next run because it sits in the project.",
+              text: "Accept the names that Python reports now. The next run reads the whitelist, because it sits in the project. Unreachable code and the dependency checks are still reported.",
             },
             {
               command:
@@ -625,10 +655,6 @@ const guide: CommandGuide = {
         {
           defs: [
             [
-              "The run stops because a file is too deep to analyze",
-              "A script nested more than 20,000 levels deep, or a Python file nested more than 10,000 levels deep, stops the run with exit code `2`, because the uses inside it are unknown and a report without them could be wrong. `--fix` removes nothing in its project, though projects before it may already be done. Split the file: ignoring it does not help when another file imports it.",
-            ],
-            [
               "A binary in a script is reported as unlisted, though its package is listed",
               "rasp reads the binaries of a package from `node_modules` or the lockfile. Without them it goes by a built-in list and the name of the package. Install dependencies, or commit a lockfile. The `yarn.lock` of Yarn 1 names no binaries.",
             ],
@@ -646,7 +672,7 @@ const guide: CommandGuide = {
             ],
             [
               "An export that a framework uses is reported",
-              "Add the file to `entry`, or set `includeEntryExports` per workspace. Exports of entry files are not reported by default.",
+              "Add the file to `entry` under `[deadcode]`. Exports of entry files are not reported by default.",
             ],
             [
               "A script of a PHP project is missing from the report",
@@ -667,6 +693,10 @@ const guide: CommandGuide = {
             [
               "`nothing to analyze`",
               "Neither the directory nor its subfolders have a `package.json`, Python project file, `.py` file or `Cargo.toml` that is not ignored. Pass the project folder or run from it.",
+            ],
+            [
+              "The run stops because a file is too deep to analyze",
+              "A script nested more than 20,000 levels deep, or a Python file nested more than 10,000 levels deep, stops the run with exit code `2`, because what it uses is unknown. Split the file. To ignore it does not help when another file imports it.",
             ],
           ],
         },

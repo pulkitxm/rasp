@@ -70,13 +70,11 @@ jobs:
 >
   <h1>Keeping rasp.toml healthy</h1>
   <p class="lead">
-    One <code>rasp.toml</code> replaces the config of every tool rasp replaces.
-    A good one is short: it names a preset, lists the few settings your project
+    One <code>rasp.toml</code> holds the settings of every rasp command. A good
+    one is short: it names a preset, lists the few settings that your project
     treats differently, and leaves everything else to the defaults. This guide
-    follows one small shop repository from its first config to a checked, pinned
-    setup, and then splits it into packages. Every file and every output on this
-    page comes from running rasp on that repository, and a test runs them again
-    on every change, so the page cannot drift from what rasp does.
+    follows one small shop repository from its first config to a checked setup,
+    and then splits it into packages.
   </p>
 
   <h2 id="one-file">1. One file for the whole project</h2>
@@ -151,15 +149,15 @@ ignore = ["src/legacy/**"]`}</code></pre>
     diff.
   </p>
   <p>
-    You can move one tool at a time. Until <code>rasp.toml</code> has the table,
-    rasp reads the old config, and once it has one, rasp says that the old file
-    is no longer read:
+    You can move one tool at a time. Until <code>rasp.toml</code> has the table
+    for a tool, rasp reads the old config:
   </p>
   <table>
     <thead>
       <tr>
         <th>Old config</th>
-        <th>Read by, until its table exists</th>
+        <th>Its table in rasp.toml</th>
+        <th>Once the table is there</th>
       </tr>
     </thead>
     <tbody>
@@ -168,8 +166,21 @@ ignore = ["src/legacy/**"]`}</code></pre>
           Prettier configs, <code>biome.json</code>, <code>.editorconfig</code>
         </td>
         <td>
-          <a href="/docs/commands/fmt/">rasp fmt</a>
+          <code>[fmt]</code>
         </td>
+        <td>
+          Keys in <code>[fmt]</code> win. The old file still counts for the
+          others, so delete it
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>.oxlintrc.json</code>
+        </td>
+        <td>
+          <code>[lint.javascript]</code>
+        </td>
+        <td>No longer read</td>
       </tr>
       <tr>
         <td>
@@ -177,44 +188,57 @@ ignore = ["src/legacy/**"]`}</code></pre>
           <code>pyproject.toml</code>
         </td>
         <td>
-          <code>rasp fmt</code> and <code>rasp lint</code> for Python
+          <code>[fmt.python]</code> and <code>[lint.python]</code>
+        </td>
+        <td>
+          Keys in <code>rasp.toml</code> win. The old file still counts for the
+          others
         </td>
       </tr>
       <tr>
         <td>
-          <code>[lint.javascript]</code> in <code>rasp.toml</code> or{" "}
-          <code>.oxlintrc.json</code>
+          <code>typos.toml</code>, <code>[tool.typos]</code> in{" "}
+          <code>pyproject.toml</code>
         </td>
         <td>
-          <a href="/docs/commands/lint/">rasp lint</a> for JavaScript and
-          TypeScript. ESLint configs are not read: import them once, as in the
-          next section.
+          <code>[spell]</code>
         </td>
+        <td>No longer read</td>
       </tr>
       <tr>
         <td>
-          <code>_typos.toml</code>, <code>typos.toml</code>,{" "}
-          <code>.typos.toml</code>, <code>[tool.typos]</code>, or{" "}
-          <code>[spell]</code> in <code>rasp.toml</code>
+          <code>knip.json</code>, <code>.depcheckrc</code>
         </td>
         <td>
-          <a href="/docs/commands/spell/">rasp spell</a>
+          <code>[deadcode]</code>
         </td>
+        <td>No longer read</td>
       </tr>
       <tr>
         <td>
-          <code>knip.json</code> or <code>[deadcode]</code> in{" "}
-          <code>rasp.toml</code>, <code>[tool.vulture]</code>,{" "}
-          <code>[tool.deptry]</code>
+          <code>.github/actionlint.yaml</code>
         </td>
         <td>
-          <a href="/docs/deadcode/">rasp deadcode</a>
+          <code>[lint.actions]</code>
+        </td>
+        <td>No longer read</td>
+      </tr>
+      <tr>
+        <td>
+          <code>[tool.vulture]</code> and <code>[tool.deptry]</code> in{" "}
+          <code>pyproject.toml</code>
+        </td>
+        <td>None yet</td>
+        <td>
+          <a href="/docs/commands/deadcode/">rasp deadcode</a> goes on reading
+          them
         </td>
       </tr>
     </tbody>
   </table>
   <p>
-    An <code>eslint.config.js</code> or other flat config is JavaScript, so{" "}
+    ESLint configs are never read on their own, so import them once. An{" "}
+    <code>eslint.config.js</code> or other flat config is JavaScript, so{" "}
     <code>rasp config migrate</code> hands it to{" "}
     <code>npx @oxlint/migrate</code>, which loads the file with Node. Install
     the project's dependencies first, since the config imports packages such as{" "}
@@ -269,7 +293,8 @@ ignore = ["src/legacy/**"]`}</code></pre>
         <td>ruff check and ruff format jobs</td>
         <td>
           <code>rasp lint</code> and <code>rasp fmt</code> run ruff with your
-          ruff config. Keep the config; remove only the jobs.
+          ruff config. Remove the jobs. Keep the config, or move its keys to{" "}
+          <code>[lint.python]</code> by hand.
         </td>
       </tr>
       <tr>
@@ -369,8 +394,8 @@ single_quote = true`}</code></pre>
       <code>.raspignore</code>
     </a>{" "}
     and <code>[files] exclude</code> both keep files out of{" "}
-    <code>rasp check</code>, <code>rasp fmt</code>, <code>rasp spell</code> and
-    ruff in <code>rasp lint</code>. Pick one for each kind of path:
+    <code>rasp check</code>, <code>rasp fmt</code>, <code>rasp spell</code> and{" "}
+    <code>rasp lint</code>, in every language. Pick one for each kind of path:
   </p>
   <ul>
     <li>
@@ -389,18 +414,27 @@ single_quote = true`}</code></pre>
   <pre data-title="rasp.toml"><code>{`[files]
 exclude = ["*.generated.ts"]`}</code></pre>
   <p>
-    Build and dependency folders such as <code>node_modules</code>,{" "}
-    <code>dist</code>, <code>target</code> and <code>vendor</code> are skipped
-    already, so do not list them. See{" "}
-    <a href="/docs/raspignore/">.raspignore</a> for the full list.
+    Keep build and dependency folders such as <code>dist</code> and{" "}
+    <code>node_modules</code> in <code>.gitignore</code>. Then no rasp command
+    checks them and you need not list them again. Without that,{" "}
+    <code>rasp check</code>, <code>rasp fmt</code> and <code>rasp spell</code>{" "}
+    still skip them, but <code>rasp lint</code> reads them. The{" "}
+    <a href="/docs/raspignore/">page about .raspignore</a> has the full list and
+    says what happens to a file that you name.
+  </p>
+  <p>
+    <code>rasp deadcode</code> has an <code>ignore</code> of its own, under{" "}
+    <code>[deadcode]</code>. <code>[files] exclude</code> does not change its
+    report.
   </p>
 
   <h2 id="catch-mistakes">4. Keep it correct</h2>
   <h3 id="config-errors">Unknown keys and rules fail the run</h3>
   <p>
-    Every rasp command that reads <code>rasp.toml</code> stops with exit code{" "}
-    <code>2</code> on a key it does not know and says what it expected, so a
-    typo never turns into a setting that silently does nothing.{" "}
+    <code>rasp check</code>, <code>rasp fmt</code>, <code>rasp lint</code>,{" "}
+    <code>rasp spell</code> and <code>rasp run</code> stop with exit code{" "}
+    <code>2</code> on a key they do not know and say what they expected, so a
+    typo does not become a setting that does nothing.{" "}
     <code>rasp schema validate</code> checks the file against the same schema
     and points at the line, which reads better in a pull request. A misspelled
     rule id fails too, with a suggestion:

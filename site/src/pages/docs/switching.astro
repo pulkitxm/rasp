@@ -7,41 +7,59 @@ const sections: Section[] = [
   {
     title: "Before you start",
     blocks: [
-      "Moving a repository to rasp takes six steps, in this order: see what rasp needs, import the old tools' settings, compare with the old tools on one commit, move CI, move the git hooks, and only then delete the old tools. Each step leaves the repository working, so you can stop after any of them.",
-      "Every command and output on this page comes from running rasp on three sample repositories, the same ones rasp's own end-to-end tests ([tests/journeys.rs](https://github.com/pulkitxm/rasp/blob/main/tests/journeys.rs)) move to rasp on every change:",
+      "rasp is one program that formats, lints, checks the spelling, finds dead code and runs your git hooks. One file, `rasp.toml`, holds its settings. To move a repository, you import the settings of the old tools into that file, compare the results, and delete the old tools at the end.",
+      "The move takes six steps, and each one leaves the repository working, so you can stop after any of them. Work on a branch. Then you can back out by not merging it, see [Back out](#back-out).",
+      "The commands and outputs below come from three sample repositories. The tests of rasp move the same kinds of repositories on every change:",
       {
         list: [
-          "A TypeScript app with prettier (`.prettierrc` sets `singleQuote`), ESLint (`.eslintrc.json` turns on `no-debugger`), husky and lint-staged.",
-          "A Python package with Black and isort settings in `pyproject.toml`, a `.flake8` file, and pre-commit running Black, isort and Flake8.",
-          "A polyglot monorepo with TypeScript, Python, shell scripts, a Dockerfile, a GitHub workflow and lefthook.",
+          "a TypeScript app with Prettier, ESLint, husky and lint-staged",
+          "a Python package with Black, isort, Flake8 and pre-commit",
+          "a monorepo with TypeScript, Python, shell scripts, a Dockerfile, a GitHub workflow and lefthook",
         ],
       },
-      "Work on a branch, so backing out is a matter of not merging it. See [Back out](#back-out).",
     ],
   },
   {
     title: "1. Run rasp init",
     blocks: [
-      "`rasp init` does not import any config and does not write `rasp.toml`. It looks at the languages in the repository and makes sure the external tools rasp drives for them are present, downloading pinned versions into `~/.cache/rasp/tools`. On the monorepo, with shell scripts, a Dockerfile and a GitHub workflow:",
+      "`rasp init` looks at the languages in the repository and gets the few outside tools that rasp needs for them, such as ShellCheck for shell scripts. It downloads pinned versions into `~/.cache/rasp/tools`. It changes nothing in your repository. On the monorepo:",
       {
         code: "$ rasp init\nshell: shellcheck 0.12.0 at /home/you/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\ndockerfile: shellcheck 0.12.0 at /home/you/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\ngithub-actions: shellcheck 0.12.0 at /home/you/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\n`rasp` finds no problems here\n`rasp lint` also runs the linters of the ecosystems above\nSet up 3 ecosystems in 10ms",
       },
-      "On the TypeScript app and the Python package every language is handled by engines built into rasp, so there is nothing to fetch:",
+      "On the TypeScript app and the Python package, everything is built into rasp, so there is nothing to fetch:",
       {
         code: "$ rasp init\nno ecosystem here needs an external tool; run `rasp init --agents` to wire coding agents or `rasp init --ci github` to add a CI workflow\n`rasp` finds no problems here\nLooked for ecosystems in 13ms",
       },
-      "At the end, one `rasp.toml` holds the settings of the whole project. `rasp config migrate` fills it in step 2 and `rasp hooks migrate` in step 5. ruff's own config stays: `rasp fmt` and `rasp lint` read `[tool.ruff]` in `pyproject.toml` and `ruff.toml` for Python, and that is where the settings of Black, isort and Flake8 go.",
     ],
   },
   {
     title: "2. Import the old tools' settings",
     blocks: [
-      "`rasp config migrate` writes the options of Prettier and `.prettierignore` to `[fmt]` in `rasp.toml`, and proves that every file is formatted as before. It reads ESLint's config and writes the rules, plugins, `env`, `globals`, `ignorePatterns`, `overrides` and supported `settings` to `[lint.javascript]` in `rasp.toml`, which `rasp lint` reads. It reads Black and isort settings from `pyproject.toml`, `.isort.cfg`, `setup.cfg` or `tox.ini`, and Flake8 settings from `.flake8`, `setup.cfg`, `tox.ini` or `pyproject.toml`, and writes them to ruff's config: `ruff.toml` when you have one, otherwise `[tool.ruff]` in `pyproject.toml`. It keeps everything else in those files as it was.",
+      "`rasp config migrate` reads the configs of the old tools and writes their settings to `rasp.toml`:",
+      {
+        table: {
+          head: ["Old tool", "Table in rasp.toml"],
+          rows: [
+            ["Prettier, `.prettierignore`", "`[fmt]`"],
+            ["Biome", "`[fmt]`, `[lint.javascript]` and `[rules]`"],
+            ["ESLint, oxlint", "`[lint.javascript]`"],
+            ["typos", "`[spell]`"],
+            ["knip, depcheck", "`[deadcode]`"],
+            ["actionlint", "`[lint.actions]`"],
+            ["swift-format", "`[fmt.swift]` and `[rules]`"],
+            [
+              "Black, isort, Flake8",
+              "None. In this version they go to ruff's config: `ruff.toml`, or `[tool.ruff]` in `pyproject.toml`",
+            ],
+          ],
+        },
+      },
+      "[rasp config](/docs/commands/config/) lists which files it reads and which settings it knows. Configs of other tools, such as `.rubocop.yml` or `rustfmt.toml`, are not imported. rasp goes on reading them.",
       "Preview it first. `--dry-run` prints the changes as a diff and writes nothing:",
       {
         code: '$ rasp config migrate --dry-run\n--- a/rasp.toml\n+++ b/rasp.toml\n@@ -0,0 +1,5 @@\n+[fmt]\n+single_quote = true\n+\n+[lint.javascript.rules]\n+no-debugger = "error"\n.eslintrc.json -> [lint.javascript] in rasp.toml\n  imported rules no-debugger\n.prettierrc -> [fmt] in rasp.toml\n  imported singleQuote\nnot proven in a dry run: whether `rasp fmt` finds the same with [fmt]\nnot proven in a dry run: whether `rasp lint` finds the same with [lint.javascript]',
       },
-      "Every setting is listed: `imported` when it was written, `left out` when nothing needs to carry over, and `not imported` when ruff or oxlint has no equivalent, with the reason. On the Python package, Black's line length and Flake8's default rule groups move to `[tool.ruff]`:",
+      "Every setting is listed: `imported` when it was written, `left out` when nothing needs to carry over, and `not imported` when rasp has nothing like it, with the reason. On the Python package, the line length of Black and the default rules of Flake8 move to `[tool.ruff]`:",
       {
         code: '$ rasp config migrate --dry-run\n--- a/pyproject.toml\n+++ b/pyproject.toml\n@@ -8,3 +8,10 @@\n \n [tool.isort]\n profile = "black"\n+\n+[tool.ruff]\n+line-length = 100\n+\n+[tool.ruff.lint]\n+select = ["E", "F", "W"]\n+extend-select = ["I"]\n[tool.black] in pyproject.toml -> pyproject.toml\n  imported line-length = 100\n.flake8 -> pyproject.toml\n  imported lint.select = ["E", "F", "W"], max-line-length = 100 (the same as line-length)\n  left out default select E: 41 of its 59 ruff rules are preview rules; set preview = true to run them\n  left out default select F: ruff does not have F824\n  left out default select W: 1 of its 7 ruff rules are preview rules; set preview = true to run them\n[tool.isort] in pyproject.toml -> pyproject.toml\n  imported lint.extend-select = ["I"]\n  left out line-length = 88 (isort\'s default): ruff wraps imports at line-length, which is 100\n  left out profile = "black": ruff sorts imports the way the black profile does',
       },
@@ -49,7 +67,14 @@ const sections: Section[] = [
       {
         code: "$ rasp config migrate\n.eslintrc.json -> [lint.javascript] in rasp.toml\n  imported rules no-debugger\n.prettierrc -> [fmt] in rasp.toml\n  imported singleQuote\n`rasp fmt` finds the same before and after [fmt]: 1 finding\n`rasp lint` finds the same before and after [lint.javascript]: 0 findings\nrerun with --remove-sources to delete the old configs that were fully imported\nMigrated 2 configs in 136ms",
       },
-      "A setting that ruff's config already sets to a different value is not overwritten: it is reported as not imported. The same goes for a `[fmt]` or `[lint.javascript]` table with other settings. An `eslint.config.*` file is JavaScript, so rasp runs `@oxlint/migrate`, pinned to the oxlint version rasp bundles, to convert it when Node is installed, and prints the command to run when it is not. A `.eslintrc.js` file is named in the output with the command that converts it to a flat config first.",
+      "For each table in `rasp.toml`, rasp runs the command before and after the move. When anything differs, it keeps the old config and prints the difference. A table or a value that is already there is never overwritten.",
+      "New settings for Python can go in `rasp.toml` too. `[lint.python]` takes the keys of a `ruff.toml` and wins over that file, so you can also move `[tool.ruff]` there by hand:",
+      {
+        title: "rasp.toml",
+        lang: "toml",
+        code: '[lint.python]\nline-length = 100\nselect = ["E", "F", "W", "I"]',
+      },
+      "An ESLint config that is JavaScript needs Node, see [ESLint](/docs/commands/config/#eslint) on the page of `rasp config`.",
     ],
   },
   {
@@ -70,17 +95,17 @@ const sections: Section[] = [
       },
       "On the TypeScript app, `rasp fmt --check` lists the files it would change:",
       {
-        code: "$ rasp fmt --check\nwould reformat package.json  +4 -1\nwould reformat src/price.ts  +1 -1\n✗ 2 files need formatting\nScanned 5 files in 3ms",
+        code: "$ rasp fmt --check\nwould reformat package.json  +4 -1\nwould reformat src/price.ts  +1 -1\n✗ 2 files need formatting\nScanned 6 files in 3ms",
       },
-      "Run `rasp fmt` and look at the diff. The `singleQuote` setting of prettier carries over, so the string gets single quotes:",
+      "Run `rasp fmt` and look at the diff. `single_quote` came over from Prettier, so the string gets single quotes:",
       {
-        code: "$ rasp fmt\nformatted package.json  +4 -1\nformatted src/price.ts  +1 -1\n✓ formatted 2 files\nScanned 5 files in 10ms\n\n$ git diff src/price.ts\ndiff --git a/src/price.ts b/src/price.ts\nindex f7c454f..5c1807f 100644\n--- a/src/price.ts\n+++ b/src/price.ts\n@@ -1 +1 @@\n-export const label = (cents: number) => \"$\" + (cents / 100).toFixed(2)\n+export const label = (cents: number) => '$' + (cents / 100).toFixed(2);",
+        code: "$ rasp fmt\nformatted package.json  +4 -1\nformatted src/price.ts  +1 -1\n✓ formatted 2 files\nScanned 6 files in 10ms\n\n$ git diff src/price.ts\ndiff --git a/src/price.ts b/src/price.ts\nindex f7c454f..5c1807f 100644\n--- a/src/price.ts\n+++ b/src/price.ts\n@@ -1 +1 @@\n-export const label = (cents: number) => \"$\" + (cents / 100).toFixed(2)\n+export const label = (cents: number) => '$' + (cents / 100).toFixed(2);",
       },
       "On the Python package, the imported `line-length` keeps a 100-character line that Black accepted, and the imported rule groups find nothing new:",
       {
         code: "$ rasp fmt --check\n✓ 0 files need formatting\nScanned 5 files in 86ms\n\n$ rasp lint\n✓ no problems\nLinted 3 files in 96ms",
       },
-      "Repeat until rasp agrees with the old tools on everything you care about. What does not carry over is listed in [What carries over](#what-carries-over).",
+      "Repeat until rasp agrees with the old tools on everything you care about. [What carries over](#what-carries-over) lists the gaps.",
     ],
   },
   {
@@ -105,7 +130,7 @@ const sections: Section[] = [
       {
         code: "$ rasp plan ci\npipeline ci (The default CI pipeline: rasp check, rasp fmt --check and rasp lint): 3 tasks, 3 would run, 0 cached, up to 14 at once\nlevel 1\n  check  run       rasp check\n  fmt    run       rasp fmt --check\n  lint   run       rasp lint\nPlanned 3 tasks in 27ms\n\n$ rasp run ci\nrasp run ci pipeline: 3 tasks, up to 14 at once\n✓ check 68ms\n✓ lint 111ms\n✓ fmt 169ms\n  ✓ 0 files need formatting\n  Scanned 8 files in 20ms\n✓ pipeline ci: 3 passed (0 cached), 0 failed, 0 skipped in 175ms",
       },
-      "Delete the old workflow once the new one passes on a pull request. If the old one ran typos, add `spell` to the pipeline first; see [Pipelines](/docs/pipelines/).",
+      "Delete the old workflow once the new one passes on a pull request. If the old one ran typos, add `spell` to the pipeline first, as [Pipelines](/docs/pipelines/) shows.",
     ],
   },
   {
@@ -121,7 +146,7 @@ const sections: Section[] = [
       },
       "It removed `.husky`, the `lint-staged` block and the husky `prepare` script, and left everything else in `package.json` alone:",
       {
-        code: '$ git diff package.json\ndiff --git a/package.json b/package.json\nindex 0111464..53a6e4b 100644\n--- a/package.json\n+++ b/package.json\n@@ -2,12 +2,8 @@\n   "name": "shop",\n   "private": true,\n   "scripts": {\n-    "prepare": "husky",\n     "lint": "eslint src"\n   },\n-  "lint-staged": {\n-    "*.{ts,tsx}": ["eslint --fix", "prettier --write"]\n-  },\n   "devDependencies": {\n     "eslint": "9.0.0",\n     "husky": "9.0.0",',
+        code: '$ git diff package.json\ndiff --git a/package.json b/package.json\nindex a1e4ec2..53a6e4b 100644\n--- a/package.json\n+++ b/package.json\n@@ -2,15 +2,8 @@\n   "name": "shop",\n   "private": true,\n   "scripts": {\n-    "prepare": "husky",\n     "lint": "eslint src"\n   },\n-  "lint-staged": {\n-    "*.{ts,tsx}": [\n-      "eslint --fix",\n-      "prettier --write"\n-    ]\n-  },\n   "devDependencies": {\n     "eslint": "9.0.0",\n     "husky": "9.0.0",',
       },
       "pre-commit and lefthook move the same way. Black, isort and Flake8 hooks become `rasp fmt`, `rasp lint --fix --select I` and `rasp lint`:",
       {
@@ -129,7 +154,7 @@ const sections: Section[] = [
       },
       "lefthook's `parallel`, `glob` and `stage_fixed` carry over:",
       {
-        code: '$ rasp hooks migrate --remove-sources\nimported lefthook.yml into rasp.toml\n  pre-commit: 3 commands, parallel\nremoved lefthook.yml\nnext: run `rasp hooks install --force`\nMigrated 1 hook in 19ms\n\n$ cat rasp.toml\n[hooks.pre-commit]\nparallel = true\nfail_fast = false\n\n[[hooks.pre-commit.commands]]\nname = "web"\nrun = "rasp fmt {staged_files}"\nglob = ["*.{js,ts}"]\nstage_fixed = true\n\n[[hooks.pre-commit.commands]]\nname = "api"\nrun = "rasp lint --fix {staged_files}"\nglob = ["*.py"]\n\n[[hooks.pre-commit.commands]]\nname = "shell"\nrun = "rasp lint {staged_files}"\nglob = ["*.sh"]',
+        code: '$ rasp hooks migrate --remove-sources\nimported lefthook.yml into rasp.toml\n  pre-commit: 3 commands, parallel\nremoved lefthook.yml\nnext: run `rasp hooks install --force`\nMigrated 1 hook in 19ms\n\n$ cat rasp.toml\n[hooks.pre-commit]\nparallel = true\nfail_fast = false\nstage_fixed = false\n\n[[hooks.pre-commit.commands]]\nname = "api"\nrun = "rasp lint --fix {staged_files}"\nglob = ["*.py"]\n\n[[hooks.pre-commit.commands]]\nname = "shell"\nrun = "rasp lint {staged_files}"\nglob = ["*.sh"]\n\n[[hooks.pre-commit.commands]]\nname = "web"\nrun = "rasp fmt {staged_files}"\nglob = ["*.{js,ts}"]\nstage_fixed = true',
       },
       "Install the hooks. `--force` replaces hook scripts another tool left behind:",
       {
@@ -152,14 +177,14 @@ const sections: Section[] = [
       {
         list: [
           "`rasp hooks migrate --remove-sources` deletes the old hook setup: `.husky/` (and a husky `core.hooksPath`), the `lint-staged` block and husky `prepare` script in `package.json`, `lefthook.yml`, and `.pre-commit-config.yaml` unless some hooks still run through pre-commit.",
-          "`rasp config migrate --remove-sources` deletes each prettier, ESLint, Black, isort or Flake8 config, or its section in a shared file such as `pyproject.toml` or `setup.cfg`, once every setting in it was imported. A config with a setting that was not imported is kept, and the output says how many.",
+          "`rasp config migrate --remove-sources` deletes each old config, or its section in a shared file such as `pyproject.toml`, once every setting in it was imported. A config with a setting that was not imported is kept, and the output says how many there are.",
         ],
       },
       {
         code: "$ rasp config migrate --remove-sources\n.eslintrc.json -> [lint.javascript] in rasp.toml\n  imported rules no-debugger\n.prettierrc -> [fmt] in rasp.toml\n  imported singleQuote\nremoved .eslintrc.json\n`rasp fmt` finds the same before and after [fmt]: 0 findings\nremoved .prettierrc\nMigrated 2 configs in 80ms",
       },
       {
-        code: '$ rasp config migrate --remove-sources\n[tool.black] in pyproject.toml -> pyproject.toml\n  imported line-length = 100\n.flake8 -> pyproject.toml\n  imported lint.select = ["E", "F", "W"], max-line-length = 100 (the same as line-length)\n  left out default select E: 41 of its 59 ruff rules are preview rules; set preview = true to run them\n  left out default select F: ruff does not have F824\n  left out default select W: 1 of its 7 ruff rules are preview rules; set preview = true to run them\n[tool.isort] in pyproject.toml -> pyproject.toml\n  imported lint.extend-select = ["I"]\n  left out line-length = 88 (isort\'s default): ruff wraps imports at line-length, which is 100\n  left out profile = "black": ruff sorts imports the way the black profile does\nremoved [tool.black] from pyproject.toml\nremoved .flake8\nremoved [tool.isort] from pyproject.toml\nMigrated 3 configs in 16ms\n\n$ cat pyproject.toml\n[project]\nname = "shop"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n\n[tool.ruff]\nline-length = 100\n\n[tool.ruff.lint]\nselect = ["E", "F", "W"]\nextend-select = ["I"]',
+        code: '$ rasp config migrate --remove-sources\n[tool.black] in pyproject.toml -> pyproject.toml\n  imported line-length = 100\n.flake8 -> pyproject.toml\n  imported lint.select = ["E", "F", "W"], max-line-length = 100 (the same as line-length)\n  left out default select E: 41 of its 59 ruff rules are preview rules; set preview = true to run them\n  left out default select F: ruff does not have F824\n  left out default select W: 1 of its 7 ruff rules are preview rules; set preview = true to run them\n[tool.isort] in pyproject.toml -> pyproject.toml\n  left out line-length = 88 (isort\'s default): ruff wraps imports at line-length, which is 100\n  left out profile = "black": ruff sorts imports the way the black profile does\nremoved [tool.black] from pyproject.toml\nremoved .flake8\nremoved [tool.isort] from pyproject.toml\nMigrated 3 configs in 16ms\n\n$ cat pyproject.toml\n[project]\nname = "shop"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n\n[tool.ruff]\nline-length = 100\n\n[tool.ruff.lint]\nselect = ["E", "F", "W"]\nextend-select = ["I"]',
       },
       "Remove these yourself:",
       {
@@ -170,7 +195,7 @@ const sections: Section[] = [
           "The old CI workflows.",
         ],
       },
-      "If an editor still formats with prettier, let it [format with rasp](/docs/commands/lsp/) instead. rasp's end-to-end tests check that deleting `.prettierrc`, `.eslintrc.json`, `.flake8`, `[tool.black]` and `[tool.isort]` at this point leaves the findings of `rasp check`, `rasp fmt --check` and `rasp lint` unchanged.",
+      "If an editor still formats with Prettier, let it use [the language server of rasp](/docs/commands/lsp/) instead. At the end, run `rasp check`, `rasp fmt --check` and `rasp lint` once more: they must find the same as before you deleted the configs.",
     ],
   },
   {
@@ -186,16 +211,34 @@ const sections: Section[] = [
           ],
           rows: [
             [
-              "prettier",
+              "Prettier",
               "`rasp fmt`",
-              "Options in `.prettierrc` and the other prettier config files, such as `singleQuote`, `overrides` and `.prettierignore`, imported to `[fmt]` by `rasp config migrate`",
-              "Plugins: rasp warns that `plugins` is not supported and was ignored. Drop the plugin, or keep prettier for what it does as a task in a [pipeline](/docs/pipelines/)",
+              "All options, `overrides` and `.prettierignore`, to `[fmt]`",
+              "Plugins. Drop the plugin, or keep Prettier for it as a task in a [pipeline](/docs/pipelines/)",
+            ],
+            [
+              "Biome",
+              "`rasp fmt`, `rasp lint` and `rasp check`",
+              "The formatter settings, the import order and the lint rules that rasp has",
+              "Rules that rasp does not have. Each is named, and `biome.json` stays for them",
             ],
             [
               "ESLint",
               "`rasp lint`",
-              "Rule levels and options, plugins, `env`, `globals`, `ignorePatterns`, `overrides` and the `react`, `jsx-a11y`, `next`, `jsdoc` and `vitest` settings, imported to `[lint.javascript]` by `rasp config migrate`",
+              "Rule levels and options, plugins, `env`, `globals`, `ignorePatterns`, `overrides` and the `react`, `jsx-a11y`, `next`, `jsdoc` and `vitest` settings, to `[lint.javascript]`",
               "Rules oxlint does not implement, plugins it has no version of, and shared configs in `extends`, whose rules are not expanded. Each is named; keep ESLint as a pipeline task for them",
+            ],
+            [
+              "typos",
+              "`rasp spell`",
+              "Words, corrections, file types and excludes, to `[spell]`",
+              "Nothing to do in most projects",
+            ],
+            [
+              "knip, depcheck",
+              "`rasp deadcode`",
+              "Entry files, ignores, rules, plugins and workspaces, to `[deadcode]`",
+              "Keys that rasp does not read, such as `tags` and `compilers`. Each is named",
             ],
             [
               "husky and lint-staged",
@@ -218,19 +261,19 @@ const sections: Section[] = [
             [
               "Black",
               "`rasp fmt` (ruff's formatter)",
-              "`line-length`, `target-version`, `skip-string-normalization`, `skip-magic-trailing-comma`, `preview` and excludes that are plain paths, imported to ruff's config",
+              "`line-length`, `target-version`, `skip-string-normalization`, `skip-magic-trailing-comma`, `preview` and excludes that are plain paths, to ruff's config",
               "Settings ruff's formatter has no equivalent for, and exclude patterns that are real regular expressions. Each is named",
             ],
             [
               "isort",
               "`rasp lint --fix --select I`",
-              "The `known-*` lists, `force-single-line`, sections and the other options ruff's import sorting supports, imported to `[tool.ruff.lint.isort]`. The `black` profile needs nothing",
+              "The `known-*` lists, `force-single-line`, sections and the other options ruff's import sorting supports, to ruff's config. The `black` profile needs nothing",
               "Other profiles, and wrapping styles other than Black's. Each is named",
             ],
             [
               "Flake8",
               "`rasp lint` (ruff)",
-              "`max-line-length`, `select`, `ignore`, `per-file-ignores`, `exclude`, `max-complexity` and the plugin codes ruff implements, imported to ruff's config",
+              "`max-line-length`, `select`, `ignore`, `per-file-ignores`, `exclude`, `max-complexity` and the plugin codes ruff implements, to ruff's config",
               "Plugin codes ruff does not implement, such as `B950`, and options with no ruff equivalent. Each is named; keep Flake8 as a pipeline task for them",
             ],
           ],
@@ -244,15 +287,15 @@ const sections: Section[] = [
       "If you worked on a branch, close it. If the move is already merged:",
       {
         steps: [
-          "Remove rasp's hook scripts. This also restores hook scripts that `rasp hooks install --force` backed up.",
-          "Revert the commits that ran `rasp hooks migrate --remove-sources` and `rasp config migrate --remove-sources`, which brings back `.husky/`, `lint-staged`, `.pre-commit-config.yaml`, `lefthook.yml` and the ESLint, Black, isort and Flake8 configs, and run your old hook manager's install command.",
+          "Run `rasp hooks uninstall`. It removes the hook scripts of rasp and restores those that `rasp hooks install --force` backed up.",
+          "Revert the commits that ran `rasp hooks migrate --remove-sources` and `rasp config migrate --remove-sources`, which brings back `.husky/`, `lint-staged`, `lefthook.yml` and the old configs, and run the install command of your old hook manager.",
           "Restore the old CI workflow and delete `.github/workflows/rasp.yml` and `rasp.toml`.",
         ],
       },
       {
         code: "$ rasp hooks uninstall\nremoved pre-commit\nRemoved 1 hook in 14ms",
       },
-      "Nothing else changes: rasp keeps its cache under `.rasp/cache/`, which `rasp init --ci github` added to `.gitignore`, and you can delete it.",
+      "You can delete the folder `.rasp/cache/` too, where `rasp run` keeps its results.",
     ],
   },
 ];
@@ -260,13 +303,13 @@ const sections: Section[] = [
 
 <Docs
   title="Switch an existing repo to rasp"
-  description="Move a repository from prettier, ESLint, Black, isort, Flake8, husky, lint-staged, pre-commit or lefthook to rasp, one step at a time, and back out if you need to."
+  description="Move a repository from Prettier, ESLint, Biome, typos, knip, Black, isort, Flake8, husky, lint-staged, pre-commit or lefthook to rasp, one step at a time, and back out if you need to."
 >
   <h1>Switch an existing repo to rasp</h1>
   <p class="lead">
-    Move a repository from prettier, ESLint, Black, isort, Flake8, husky,
-    lint-staged, pre-commit or lefthook to rasp in six steps, checking at each
-    one that nothing changed that you did not mean to change.
+    Move a repository from Prettier, ESLint, Biome, typos, knip, Black, isort,
+    Flake8, husky, lint-staged, pre-commit or lefthook to rasp in six steps, and
+    see at each one what changes.
   </p>
   {sections.map((section) => (
     <>

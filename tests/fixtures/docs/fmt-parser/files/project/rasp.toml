@@ -1,0 +1,11 @@
+[[fmt.overrides]]
+files = ["lerna.json"]
+options = { parser = "json-stringify" }
+
+[[fmt.overrides]]
+files = ["*.css"]
+options = { parser = "scss" }
+
+[[fmt.overrides]]
+files = ["lwc/*.html"]
+options = { parser = "lwc" }
