@@ -19,7 +19,7 @@ pub(crate) use self::scene::Vigil;
 pub(crate) use exec::{Rebase, parse_lint, resolve_links};
 pub(crate) use steady::stdout;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -433,7 +433,7 @@ impl Beyond {
             found.read.extend(content.map(|content| (wanted, content)));
         }
         let chosen = Hashed::chosen_elsewhere(node);
-        let mut seen: BTreeSet<PathBuf> = std::iter::once(own.0)
+        let mut seen: HashSet<PathBuf> = std::iter::once(own.0)
             .chain(found.read.iter().map(|(read, _)| read))
             .map(|read| dunce::simplified(&read.dir).to_path_buf())
             .collect();
@@ -456,9 +456,10 @@ impl Beyond {
                 continue;
             };
             for place in &far.places {
-                if place.dir.starts_with(own_folder) || !seen.insert(place.dir.clone()) {
+                if seen.contains(&place.dir) || place.dir.starts_with(own_folder) {
                     continue;
                 }
+                _ = seen.insert(place.dir.clone());
                 let wanted = Hashed::of_a_place(node, chosen, place);
                 if let Some(content) = load(&wanted)? {
                     left.push(wanted.far(node, &content, loaded, None));

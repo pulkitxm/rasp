@@ -3,7 +3,7 @@ mod code;
 mod manifests;
 mod names;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -314,6 +314,13 @@ struct Memory {
     workspaces: BTreeMap<PathBuf, Option<Loaded>>,
     manifests: BTreeMap<PathBuf, Arc<[PathBuf]>>,
     names: BTreeMap<PathBuf, Arc<Names>>,
+    targets: HashMap<(PathBuf, PathBuf), Option<Arc<Target>>>,
+}
+
+#[derive(Debug)]
+struct Target {
+    path: PathBuf,
+    place: Place,
 }
 
 #[derive(Debug, Default)]
@@ -350,6 +357,19 @@ impl Known {
                 .insert(folder.to_path_buf(), Arc::clone(&names))
         }));
         names
+    }
+
+    fn target(&self, named: &Path, base: &Path) -> Option<Arc<Target>> {
+        let key = (named.to_path_buf(), base.to_path_buf());
+        if let Some(known) = self.memory(|memory| memory.targets.get(&key).cloned()) {
+            return known;
+        }
+        let found = found_at(Path::new(""), &named.to_string_lossy()).map(|path| {
+            let place = Place::new(package_of(&path, base), Vec::new(), false);
+            Arc::new(Target { path, place })
+        });
+        drop(self.memory(|memory| memory.targets.insert(key, found.clone())));
+        found
     }
 
     fn manifests_of_a_far_folder(&self, folder: &Path) -> Arc<[PathBuf]> {
@@ -696,13 +716,11 @@ impl Reader<'_> {
         let mut aliases = std::mem::take(&mut self.aliases);
         let with_star: Vec<Alias> = aliases.extract_if(.., |alias| alias.has_star()).collect();
         self.follow_stars(&with_star);
-        aliases.retain_mut(|alias| {
-            let text = alias.target.to_string_lossy().into_owned();
-            let Some(target) = found_at(Path::new(""), &text) else {
-                return false;
-            };
-            alias.target = target;
-            !alias.target.starts_with(&self.dir) && !self.dir.starts_with(&alias.target)
+        aliases.retain(|alias| {
+            !alias.target.starts_with(&self.dir)
+                || self
+                    .target(&alias.target)
+                    .is_some_and(|target| self.is_outside(&target.path))
         });
         if aliases.is_empty() {
             return;
@@ -713,8 +731,15 @@ impl Reader<'_> {
             let (used, others): (Vec<Alias>, Vec<Alias>) =
                 aliases.into_iter().partition(|alias| names.has(alias));
             aliases = others;
-            left.extend(used.iter().filter_map(|alias| self.use_alias(alias)));
+            left.extend(
+                used.iter()
+                    .filter_map(|alias| self.use_alias(&alias.target)),
+            );
         }
+    }
+
+    fn is_outside(&self, target: &Path) -> bool {
+        !target.starts_with(&self.dir) && !self.dir.starts_with(target)
     }
 
     fn follow_stars(&mut self, aliases: &[Alias]) {
@@ -733,31 +758,29 @@ impl Reader<'_> {
                     let Some(target) = near.filter(|path| seen.insert(path.clone())) else {
                         continue;
                     };
-                    if !target.starts_with(&self.dir) && !self.dir.starts_with(&target) {
-                        let alias = Alias {
-                            needle: alias.needle.clone(),
-                            target,
-                            sources: alias.sources,
-                        };
-                        left.extend(self.use_alias(&alias));
-                    }
+                    left.extend(self.use_alias(&target));
                 }
             }
         }
     }
 
-    fn use_alias(&mut self, alias: &Alias) -> Option<PathBuf> {
-        if is_installed(&alias.target, &self.dir) {
+    fn target(&self, named: &Path) -> Option<Arc<Target>> {
+        let base = self.top.as_deref().unwrap_or(&self.dir);
+        self.known.target(named, base)
+    }
+
+    fn use_alias(&mut self, named: &Path) -> Option<PathBuf> {
+        let target = self.target(named)?;
+        if !self.is_outside(&target.path) || is_installed(&target.path, &self.dir) {
             return None;
         }
-        let base = self.top.as_deref().unwrap_or(&self.dir);
-        let dir = package_of(&alias.target, base);
-        if !self.dir.starts_with(&dir) {
-            let place = Place::new(dir.clone(), Vec::new(), false);
-            return self.found.places.insert(place).then_some(dir);
+        let place = &target.place;
+        if !self.dir.starts_with(&place.dir) {
+            let is_new = self.found.places.insert(place.clone());
+            return is_new.then(|| place.dir.clone());
         }
-        if alias.target.is_file() {
-            _ = self.found.files.insert(alias.target.clone());
+        if target.path.is_file() {
+            _ = self.found.files.insert(target.path.clone());
         }
         None
     }
