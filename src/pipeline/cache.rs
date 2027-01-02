@@ -12,6 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context as _, Result};
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use rayon::prelude::*;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use tempfile::TempDir;
@@ -40,6 +41,7 @@ pub(crate) fn hide_from_git(dir: &Path) -> std::io::Result<()> {
 pub(crate) const LOCK: &str = "ci.lock";
 
 const SALT: &str = "salt";
+const SEAL: &str = "{\"seal\":\"";
 const NAMED: &str = concat!("names-", env!("CARGO_PKG_VERSION"));
 
 fn new_salt() -> String {
@@ -61,12 +63,29 @@ pub(crate) struct Record {
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) outputs: Vec<String>,
     #[serde(default)]
+    pub(crate) digests: Vec<String>,
+    #[serde(default)]
     pub(crate) links: BTreeMap<String, String>,
     #[serde(default)]
     pub(crate) empty_folders: Vec<String>,
     #[serde(default)]
     pub(crate) skipped: bool,
     pub(crate) folder: Option<String>,
+}
+
+fn sealed(kept: &impl Serialize) -> Result<Vec<u8>> {
+    let text = serde_json::to_string(kept)?;
+    let rest = text.strip_prefix('{').unwrap_or_default();
+    let seal = hex(&Sha256::digest(rest));
+    Ok(format!("{SEAL}{seal}\",{rest}").into_bytes())
+}
+
+fn unsealed<T: DeserializeOwned>(text: &str) -> Option<T> {
+    let (seal, rest) = text.strip_prefix(SEAL)?.split_once("\",")?;
+    if hex(&Sha256::digest(rest)) != seal {
+        return None;
+    }
+    serde_json::from_str(text).ok()
 }
 
 pub(super) fn plain(pattern: &str) -> String {
@@ -1081,19 +1100,20 @@ impl Cache {
 
     pub(crate) fn load(&self, key: &str) -> Option<Record> {
         let text = crate::cache::read_shared(&self.record_path(key)).ok()?;
-        serde_json::from_str(&text).ok()
+        let record: Record = unsealed(&text)?;
+        (record.key == key).then_some(record)
     }
 
     pub(super) fn named(&self, hash: &str) -> Option<Named> {
         let text = crate::cache::read_shared(&self.dir.join(NAMED).join(hash)).ok()?;
-        serde_json::from_str(&text).ok()
+        unsealed(&text)
     }
 
     pub(super) fn keep_named(&self, hash: &str, named: &Named) {
         let dir = self.dir.join(NAMED);
         if self.dir.join("runs").is_dir()
             && std::fs::create_dir_all(&dir).is_ok()
-            && let Ok(text) = serde_json::to_vec(named)
+            && let Ok(text) = sealed(named)
         {
             drop(crate::cache::write_shared(&dir, &dir.join(hash), &text));
         }
@@ -1166,6 +1186,9 @@ impl Cache {
             }
             _ = rasp_write::once_let_go(&path, || std::fs::copy(&path, &destination))
                 .with_context(|| format!("cannot cache output {}", path.display()))?;
+            let bytes = rasp_write::read(&destination)
+                .with_context(|| format!("cannot read {}", destination.display()))?;
+            record.digests.push(hex(&Sha256::digest(&bytes)));
             record.outputs.push(relative);
         }
         let name = target.path().file_name().map(OsStr::to_string_lossy);
@@ -1199,7 +1222,7 @@ impl Cache {
         let folder = self.copy_outputs(node, record)?;
         let path = self.record_path(&record.key);
         let dir = self.dir.join("runs");
-        let changed = crate::cache::write_shared(&dir, &path, &serde_json::to_vec(record)?)?;
+        let changed = crate::cache::write_shared(&dir, &path, &sealed(record)?)?;
         if changed {
             drop(folder.map(TempDir::keep));
         } else if folder.is_some() {
@@ -1223,15 +1246,20 @@ impl Cache {
         let source = self.outputs_dir(&record.key);
         let source = source.join(record.folder.as_deref().unwrap_or_default());
         let mut restored = 0;
-        for relative in &record.outputs {
+        for (relative, digest) in record.outputs.iter().zip(&record.digests) {
             let cached = kept_as(&source, relative);
             let destination = node.dir.join(relative);
             let bytes = rasp_write::read(&cached).with_context(|| {
                 format!(
-                    "cached output {} is missing; rerun with --force",
+                    "the task runs again, because its cached output {} cannot be read",
                     cached.display()
                 )
             })?;
+            anyhow::ensure!(
+                hex(&Sha256::digest(&bytes)) == *digest,
+                "the task runs again, because its cached output {} is not as rasp wrote it",
+                cached.display()
+            );
             let permissions = std::fs::metadata(&cached)?.permissions();
             if rasp_write::read(&destination).ok().as_deref() != Some(bytes.as_slice()) {
                 if let Some(parent) = destination.parent() {

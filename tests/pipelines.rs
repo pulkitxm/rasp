@@ -1042,6 +1042,59 @@ fn a_failed_store_never_brings_older_outputs_back() {
     assert_eq!(read(dir.path(), "out/a.txt"), "first\n");
 }
 
+#[cfg(unix)]
+fn only_file(folder: &Path) -> std::path::PathBuf {
+    let mut at = folder.to_path_buf();
+    while at.is_dir() {
+        let mut inside = std::fs::read_dir(&at).unwrap();
+        at = inside.next().unwrap().unwrap().path();
+        assert!(inside.next().is_none(), "{}", at.display());
+    }
+    at
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cache_that_was_cut_off_or_changed_is_never_called_cached() {
+    let dir = repo();
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[tasks.build]\nrun = \"mkdir -p out && cat in.txt > out/a.txt && echo made\"\ninputs = [\"in.txt\"]\noutputs = [\"out/**\"]\n",
+    );
+    write(dir.path(), "in.txt", "all of the input\n");
+    drop(ok(dir.path(), &["run", "build"]));
+    let output = only_file(&dir.path().join(".rasp/cache/outputs"));
+    for spoiled in ["all of", "", "ALL of the input\n"] {
+        let output = if output.exists() {
+            output.clone()
+        } else {
+            only_file(&dir.path().join(".rasp/cache/outputs"))
+        };
+        std::fs::write(&output, spoiled).unwrap();
+        std::fs::remove_dir_all(dir.path().join("out")).unwrap();
+        let said = ok(dir.path(), &["run", "build"]);
+        assert!(!said.contains("1 cached"), "{spoiled:?}: {said}");
+        assert!(said.contains("the task runs again"), "{spoiled:?}: {said}");
+        assert_eq!(read(dir.path(), "out/a.txt"), "all of the input\n");
+        assert!(ok(dir.path(), &["run", "build"]).contains("1 cached"));
+    }
+    let record = only_file(&dir.path().join(".rasp/cache/runs"));
+    let whole = std::fs::read_to_string(&record).unwrap();
+    for spoiled in [
+        whole.replace("made", "nade"),
+        whole.replace("\"skipped\":false", "\"skipped\":true"),
+        whole.chars().take(9).collect(),
+        String::new(),
+    ] {
+        assert_ne!(spoiled, whole);
+        std::fs::write(&record, &spoiled).unwrap();
+        let said = ok(dir.path(), &["run", "build"]);
+        assert!(!said.contains("1 cached"), "{spoiled}: {said}");
+        assert!(ok(dir.path(), &["run", "build"]).contains("1 cached"));
+    }
+}
+
 #[test]
 fn a_cache_among_the_outputs_does_not_store_itself() {
     let dir = repo();
