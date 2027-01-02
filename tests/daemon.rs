@@ -574,6 +574,22 @@ fn a_large_file_that_leaves_lfs_is_reported_at_once() {
 }
 
 #[test]
+fn a_file_with_two_names_is_kept_as_the_config_says() {
+    let project = Project::new();
+    project.write("rasp.toml", "[fix]\ninclude = [\"minified\"]\n");
+    project.write(
+        "src/one.ts",
+        "export const one = 1;  \n//# sourceMappingURL=one.js.map\n",
+    );
+    std::fs::hard_link(project.path("src/one.ts"), project.path("src/other.ts")).unwrap();
+    settle();
+    project.warm_up(&["check"]);
+    let run = project.assert_served(&["check"], "two names");
+    assert!(run.stdout.contains("src/other.ts"), "{run:?}");
+    assert!(!run.stdout.contains("not fixed"), "{run:?}");
+}
+
+#[test]
 fn a_linked_manifest_that_loses_its_target_is_seen() {
     let project = Project::new();
     let target = project.home.path().join("manifest.json");
