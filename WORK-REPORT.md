@@ -51,9 +51,22 @@ tests/pipeline_setups.rs is new, with 19 tests on Unix and one on Windows. Every
 
 scripts/two-machines.py has the setup case now: tools installs deno, pour starts it. .github/workflows/two-machines.yml needs no change, both of its jobs run the script. With 0.1.10 the second part names 21 problems, with the repair none.
 
-Random runs: a throwaway script built small random projects (one setup task, two in a chain, two side by side, one between other tasks, tasks that install something themselves), and did random things between the runs: a fresh machine with the cache, a program removed or exchanged, a script changed, --force, --no-cache. After every run each log was compared with a run of the same state without any cache, and every task that rasp plan calls cached had to be cached. The last version: 843 runs, 341 reused results, 72 of them while the program was missing, no wrong one. An earlier version of them found that a task behind a reused one ran without its program, see above. Left out of the comparison: 11 results of projects in which two setup tasks side by side install different versions of one program, where the order decides.
+Random runs: a throwaway script built small random projects (one setup task, two in a chain, two side by side, one between other tasks, tasks that install something themselves), and did random things between the runs: a fresh machine with the cache, a program removed or exchanged, a script changed, --force, --no-cache. After every run each log was compared with a run of the same state without any cache, and every task that rasp plan calls cached had to be cached. The final code: 847 runs, 373 reused results, 101 of them while the program was missing, no wrong one, and no plan that promised too much. Earlier versions of the code ran a task behind a reused one without its program; that was found here and is repaired, see above. In 3 of the 847 runs a task ran (it was not reused) without a program: twice exactly as 0.1.10 does in the same state, once because a task without setup = true installs it, see "Open". Left out of the comparison: 15 results of projects in which two setup tasks side by side install different versions of one program, where the order decides.
 
-@NUMBERS@
+Instructions, scripts/bench.py count against 1d51d125d, limit 3 percent. "run cold" and the last three are not in bench.py; they were measured with its own functions on its own project, the last three with a setup task in front of its 12 tasks:
+
+| command | 0.1.10 | now | change |
+| --- | --- | --- | --- |
+| plan | 37259503 | 37264407 | +0.0% |
+| run warm | 34672791 | 34687195 | +0.0% |
+| run cold | 72330700 | 72388322 | +0.1% |
+| setup task, run cold | 162804498 | 147792142 | -9.2% |
+| setup task, plan | 80897362 | 82705432 | +2.2% |
+| setup task, run warm | 37348771 | 37369181 | +0.1% |
+
+@ALL@
+
+Both binaries were built as in the job "No command gets slower", except with LTO off and 16 codegen units for the other crates, as the full build does not fit this machine.
 
 ## On BASE
 
