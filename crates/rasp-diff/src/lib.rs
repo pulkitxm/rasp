@@ -1,6 +1,12 @@
 use rustc_hash::FxHashMap;
 
+mod merge;
+mod operations;
 mod search;
+
+pub use merge::merge;
+pub use operations::{myers, patience};
+pub use similar::{DiffOp, DiffTag};
 
 const NOT_IN_OLD: u32 = u32::MAX;
 const MIN_LINES: usize = 512;

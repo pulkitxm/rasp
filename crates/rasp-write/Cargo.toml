@@ -11,8 +11,8 @@ categories = ["filesystem"]
 
 [dependencies]
 ignore = { version = "0.4.30", default-features = false }
+rasp-diff = { version = "=0.1.10", path = "../rasp-diff" }
 rayon = { version = "1.10.0", default-features = false }
-similar = "3.3"
 tempfile = "3.23"
 
 [target.'cfg(unix)'.dependencies]

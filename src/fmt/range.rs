@@ -76,7 +76,7 @@ pub(super) fn push_with_endings(out: &mut String, old: &[&str], new: &[&str], us
 struct Hunks<'t> {
     old: Vec<&'t str>,
     new: Vec<&'t str>,
-    diff: Vec<similar::DiffOp>,
+    diff: Vec<rasp_diff::DiffOp>,
     changed: Vec<bool>,
     yaml_lines: usize,
 }
@@ -85,8 +85,7 @@ impl<'t> Hunks<'t> {
     fn new(original: &'t str, formatted: &'t str, yaml: Yaml) -> Self {
         let old: Vec<&str> = original.split_inclusive('\n').collect();
         let new: Vec<&str> = formatted.split_inclusive('\n').collect();
-        let diff = similar::capture_diff_slices(
-            similar::Algorithm::Patience,
+        let diff = rasp_diff::patience(
             &old.iter().copied().map(essence).collect::<Vec<_>>(),
             &new.iter().copied().map(essence).collect::<Vec<_>>(),
         );

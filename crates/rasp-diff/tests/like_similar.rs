@@ -1,5 +1,5 @@
-use rasp_diff::{Changes, count};
-use similar::{ChangeTag, TextDiff};
+use rasp_diff::{Changes, count, merge, myers, patience};
+use similar::{Algorithm, ChangeTag, TextDiff, TextMerge};
 
 fn expected(before: &str, after: &str) -> Changes {
     let mut changes = Changes {
@@ -166,4 +166,56 @@ fn a_file_in_which_every_line_changes_is_counted() {
     };
     assert_eq!(count(&before, &after), changes);
     assert_eq!(expected(&before, &after), changes);
+}
+
+#[test]
+fn random_edits_give_the_operations_of_similar() {
+    let mut random = Random(0x1234_5678_9ABC_DEF1);
+    for round in 0..3000 {
+        let size = random.one_of(&[1, 8, 60, 300]);
+        let words = random.one_of(&[2, 5, 30, 400]);
+        let old: Vec<_> = (0..random.below(size + 1))
+            .map(|_| random.below(words))
+            .collect();
+        let new = random.edited(&old, words);
+        let expected = similar::capture_diff_slices(Algorithm::Myers, &old, &new);
+        assert_eq!(myers(&old, &new, None), expected, "{round}");
+        let expected = similar::capture_diff_slices(Algorithm::Patience, &old, &new);
+        assert_eq!(patience(&old, &new), expected, "{round}");
+    }
+}
+
+#[test]
+fn three_texts_are_merged_like_similar_merges_them() {
+    let mut random = Random(0x0FED_CBA9_8765_4321);
+    let (mut joined, mut conflicts) = (0, 0);
+    for round in 0..20_000 {
+        let size = random.one_of(&[1, 4, 8, 60, 300]);
+        let words = random.one_of(&[2, 5, 30, 400]);
+        let lines: Vec<_> = (0..random.below(size + 1))
+            .map(|_| random.below(words))
+            .collect();
+        let mut texts = [
+            text(&lines),
+            text(&random.edited(&lines, words)),
+            text(&random.edited(&lines, words)),
+        ];
+        for text in &mut texts {
+            match random.below(8) {
+                0 => _ = text.pop(),
+                1 => *text = text.replace('\n', "\r\n"),
+                _ => {}
+            }
+        }
+        let [base, one, other] = &texts;
+        let expected = TextMerge::from_lines(base.as_str(), one.as_str(), other.as_str());
+        let expected = (!expected.is_conflicted()).then(|| expected.to_string());
+        *(if expected.is_some() {
+            &mut joined
+        } else {
+            &mut conflicts
+        }) += 1;
+        assert_eq!(merge(base, one, other), expected, "{round} {texts:?}");
+    }
+    assert!(joined > 1000 && conflicts > 1000, "{joined} {conflicts}");
 }

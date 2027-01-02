@@ -122,13 +122,7 @@ impl Drop for Turn {
 
 fn merge(read: &[u8], now: &[u8], contents: &[u8]) -> Option<Vec<u8>> {
     let text = |bytes| std::str::from_utf8(bytes).ok();
-    let merge = similar::TextMerge::from_lines(text(read)?, text(now)?, text(contents)?);
-    if merge.is_conflicted() {
-        return None;
-    }
-    let mut merged = Vec::with_capacity(now.len());
-    merge.to_writer(&mut merged).ok()?;
-    Some(merged)
+    rasp_diff::merge(text(read)?, text(now)?, text(contents)?).map(String::into_bytes)
 }
 
 #[cfg(test)]
