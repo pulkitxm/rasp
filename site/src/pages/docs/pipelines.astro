@@ -286,8 +286,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     into another package when no manifest names that folder. Name those files in{" "}
     <code>inputs</code> beside the task's own, such as{" "}
     <code>["**", "../../libs/x/**"]</code>. Files that git ignores do not count
-    either, so add <code>^build</code> to <code>deps</code> when a
-    task reads what another package builds.
+    either, so add <code>^build</code> to <code>deps</code> when a task reads
+    what another package builds.
   </p>
 
   <h2>Run only what changed</h2>
@@ -740,17 +740,17 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <li>the path and contents of every input file;</li>
     <li>
       for a task with <code>workspaces</code>, or with <code>cwd</code> in a
-      workspace package, the same for every package it depends on, directly or through others: the files that the task's{" "}
-      <code>inputs</code> choose there, or all of them without{" "}
-      <code>inputs</code>;
+      workspace package, the same for every package it depends on, directly or
+      through others: the files that the task's <code>inputs</code> choose
+      there, or all of them without <code>inputs</code>;
     </li>
     <li>
-      for a <code>run</code> task, and for <code>check</code>,{" "}
-      <code>lint</code> and <code>schema</code>, what the manifests in its
-      directory name elsewhere, and what those name in turn: folders count like the packages above, and
-      patch files, parent manifests and shared settings count always. These are
-      for instance the local packages of SwiftPM, Cargo, Go, Dart, Gradle,
-      Maven, Bundler, Composer, uv, Poetry, .NET and CMake, the{" "}
+      for a <code>run</code> task, and for <code>check</code>, <code>lint</code>{" "}
+      and <code>schema</code>, what the manifests in its directory name
+      elsewhere, and what those name in turn: folders count like the packages
+      above, and patch files, parent manifests and shared settings count always.
+      These are for instance the local packages of SwiftPM, Cargo, Go, Dart,
+      Gradle, Maven, Bundler, Composer, uv, Poetry, .NET and CMake, the{" "}
       <code>file:</code>, <code>link:</code> and <code>portal:</code> packages
       and the patches of npm, pnpm, Yarn and Bun, and what a{" "}
       <code>tsconfig.json</code> extends, references or maps. They may lie above
@@ -758,9 +758,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     </li>
     <li>
       for a task with <code>workspaces</code>, or with <code>cwd</code> in a
-      workspace package, the directory of the package and
-      the <a href="/docs/monorepos/">workspace-wide files</a> at the root, such
-      as the lockfile;
+      workspace package, the directory of the package and the{" "}
+      <a href="/docs/monorepos/">workspace-wide files</a> at the root, such as
+      the lockfile;
     </li>
     <li>
       for a built-in step in a folder of the project and without its own{" "}
