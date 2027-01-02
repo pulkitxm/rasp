@@ -6,9 +6,10 @@ mod utils;
 
 use biome_analyze::RuleAction;
 use biome_css_parser::CssParserOptions;
-use biome_css_syntax::{CssLanguage, CssSyntaxToken};
+use biome_css_syntax::{CssLanguage, CssSyntaxKind, CssSyntaxNode, CssSyntaxToken};
 use biome_languages::CssFileSource;
 use biome_languages::css::{CssEmbeddingKind, EmbeddingHtmlKind};
+use biome_rowan::{AstNode as _, Direction, TextRange, WalkEvent};
 use camino::Utf8Path;
 
 use crate::Problem;
@@ -51,6 +52,8 @@ rules_for! {
     suspicious::no_useless_escape_in_string::NoUselessEscapeInString,
     suspicious::use_baseline::UseBaseline,
 }
+
+const MOST_NESTED_SELECTORS: usize = 1 << 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
@@ -97,7 +100,66 @@ fn checked(
     if parsed.has_errors() {
         return Err(unread(parsed.diagnostics().first()));
     }
+    if let Some(range) = nested_too_often(parsed.tree().syntax()) {
+        return Err(Problem {
+            start: range.start().into(),
+            end: range.end().into(),
+            message: format!(
+                "the nested rules stand for more than {MOST_NESTED_SELECTORS} selectors"
+            ),
+            fix: None,
+        });
+    }
     Ok(run(text, parsed.tree(), rules, |services| {
         services.insert_service(source);
     }))
+}
+
+fn nested_too_often(root: &CssSyntaxNode) -> Option<TextRange> {
+    let mut sizes = vec![1_usize];
+    let mut total = 0_usize;
+    for event in root.preorder() {
+        match event {
+            WalkEvent::Enter(node) if is_rule(&node) => {
+                let outer = sizes.last().copied().unwrap_or(1);
+                let size = outer.saturating_mul(selectors(&node));
+                if outer > 1 {
+                    total = total.saturating_add(size);
+                }
+                if total > MOST_NESTED_SELECTORS {
+                    return Some(node.text_trimmed_range());
+                }
+                sizes.push(size);
+            }
+            WalkEvent::Leave(node) if is_rule(&node) => {
+                _ = sizes.pop();
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn is_rule(node: &CssSyntaxNode) -> bool {
+    matches!(
+        node.kind(),
+        CssSyntaxKind::CSS_QUALIFIED_RULE | CssSyntaxKind::CSS_NESTED_QUALIFIED_RULE
+    )
+}
+
+fn selectors(rule: &CssSyntaxNode) -> usize {
+    let lists = rule.children().filter(|node| {
+        matches!(
+            node.kind(),
+            CssSyntaxKind::CSS_SELECTOR_LIST | CssSyntaxKind::CSS_RELATIVE_SELECTOR_LIST
+        )
+    });
+    let sizes = lists.flat_map(|list| list.children()).map(|selector| {
+        let tokens = selector.descendants_tokens(Direction::Next);
+        tokens
+            .filter(|token| token.kind() == CssSyntaxKind::AMP)
+            .count()
+            .max(1)
+    });
+    sizes.sum::<usize>().max(1)
 }

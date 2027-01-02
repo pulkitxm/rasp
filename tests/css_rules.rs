@@ -471,3 +471,24 @@ fn the_page_of_the_rule_for_empty_files_shows_what_rasp_prints() {
         "{line}"
     );
 }
+
+#[test]
+fn nested_lists_of_selectors_do_not_end_the_run() {
+    let config = rules(&["css-duplicate-properties", "css-unknown-unit"]);
+    for selector in ["a, b", "& &"] {
+        let deep = format!(
+            "i {{ {}color: red;{} }}\n",
+            format!("{selector} {{ ").repeat(40),
+            " }".repeat(40)
+        );
+        let dir = project(&[
+            ("rasp.toml", &config),
+            ("deep.css", &deep),
+            ("other.css", "a { width: 1pixels; }\n"),
+        ]);
+        let run = compact(dir.path(), &[]);
+        assert_eq!(run.code, Some(1), "{}", run.both());
+        assert!(run.stdout.contains("deep.css:1:"), "{}", run.both());
+        assert!(run.stdout.contains("other.css:1:"), "{}", run.both());
+    }
+}
