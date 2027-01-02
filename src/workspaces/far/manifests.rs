@@ -169,12 +169,12 @@ pub(super) fn format_of(path: &str) -> Option<Format> {
     {
         return Some(*format);
     }
-    if name.ends_with(".json") {
-        let is_settings = name.starts_with("tsconfig") || name.starts_with("jsconfig");
+    if let Some(stem) = name.strip_suffix(".json") {
+        let is_settings = stem.starts_with("tsconfig") || stem.starts_with("jsconfig");
         return is_settings.then_some(Format::TypeScript);
     }
-    if name.ends_with(".txt") {
-        let is_list = name.contains("requirements") || name.contains("constraints");
+    if let Some(stem) = name.strip_suffix(".txt") {
+        let is_list = stem.contains("requirements") || stem.contains("constraints");
         return is_list.then_some(Format::Requirements);
     }
     if SIGNS_OF_ENDS & sign == 0 {
