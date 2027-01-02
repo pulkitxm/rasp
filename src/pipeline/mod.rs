@@ -832,6 +832,34 @@ fn planned(graph: &Graph, keys: &Keys, cache: &Cache, index: usize) -> &'static 
     }
 }
 
+fn why_uncached(graph: &Graph, keys: &Keys, index: usize) -> Option<String> {
+    let node = graph.nodes.get(index)?;
+    let spec = &node.spec;
+    if spec.run.is_none() && spec.step.is_none() {
+        return None;
+    }
+    if spec.cache == Some(false) {
+        return Some("`cache = false`".to_owned());
+    }
+    if spec.serves.is_some() {
+        return Some("it serves".to_owned());
+    }
+    if inputs_for(node).is_none() {
+        return Some("no `inputs`".to_owned());
+    }
+    if let Some(why) = cache::why_never(spec) {
+        return Some(why);
+    }
+    if step_of(node).is_some() && step::is_outside_the_files(node) {
+        return Some("it looks at more than files".to_owned());
+    }
+    let has_a_key = |dep: &&usize| keys.keys.get(**dep).is_some_and(Option::is_some);
+    if let Some(dep) = node.deps.iter().find(|dep| !has_a_key(dep)) {
+        return Some(format!("`{}` is not cached", graph.nodes.get(*dep)?.id));
+    }
+    Some("its `inputs` or the values it needs cannot be read".to_owned())
+}
+
 fn secrets_or_none(graph: &Graph, loaded: &Loaded) -> Secrets {
     Secrets::gather(&graph.nodes, loaded).unwrap_or_else(|error| {
         let shown = format!("{error:#}");
@@ -852,6 +880,11 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
     let secrets = secrets_or_none(&graph, &loaded);
     let keys = compute_keys(&graph, &loaded, &secrets, &cache)?;
     let status = |index: usize| planned(&graph, &keys, &cache, index);
+    let reason = |index: usize| {
+        (status(index) == "uncached")
+            .then(|| why_uncached(&graph, &keys, index))
+            .flatten()
+    };
     let mut out = std::io::stdout().lock();
     if args.json {
         let nodes: Vec<_> = graph
@@ -877,6 +910,7 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
                     "serves": node.spec.serves,
                     "key": keys.keys.get(index).cloned().flatten(),
                     "status": status(index),
+                    "reason": reason(index),
                 })
             })
             .collect();
@@ -956,6 +990,10 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
                     .map(|d| d.id.as_str())
                     .collect();
                 _ = write!(line, "  <- {}", visible(&deps.join(", ")));
+            }
+            if let Some(reason) = reason(*index) {
+                let reason = format!("(not cached: {})", visible(&reason));
+                _ = write!(line, "  {}", style.dim(&reason));
             }
             writeln!(out, "{}", line.trim_end())?;
         }

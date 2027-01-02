@@ -104,6 +104,10 @@ const guide: CommandGuide = {
               "`key`, `status`",
               "The cache key, or `null`, and `cached`, `run` or `uncached`.",
             ],
+            [
+              "`reason`",
+              "Why the task is `uncached`, such as ``no `inputs` ``, or `null`. The text shows it at the end of the line.",
+            ],
           ],
         },
         "The exit code is `0`. An unknown target, an invalid `rasp.toml` or a cycle exits `2` with a `rasp:` message, as `rasp run` does.",

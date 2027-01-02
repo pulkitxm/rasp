@@ -55,9 +55,9 @@ level 1
   fmt      cached    rasp fmt --check
   lint     cached    rasp lint
 level 2
-  audit    uncached  rasp audit web --static-only  <- build
+  audit    uncached  rasp audit web --static-only  <- build  (not cached: no `inputs`)
 level 3
   checked  uncached    <- check, fmt, lint, audit
 level 4
-  publish  uncached  npx wrangler deploy --assets dist  <- checked
+  publish  uncached  npx wrangler deploy --assets dist  <- checked  (not cached: `cache = false`)
 Planned 7 tasks in 12ms

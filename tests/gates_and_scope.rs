@@ -245,7 +245,10 @@ fn plan_parallel_sets_how_many_tasks_run_at_once() {
         assert_eq!(run.code, Some(0), "{}", run.both());
         assert_eq!(run.stdout.lines().next(), Some(header), "{}", run.both());
         assert!(
-            line(&run, "  c  uncached  echo c  <- a, b"),
+            line(
+                &run,
+                "  c  uncached  echo c  <- a, b  (not cached: no `inputs`)"
+            ),
             "{}",
             run.both()
         );
