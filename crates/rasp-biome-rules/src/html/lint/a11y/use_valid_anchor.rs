@@ -3,6 +3,7 @@ use biome_analyze::{
 };
 use biome_console::markup;
 use biome_diagnostics::Severity;
+use biome_html_syntax::HtmlElement;
 use biome_html_syntax::element_ext::AnyHtmlTagElement;
 use biome_languages::HtmlFileSource;
 use biome_rowan::{AstNode, TextRange};
@@ -102,6 +103,7 @@ impl Rule for UseValidAnchor {
                         on_click_attribute.range(),
                     ));
                 }
+                (None, None) if is_target(node) => return None,
                 (None, None) => {
                     return Some(UseValidAnchorState::MissingHrefAttribute(node.range()));
                 }
@@ -159,6 +161,15 @@ impl Rule for UseValidAnchor {
 /// Representation of the various states
 ///
 /// The `TextRange` of each variant represents the range of where the issue is found.
+fn is_target(node: &AnyHtmlTagElement) -> bool {
+    if node.find_attribute_by_name("name").is_some() {
+        return true;
+    }
+    let element = node.syntax().parent().and_then(HtmlElement::cast);
+    let is_empty = element.is_none_or(|element| element.children().into_iter().next().is_none());
+    is_empty && node.find_attribute_by_name("id").is_some()
+}
+
 pub enum UseValidAnchorState {
     /// The anchor element has not `href` attribute
     MissingHrefAttribute(TextRange),
