@@ -1,14 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
-use std::fs;
+use std::fs::{self, File, TryLockError};
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 
 use super::git;
 
 const ROUNDS: usize = 16;
+const LONGEST_LOOK: Duration = Duration::from_secs(10);
 
 #[derive(Debug, PartialEq, Eq)]
 enum Content {
@@ -90,6 +92,12 @@ pub(crate) struct Unstaged {
     rooms: PathBuf,
     kept: Vec<Kept>,
     made: Vec<PathBuf>,
+    _turn: Turn,
+}
+
+#[derive(Debug)]
+pub(crate) struct Turn {
+    _lock: Option<File>,
 }
 
 #[derive(Debug, Default)]
@@ -142,7 +150,34 @@ fn has_its_place(top: &Path, file: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn set_aside(top: &Path, files: &[PathBuf]) -> Result<Unstaged> {
+impl Turn {
+    pub(crate) fn to_look(top: &Path) -> Result<Self> {
+        Self::take(&dir(top)?, File::try_lock_shared)
+    }
+
+    pub(crate) fn to_set_aside(top: &Path) -> Result<Self> {
+        Self::take(&dir(top)?, File::try_lock)
+    }
+
+    fn take(aside: &Path, lock: fn(&File) -> Result<(), TryLockError>) -> Result<Self> {
+        let folder = aside.parent().and_then(|folder| File::open(folder).ok());
+        let until = Instant::now() + LONGEST_LOOK;
+        while let Some(folder) = &folder
+            && matches!(lock(folder), Err(TryLockError::WouldBlock))
+        {
+            if aside.exists() || Instant::now() > until {
+                bail!(kept_by_another_run(aside));
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if aside.exists() {
+            bail!(kept_by_another_run(aside));
+        }
+        Ok(Self { _lock: folder })
+    }
+}
+
+pub(crate) fn set_aside(top: &Path, files: &[PathBuf], turn: Turn) -> Result<Unstaged> {
     files.iter().try_for_each(|file| has_its_place(top, file))?;
     let dir = dir(top)?;
     fs::DirBuilder::new().create(&dir).map_err(|error| {
@@ -158,6 +193,7 @@ pub(crate) fn set_aside(top: &Path, files: &[PathBuf]) -> Result<Unstaged> {
         rooms: git::git_path(top, "rasp-kept")?,
         kept: Vec::new(),
         made: Vec::new(),
+        _turn: turn,
     };
     if let Err(error) = unstaged.swap(files) {
         let known = unstaged.known();

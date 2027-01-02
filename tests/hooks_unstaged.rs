@@ -710,3 +710,59 @@ fn hook_runs_at_the_same_time_lose_no_unstaged_edits() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_look_at_the_files_while_another_run_has_them_stages_no_unstaged_edit() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let wait = |file: &str| {
+        format!("n=0; while [ ! -e ../{file} ] && [ $n -lt 75 ]; do sleep 0.02; n=$((n+1)); done")
+    };
+    let first = format!(
+        "if [ -n \"$FIRST\" ]; then touch ../held; {}; fi",
+        wait("looked")
+    );
+    let top = tempfile::tempdir().unwrap();
+    let room = project(&first, &[], "");
+    let dir = &top.path().join("repo");
+    std::fs::rename(room.path(), dir).unwrap();
+    put(dir, "a.txt", "old\n");
+    commit_all(dir);
+    put(dir, "a.txt", "staged\n");
+    stage(dir, "a.txt");
+    put(dir, "a.txt", "staged\nnot staged\n");
+
+    let real = Command::new("sh")
+        .args(["-c", "command -v git"])
+        .output()
+        .unwrap()
+        .stdout;
+    let slow = format!(
+        "#!/bin/sh\ncase \"$*\" in *\"diff --name-only -z\") ;; *) exec {real} \"$@\";; esac\nmkdir ../once 2>/dev/null || exec {real} \"$@\"\ntouch ../asked\n{}\n{real} \"$@\"\ntouch ../looked\n{}\n",
+        wait("held"),
+        wait("ended"),
+        real = String::from_utf8(real).unwrap().trim(),
+    );
+    let bin = top.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("git"), slow).unwrap();
+    std::fs::set_permissions(bin.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let second = std::thread::spawn({
+        let mut second = hook_command(dir);
+        _ = second.env("PATH", path);
+        move || second.output().unwrap()
+    });
+    while !top.path().join("asked").exists() && !second.is_finished() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let first = hook_command(dir).env("FIRST", "1").output().unwrap();
+    std::fs::write(top.path().join("ended"), "").unwrap();
+    let second = second.join().unwrap();
+    let said = [first.stderr, second.stderr].map(|said| String::from_utf8(said).unwrap());
+    assert!(top.path().join("looked").exists(), "{said:?}");
+    assert_eq!(git(dir, &["show", ":a.txt"]), "staged\n", "{said:?}");
+    assert_eq!(get(dir, "a.txt"), "staged\nnot staged\n", "{said:?}");
+    nothing_left(dir);
+}
