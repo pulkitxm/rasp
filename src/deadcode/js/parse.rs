@@ -202,6 +202,15 @@ pub(super) fn source_type(path: &Path) -> SourceType {
     }
 }
 
+fn with_types(path: &Path) -> SourceType {
+    let kind = source_type(path);
+    if kind.is_javascript() {
+        kind.with_typescript(true)
+    } else {
+        kind
+    }
+}
+
 fn template_start(source: &str) -> Option<usize> {
     let bytes = source.as_bytes();
     let last_close = memchr::memmem::rfind(bytes, b"*/").unwrap_or(0);
@@ -301,7 +310,7 @@ fn code_of(path: &Path, source: &str) -> Code {
             } else {
                 source.to_owned()
             },
-            kinds: [source_type(path); 2],
+            kinds: [source_type(path), with_types(path)],
             named: Vec::new(),
         }
     })
