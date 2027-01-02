@@ -12,6 +12,15 @@ use super::{
 };
 use crate::workspaces::{self, detect};
 
+const OF_RUST: [&str; 6] = [
+    "rust-toolchain",
+    "rust-toolchain.toml",
+    "clippy.toml",
+    ".clippy.toml",
+    "rustfmt.toml",
+    ".rustfmt.toml",
+];
+
 const OF_DOT_NET: [&str; 10] = [
     ".editorconfig",
     ".globalconfig",
@@ -565,6 +574,7 @@ impl Reader<'_> {
         }
         let is_patched = self.known.takes_crates_from_elsewhere(&tables);
         for folder in above {
+            self.files_in(folder, &OF_RUST);
             for name in [".cargo/config.toml", ".cargo/config"] {
                 if let Some(path) = real(&folder.join(name)).filter(|path| path.is_file()) {
                     _ = self.found.files.insert(path);

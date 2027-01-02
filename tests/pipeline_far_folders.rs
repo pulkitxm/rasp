@@ -1153,6 +1153,47 @@ fn a_change_behind_a_base_or_beside_a_folder_of_a_tsconfig_runs_the_task_again()
     all_count(TSCONFIG_AND_BASES);
 }
 
+const OTHER_FORMS: &[Case] = &[
+    Case {
+        name: "rust toolchain",
+        config: IN_APP,
+        files: &[("app/Cargo.toml", "[package]\nname = \"app\"\n")],
+        far: "rust-toolchain.toml",
+    },
+    Case {
+        name: "composer autoload",
+        config: IN_APP,
+        files: &[(
+            "app/composer.json",
+            r#"{"name":"a/a","autoload":{"psr-4":{"A\\":"../src/"}}}"#,
+        )],
+        far: "src/a.php",
+    },
+    Case {
+        name: "make cd",
+        config: IN_APP,
+        files: &[("app/Makefile", "all:\n	cd ../lib && make\n")],
+        far: "lib/a.c",
+    },
+    Case {
+        name: "npm folder with a space",
+        config: IN_APP,
+        files: &[
+            (
+                "app/package.json",
+                r#"{"dependencies":{"lib":"file:../my%20lib"}}"#,
+            ),
+            ("my lib/package.json", r#"{"name":"lib"}"#),
+        ],
+        far: "my lib/a.js",
+    },
+];
+
+#[test]
+fn a_change_behind_a_form_that_is_written_less_often_runs_the_task_again() {
+    all_count(OTHER_FORMS);
+}
+
 const COPIES: &[Case] = &[
     Case {
         name: "copy in a built folder",
