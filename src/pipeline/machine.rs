@@ -10,6 +10,7 @@ use twox_hash::XxHash3_128;
 use super::Loaded;
 use super::cache::{Cache, Content, Kept, Reads};
 use super::environments::{self, Places};
+use super::generated;
 use super::graph::Node;
 use super::installed;
 use super::programs::{self, Names};
@@ -584,6 +585,7 @@ pub(super) fn fingerprint(
             loaded.around.top(),
             &installed::OF_NODE,
         );
+        generated::add(&loaded.around, &mut all, node, read);
     }
     if tools.contains_key("php") {
         installed::add(

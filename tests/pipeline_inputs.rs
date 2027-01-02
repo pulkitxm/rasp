@@ -1758,3 +1758,79 @@ fn a_task_that_starts_php_runs_again_when_other_packages_are_installed() {
         assert!(cached("types"), "{inputs}: a fresh checkout");
     }
 }
+
+#[test]
+fn a_task_runs_again_when_ignored_types_that_its_settings_name_are_generated() {
+    for (settings, files) in [
+        (
+            "{\"include\": [\"**/*.ts\", \"next-env.d.ts\", \".next/types/**/*.ts\"]}",
+            &["next-env.d.ts", ".next/types/app/page.ts"][..],
+        ),
+        (
+            "{\n  // made by the sync\n  \"extends\": \"./.svelte-kit/tsconfig.json\",\n}",
+            &[".svelte-kit/tsconfig.json", ".svelte-kit/types/a.d.ts"],
+        ),
+        (
+            "{\"include\": [\"src\"], \"exclude\": [\"src/**/*.test.ts\"]}",
+            &["src/made/client.ts"],
+        ),
+    ] {
+        for place in ["", "apps/web/"] {
+            let cwd = if place.is_empty() { "." } else { "apps/web" };
+            let (dir, cached) = with_node(&format!(
+                "[tasks.types]\nrun = \"node types.js\"\ncwd = \"{cwd}\"\ncache = true\n"
+            ));
+            let root = dir.path();
+            write(
+                root,
+                ".gitignore",
+                "node_modules\ntools\n.next\n.svelte-kit\nmade\nnext-env.d.ts\n",
+            );
+            write(root, &format!("{place}tsconfig.json"), settings);
+            write(root, &format!("{place}src/b.ts"), "export const b = 1;\n");
+            assert!(!cached("types"), "{settings}");
+            assert!(cached("types"), "{settings}");
+            for file in files {
+                for text in ["{\"include\": [\"types\"]}", "{ \"include\": [\"types\"] }"] {
+                    write(root, &format!("{place}{file}"), text);
+                    assert!(!cached("types"), "{file}");
+                    assert!(cached("types"), "{file}");
+                }
+            }
+            write(root, &format!("{place}node_modules/tea/a.ts"), "1\n");
+            assert!(cached("types"), "{settings}");
+        }
+    }
+}
+
+#[test]
+fn what_a_task_or_its_settings_write_themselves_is_no_generated_type() {
+    let (dir, cached) = with_node(
+        "[tasks.build]\nrun = \"node build.js\"\noutputs = [\"src/out/**\"]\ncache = true\n",
+    );
+    let root = dir.path();
+    write(root, ".gitignore", "tools\nout\ndist\nold\n");
+    write(
+        root,
+        "tsconfig.json",
+        "{\"compilerOptions\": {\"outDir\": \"./src/dist\"}, \"include\": [\"src\"], \"exclude\": [\"src/old/**\"]}",
+    );
+    assert!(!cached("build"));
+    for file in ["src/out/a.d.ts", "src/dist/a.d.ts", "src/old/a.ts"] {
+        write(root, file, "export {};\n");
+        assert!(cached("build"), "{file}");
+    }
+}
+
+#[test]
+fn a_task_runs_again_when_prisma_has_made_another_client() {
+    let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
+    let root = dir.path();
+    write(root, "node_modules/@prisma/client/package.json", "{}");
+    let made = "node_modules/.prisma/client/index.d.ts";
+    for text in ["export type Tea = 1;\n", "export type Tea = 2;\n"] {
+        write(root, made, text);
+        assert!(!cached("types"), "{text}");
+        assert!(cached("types"), "{text}");
+    }
+}

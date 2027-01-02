@@ -3,6 +3,7 @@ pub(crate) mod cache;
 pub(crate) mod config;
 mod environments;
 pub(crate) mod exec;
+mod generated;
 pub(crate) mod graph;
 pub(crate) mod init;
 mod installed;
