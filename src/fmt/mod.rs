@@ -1605,6 +1605,19 @@ fn is_left_out(resolver: &Resolver, path: &Path, kind: Kind) -> bool {
             .is_ok_and(|settings| settings.skip)
 }
 
+pub(crate) fn config_of_a_package(config: &Path, name: &str) -> Option<PathBuf> {
+    if !name.starts_with(|first: char| first == '@' || first.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let folder = config.parent()?;
+    #[cfg(feature = "js")]
+    let shared = || static_config::find(config, name).ok();
+    #[cfg(not(feature = "js"))]
+    let shared = || discover::shared_config(folder, name).ok();
+    let found = biome_extends::resolve(folder, name).or_else(shared)?;
+    dunce::canonicalize(found).ok()
+}
+
 pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {
     let note = if keeps_a_part(reason) {
         partly_formatted(path, reason)
