@@ -287,3 +287,35 @@ fn code_starts_a_container_below_a_paragraph_as_on_github() {
         assert_eq!(rendered(text), shape::of(html), "{text:?}");
     }
 }
+
+#[test]
+fn an_item_below_an_unclosed_block_stays_in_its_list_as_on_github() {
+    for (text, html) in [
+        (
+            "1. ```\n   a\n1. b\n1. c",
+            "<ol><li><pre><code>a</code></pre></li><li>b</li><li>c</li></ol>",
+        ),
+        (
+            "1. ```\n   a\n\n1. b\n1. c",
+            "<ol><li><pre><code>a</code></pre></li><li>b</li><li>c</li></ol>",
+        ),
+        (
+            "- ```\n  a\n\n\n- b",
+            "<ul><li><pre><code>a</code></pre></li><li>b</li></ul>",
+        ),
+        ("- <!--\n  a\n- b", "<ul><li><!--\na\n</li><li>b</li></ul>"),
+        (
+            "- ```\n  a\n\nb",
+            "<ul><li><pre><code>a</code></pre></li></ul><p>b</p>",
+        ),
+        ("- <?\n- b", "<ul><li><?\n</li><li>b</li></ul>"),
+        ("1. <?\n- ", "<ol><li><?\n</li></ol><ul><li></li></ul>"),
+        (
+            "- ```\n1. a",
+            "<ul><li><pre><code></code></pre></li></ul><ol><li>a</li></ol>",
+        ),
+    ] {
+        assert_eq!(rendered(text), shape::of(html), "{text:?}");
+        markdown::to_mdast(text, &markdown::ParseOptions::gfm()).unwrap();
+    }
+}
