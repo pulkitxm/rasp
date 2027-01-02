@@ -2046,6 +2046,11 @@ fn an_environment_that_only_the_settings_of_a_type_checker_name_counts() {
             "pyproject.toml",
             "[tool.pyright]\nvenvPath = \"./envs\"\nvenv = \"tea\"\n",
         ),
+        (
+            "pyright",
+            "pyproject.toml",
+            "[tool.other]\nvenv = \"none\"\n\n[tool.pyright]\nvenvPath = \"./envs\"\nvenv = \"tea\"\n",
+        ),
     ] {
         let dir = repo();
         let root = dir.path();
