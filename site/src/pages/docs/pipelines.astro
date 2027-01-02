@@ -823,6 +823,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       by a relative path, and the files of the projects that they name in{" "}
       <code>references</code>, wherever they lie;
     </li>
+    <li>
+      for a task that starts pyright, also the files that the{" "}
+      <code>pyrightconfig.json</code> in its directory extends;
+    </li>
     <li>the keys of every dependency;</li>
     <li>
       with <code>--affected</code>, for the built-in steps that receive it, the

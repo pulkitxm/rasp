@@ -555,6 +555,9 @@ pub(super) fn fingerprint(
         .collect();
     let mut programs = programs_of(node, &named);
     let starts_python = programs::starts_python(&programs);
+    let starts_pyright = ["basedpyright", "pyright"]
+        .iter()
+        .any(|name| programs.contains(*name));
     let mut tools = programs::tools(&loaded.around, programs.clone());
     if tools.contains_key("node") {
         add_scripts_of_packages(&mut programs, node, &loaded.root);
@@ -579,6 +582,8 @@ pub(super) fn fingerprint(
     }
     if tools.contains_key("node") {
         installed::add(&loaded.around, &mut all, node, loaded.around.top());
+    }
+    if starts_pyright || tools.contains_key("node") {
         let configs = Configs::of(&loaded.around, &node.dir);
         configs.add_to(&mut all, &loaded.around);
     }
