@@ -124,6 +124,14 @@ pub(super) fn is_ready(uses: &str) -> bool {
         )
 }
 
+pub(super) fn version_keys(uses: &str) -> &'static [&'static str] {
+    let name = uses.split('@').next().unwrap_or(uses);
+    let known = TOOLS
+        .iter()
+        .find(|(known, ..)| known.eq_ignore_ascii_case(name));
+    known.map_or(&["toolchain"], |(.., keys)| *keys)
+}
+
 pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
     let (name, version) = uses.split_once('@').unwrap_or((uses, ""));
     let is = |known: &&&str| known.eq_ignore_ascii_case(name);

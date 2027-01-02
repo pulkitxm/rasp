@@ -3398,3 +3398,21 @@ fn an_empty_gitlab_file_has_nothing_to_run() {
         assert!(said.contains("has nothing rasp can run"), "{said}");
     }
 }
+
+#[test]
+fn a_version_from_another_job_is_named_and_not_dropped() {
+    let dir = project(".");
+    let root = dir.path();
+    write(root, "Cargo.toml", "[package]\nname = \"p\"\n");
+    write(
+        root,
+        CI,
+        "on: push\njobs:\n  meta:\n    runs-on: ubuntu-latest\n    outputs:\n      msrv: ${{ steps.m.outputs.msrv }}\n    steps:\n      - id: m\n        run: echo msrv=1.60 >> $GITHUB_OUTPUT\n  msrv:\n    needs: meta\n    runs-on: ubuntu-latest\n    steps:\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{ needs.meta.outputs.msrv }}\n      - run: cargo test\n",
+    );
+    let out = ok(root, &["ci", "import", "--dry-run"]);
+    assert!(
+        out.contains("msrv gets its rust version from ${{ needs.meta.outputs.msrv }}"),
+        "{out}"
+    );
+    assert!(out.contains("a pass does not prove that version"), "{out}");
+}
