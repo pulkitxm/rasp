@@ -20,6 +20,16 @@ const OF_DOT_NET: [&str; 7] = [
     "nuget.config",
 ];
 
+pub(super) fn is_of_dot_net(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| OF_DOT_NET.iter().any(|known| name == *known))
+}
+
+fn is_a_solution(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|end| end == "sln" || end == "slnx")
+}
+
 const OF_GRADLE: [&str; 6] = [
     "settings.gradle",
     "settings.gradle.kts",
@@ -70,6 +80,22 @@ fn projects_of_gradle(settings: &str, folder: &Path) -> BTreeMap<String, PathBuf
 fn expanded(folder: &Path, pattern: &str) -> Vec<PathBuf> {
     let mut found = vec![folder.to_path_buf()];
     for part in pattern.split('/').filter(|part| !matches!(*part, "" | ".")) {
+        if part == "**" {
+            let mut left = found.clone();
+            while let Some(folder) = left.pop() {
+                let inner = rasp_write::folder_if_allowed(&folder).into_iter();
+                let inner: Vec<PathBuf> = inner
+                    .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+                    .filter(|entry| {
+                        entry.file_name() != "node_modules" && entry.file_name() != ".git"
+                    })
+                    .map(|entry| entry.path())
+                    .collect();
+                found.extend(inner.iter().cloned());
+                left.extend(inner);
+            }
+            continue;
+        }
         let Some(names) = part
             .contains(['*', '?', '[', '{'])
             .then(|| globset::Glob::new(part).ok())
@@ -296,6 +322,29 @@ impl Reader<'_> {
         self.modules_of_go(&above);
     }
 
+    pub(super) fn solution_of_dot_net(&self) -> Option<String> {
+        if self
+            .texts_of(|format| matches!(format, Format::DotNet))
+            .is_empty()
+        {
+            return None;
+        }
+        let holds_one = |folder: &&Path| {
+            rasp_write::folder_if_allowed(folder)
+                .iter()
+                .any(|entry| is_a_solution(&entry.path()))
+        };
+        let above = self.folders_above();
+        let mut folders =
+            std::iter::once(self.dir.as_path()).chain(above.iter().map(PathBuf::as_path));
+        let found = folders.find(holds_one).map(Path::to_path_buf).or_else(|| {
+            let mut texts = self.texts.iter().map(|(path, _)| path);
+            let inner = texts.find(|path| is_a_solution(path))?;
+            inner.parent().map(Path::to_path_buf)
+        })?;
+        Some(format!("{}/", found.to_string_lossy().replace('\\', "/")))
+    }
+
     fn files_in(&mut self, folder: &Path, names: &[&str]) {
         for name in names {
             let path = folder.join(name);
@@ -318,6 +367,7 @@ impl Reader<'_> {
             };
             match &*loaded {
                 Ok(workspace) => self.members(workspace),
+                Err(_) if self.members_by_hand(folder) => {}
                 Err(why) => {
                     _ = self.found.doubt.get_or_insert_with(|| {
                         format!("the workspace above it cannot be understood: {why}")
@@ -371,20 +421,51 @@ impl Reader<'_> {
         }
     }
 
+    fn members_by_hand(&mut self, folder: &Path) -> bool {
+        let members = manifests::members_of_node(folder);
+        if members.is_empty() {
+            return false;
+        }
+        let paths = members
+            .iter()
+            .flat_map(|pattern| expanded(folder, pattern))
+            .collect();
+        self.needed_of(paths);
+        for (_, path) in workspaces::global_files(folder) {
+            _ = self.found.files.insert(path);
+        }
+        true
+    }
+
     fn members_outside(&mut self, above: &[PathBuf]) {
+        let mut paths = Vec::new();
+        for folder in above {
+            let members = manifests::members_of_node(folder);
+            let is_out = |pattern: &&String| pattern.split('/').any(|part| part == "..");
+            paths.extend(
+                members
+                    .iter()
+                    .filter(is_out)
+                    .flat_map(|pattern| expanded(folder, pattern)),
+            );
+        }
+        self.needed_of(paths);
+    }
+
+    fn needed_of(&mut self, paths: Vec<PathBuf>) {
         let needs = |json: &Json| keys_of(json, &PARTS_OF_NODE);
         let mut known: BTreeMap<String, (PathBuf, Vec<String>)> = BTreeMap::new();
-        for folder in above {
-            for pattern in manifests::members_of_node(folder) {
-                let is_out = pattern.split('/').any(|part| part == "..");
-                for path in expanded(folder, &pattern).iter().filter(|_| is_out) {
-                    let json = read(&path.join("package.json"));
-                    if let Some(json) = json.and_then(|text| crate::lenient_json::parse(&text))
-                        && let Some(name) = json.get("name").and_then(Json::as_str)
-                    {
-                        drop(known.insert(name.to_owned(), (path.clone(), needs(&json))));
-                    }
+        for path in paths {
+            let Some(text) = read(&path.join("package.json")) else {
+                continue;
+            };
+            let json = crate::lenient_json::parse(&text);
+            let name = json.as_ref().and_then(|json| json.get("name")?.as_str());
+            match (&json, name) {
+                (Some(json), Some(name)) => {
+                    drop(known.insert(name.to_owned(), (path, needs(json))));
                 }
+                _ => self.place(&path),
             }
         }
         if known.is_empty() {

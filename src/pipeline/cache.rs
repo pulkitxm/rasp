@@ -512,15 +512,32 @@ fn linked(entries: &[Entry]) -> impl Iterator<Item = (String, PathBuf)> {
         .map(|(entry, target)| (entry.name.clone(), target))
 }
 
+const MOST_BEHIND_LINKS: usize = 200;
+
 fn below_links(dir: &Path, entries: &[Entry]) -> Result<Found> {
     let mut found = Found::default();
+    let mut behind = 0;
     let mut left: VecDeque<(String, PathBuf, bool)> = linked(entries)
         .map(|(name, target)| (name, target, false))
         .collect();
     let mut seen: BTreeSet<PathBuf> = left.iter().map(|(_, target, _)| target.clone()).collect();
     while let Some((name, target, is_behind)) = left.pop_front() {
-        if is_behind && (!seen.insert(target.clone()) || target.starts_with(dir)) {
-            continue;
+        if is_behind {
+            let is_known = seen.iter().any(|known| target.starts_with(known));
+            let is_installed = target
+                .components()
+                .any(|part| part.as_os_str() == "node_modules");
+            if is_known || is_installed || target.starts_with(dir) || dir.starts_with(&target) {
+                continue;
+            }
+            if behind == MOST_BEHIND_LINKS {
+                let why = format!(
+                    "more than {MOST_BEHIND_LINKS} folders lie behind links of linked folders"
+                );
+                return Err(std::io::Error::other(why).into());
+            }
+            behind += 1;
+            _ = seen.insert(target.clone());
         }
         let walked = walk(&target, Wanted::Tracked)?;
         left.extend(
