@@ -502,7 +502,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
             let captured = capture(command, notes, Ends::Nothing, None)?;
             Ok(StepResult::plain(captured.code, captured.output))
         }
-        Step::Lint | Step::Loc => {
+        Step::Lint | Step::Loc | Step::Deadcode => {
             let mut command = rasp(node, ctx)?;
             _ = command.arg(step.name());
             if step == Step::Lint {

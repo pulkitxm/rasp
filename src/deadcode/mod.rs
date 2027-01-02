@@ -309,6 +309,24 @@ fn project_root(target: &Target) -> Option<PathBuf> {
     }
 }
 
+pub(crate) fn root_around(folder: &Path) -> PathBuf {
+    let has_a_manifest = |dir: &Path| {
+        ["Cargo.toml", "package.json"]
+            .iter()
+            .any(|name| rasp_write::is_there(&dir.join(name)))
+    };
+    if !folder.ancestors().skip(1).any(has_a_manifest) {
+        return folder.to_path_buf();
+    }
+    let at = |lang| project_root(&Target::at(lang, folder.to_path_buf(), false));
+    [Lang::Js, Lang::Rust]
+        .into_iter()
+        .filter_map(at)
+        .filter(|root| folder.starts_with(root))
+        .min_by_key(|root| root.components().count())
+        .unwrap_or_else(|| folder.to_path_buf())
+}
+
 fn once_each(found: Vec<Target>) -> Vec<Target> {
     let (python, others): (Vec<Target>, Vec<Target>) = found
         .into_iter()

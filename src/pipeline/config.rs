@@ -18,10 +18,11 @@ pub(crate) enum Step {
     Env,
     Schema,
     Audit,
+    Deadcode,
 }
 
 impl Step {
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Check,
         Self::Lint,
         Self::Fmt,
@@ -30,6 +31,7 @@ impl Step {
         Self::Env,
         Self::Schema,
         Self::Audit,
+        Self::Deadcode,
     ];
 
     pub(crate) const fn name(self) -> &'static str {
@@ -42,6 +44,7 @@ impl Step {
             Self::Env => "env",
             Self::Schema => "schema",
             Self::Audit => "audit",
+            Self::Deadcode => "deadcode",
         }
     }
 
@@ -59,6 +62,7 @@ impl Step {
             Self::Env => "rasp env check",
             Self::Schema => "rasp schema validate",
             Self::Audit => "rasp audit web",
+            Self::Deadcode => "rasp deadcode",
         }
     }
 
