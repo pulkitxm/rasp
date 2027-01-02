@@ -522,18 +522,17 @@ fn holds_settings(path: &Path) -> bool {
             let package = serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default();
             return IN_A_PACKAGE.iter().any(|key| package.get(key).is_some());
         }
-        "setup.cfg" | "tox.ini" => &["[flake8", "[isort", "[tool:isort"],
-        "pyproject.toml" => &["[tool.black", "[tool.isort", "[tool.flake8", "[tool.typos"],
-        "Cargo.toml" => &["[package.metadata.typos", "[workspace.metadata.typos"],
+        "setup.cfg" | "tox.ini" => &["flake8", "isort", "tool:isort"],
+        "pyproject.toml" => &["tool.black", "tool.isort", "tool.flake8", "tool.typos"],
+        "Cargo.toml" => &["package.metadata.typos", "workspace.metadata.typos"],
         _ => return false,
     };
-    let is_one = |line: &str| {
-        let mut rests = headers
-            .iter()
-            .filter_map(|header| line.strip_prefix(header));
-        rests.any(|rest| rest.starts_with([']', '.']))
+    let is_one = |header: &str| {
+        let mut rests = headers.iter().filter_map(|name| header.strip_prefix(name));
+        rests.any(|rest| rest.is_empty() || rest.starts_with('.'))
     };
-    crate::engine::read_text(path).is_ok_and(|text| text.lines().any(is_one))
+    crate::engine::read_text(path)
+        .is_ok_and(|text| text.lines().filter_map(ini::header).any(is_one))
 }
 
 fn unread(files: &Files) -> Option<String> {

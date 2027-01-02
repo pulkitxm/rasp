@@ -1,12 +1,18 @@
+use std::borrow::Cow;
+
 use anyhow::{Result, anyhow};
 use indexmap::IndexMap;
 
 pub(crate) type Section = IndexMap<String, String>;
 
+const REMARKS: [char; 2] = ['#', ';'];
+
+const MASK: &str = "\u{1}";
+
 pub(crate) fn section(text: &str, names: &[&str]) -> Result<Option<(String, Section)>> {
     let mut ini = configparser::ini::Ini::new();
     ini.set_multiline(true);
-    let map = ini.read(text.to_owned()).map_err(|error| anyhow!(error))?;
+    let map = ini.read(masked(text)).map_err(|error| anyhow!(error))?;
     Ok(names.iter().find_map(|name| {
         map.get(*name).map(|values| {
             let values: Section = values
@@ -14,7 +20,7 @@ pub(crate) fn section(text: &str, names: &[&str]) -> Result<Option<(String, Sect
                 .map(|(key, value)| {
                     (
                         key.replace('_', "-"),
-                        value.clone().unwrap_or_default().trim().to_owned(),
+                        value.clone().unwrap_or_default().trim().replace(MASK, "["),
                     )
                 })
                 .chain(indented_brackets(text, name))
@@ -24,57 +30,92 @@ pub(crate) fn section(text: &str, names: &[&str]) -> Result<Option<(String, Sect
     }))
 }
 
-fn header(line: &str) -> Option<&str> {
-    let (name, _) = line.trim_start().strip_prefix('[')?.split_once(']')?;
-    Some(name.trim())
+#[derive(Debug, PartialEq, Eq)]
+enum Line<'a> {
+    Header(&'a str),
+    Continued,
+    Remark,
+    Other,
+}
+
+fn without_remark(line: &str) -> &str {
+    line.split(REMARKS).next().unwrap_or_default().trim()
+}
+
+pub(crate) fn header(line: &str) -> Option<&str> {
+    let named = without_remark(line).strip_prefix('[')?;
+    Some(named.rsplit_once(']')?.0.trim())
+}
+
+fn lines(text: &str) -> impl Iterator<Item = (&str, Line<'_>)> {
+    let mut key = None;
+    text.split_inclusive('\n').map(move |line| {
+        let trimmed = line.trim();
+        let indent = line.len() - line.trim_start().len();
+        let read = if trimmed.is_empty() {
+            Line::Other
+        } else if trimmed.starts_with(REMARKS) {
+            Line::Remark
+        } else if key.is_some_and(|key| indent > key) {
+            Line::Continued
+        } else if let Some(name) = header(line) {
+            key = None;
+            Line::Header(name)
+        } else {
+            key = Some(indent);
+            Line::Other
+        };
+        (line, read)
+    })
+}
+
+fn masked(text: &str) -> String {
+    lines(text)
+        .map(|(line, read)| {
+            if read == Line::Continued {
+                Cow::Owned(line.replacen('[', MASK, 1))
+            } else {
+                Cow::Borrowed(line)
+            }
+        })
+        .collect()
 }
 
 fn indented_brackets(text: &str, name: &str) -> impl Iterator<Item = (String, String)> {
     let mut inside = false;
-    text.lines().filter_map(move |line| {
-        let value = line.trim_start();
-        let is_indented = value.len() < line.len();
-        if !is_indented && let Some(found) = header(line) {
+    lines(text).filter_map(move |(line, read)| {
+        if let Line::Header(found) = read {
             inside = found.eq_ignore_ascii_case(name);
         }
-        (inside && is_indented && value.starts_with('[')).then(|| (value.to_owned(), String::new()))
+        let value = line.trim();
+        let is_like_a_header = value.starts_with('[') && value.ends_with(']');
+        (inside && read == Line::Continued && is_like_a_header)
+            .then(|| (value.to_owned(), String::new()))
     })
 }
 
 pub(crate) fn without_section(text: &str, name: &str) -> String {
     let mut kept = Vec::new();
-    let mut comments = Vec::new();
+    let mut remarks = Vec::new();
     let mut inside = false;
-    let mut is_below_a_value = false;
-    let mut option = None;
-    for line in text.split_inclusive('\n') {
-        let indent = line.len() - line.trim_start().len();
-        let is_a_setting = !is_empty(line) && option.is_none_or(|option| indent <= option);
-        if is_a_setting {
-            option = Some(indent);
-        }
-        if is_a_setting && let Some(found) = header(line) {
-            kept.append(&mut comments);
+    let mut is_right_below_a_value = false;
+    for (line, read) in lines(text) {
+        if let Line::Header(found) = read {
+            kept.append(&mut remarks);
             inside = found.eq_ignore_ascii_case(name);
-            option = None;
         }
+        let is_blank = line.trim().is_empty();
+        let goes_on = is_blank && !remarks.is_empty() && !is_right_below_a_value;
         if !inside {
             kept.push(line);
-        } else if line.starts_with(['#', ';']) {
-            comments.push(line);
-        } else if !line.trim().is_empty() {
-            comments.clear();
-            is_below_a_value = true;
+        } else if goes_on || read == Line::Remark {
+            remarks.push(line);
         } else {
-            if is_below_a_value {
-                comments.clear();
-            } else if !comments.is_empty() {
-                comments.push(line);
-            }
-            is_below_a_value = false;
+            remarks.clear();
+            is_right_below_a_value = !is_blank;
         }
     }
-    kept.append(&mut comments);
+    kept.append(&mut remarks);
     let mut result = kept.concat();
     while result.ends_with("\n\n") {
         result.truncate(result.len() - 1);
@@ -160,6 +201,24 @@ mod tests {
     }
 
     #[test]
+    fn a_header_with_a_remark_behind_it_starts_a_section() {
+        for remark in [" # mine", " ; mine", "  ", "\t# a [b] c"] {
+            let text = format!("[flake8]\nselect = E\n\n[metadata]{remark}\nname = shop\n");
+            assert_eq!(
+                without_section(&text, "flake8"),
+                format!("[metadata]{remark}\nname = shop\n")
+            );
+            let text = format!("[flake8]{remark}\nselect = E\n\n[metadata]\nname = shop\n");
+            let (_, values) = section(&text, &["flake8"]).unwrap().unwrap();
+            assert_eq!(values["select"], "E");
+            assert_eq!(
+                without_section(&text, "flake8"),
+                "[metadata]\nname = shop\n"
+            );
+        }
+    }
+
+    #[test]
     fn a_header_may_stand_as_far_in_as_the_settings_above_it() {
         let text = "[flake8]\n  max-line-length = 100\n  [mypy]\n  strict = true\n";
         assert_eq!(
@@ -174,6 +233,31 @@ mod tests {
         assert_eq!(
             without_section(text, "flake8"),
             "# Ask Mia.\n\n; Twice.\n[options]\npackages = find:\n"
+        );
+    }
+
+    #[test]
+    fn an_indented_line_in_brackets_belongs_to_the_value_above_it() {
+        let text = "[flake8]\nper-file-ignores =\n    a.py: F401\n    [ab].py: E1\n    [c]\nignore = W5\n[metadata]\nname = shop\n";
+        let (_, values) = section(text, &["flake8"]).unwrap().unwrap();
+        assert_eq!(values["ignore"], "W5");
+        assert_eq!(
+            values["per-file-ignores"]
+                .lines()
+                .map(str::trim)
+                .collect::<Vec<_>>(),
+            ["a.py: F401", "[ab].py: E1", "[c]"]
+        );
+        assert_eq!(without_section(text, "flake8"), "[metadata]\nname = shop\n");
+    }
+
+    #[test]
+    fn a_remark_right_above_the_next_section_stays() {
+        let text =
+            "[flake8]\n# a width\nselect = E\n# gone\n\n# the package\n[metadata]\nname = shop\n";
+        assert_eq!(
+            without_section(text, "flake8"),
+            "# the package\n[metadata]\nname = shop\n"
         );
     }
 }

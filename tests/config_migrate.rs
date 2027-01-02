@@ -771,6 +771,29 @@ fn an_array_that_ruff_already_has_keeps_its_comments_and_layout() {
 }
 
 #[test]
+fn a_section_behind_the_moved_one_stays_when_its_header_has_a_remark() {
+    let repo = Repo::new(&[
+        ("a.py", "x = 1\n"),
+        (
+            "setup.cfg",
+            "[flake8]  # style\nmax-line-length = 100\nper-file-ignores =\n    a.py: F401\n    [bc].py: E711\n\n# the package\n[metadata]  # names\nname = shop\n",
+        ),
+        ("web/tox.ini", "[flake8]  # style\nselect = E\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(out.contains("removed [flake8] from setup.cfg"), "{out}");
+    assert!(out.contains("not read web/tox.ini: only"), "{out}");
+    assert_eq!(
+        repo.read("setup.cfg"),
+        "# the package\n[metadata]  # names\nname = shop\n"
+    );
+    let ruff = repo.read("ruff.toml");
+    for line in ["\"a.py\" = [\"F401\"]", "\"[bc].py\" = [\"E711\"]"] {
+        assert!(ruff.contains(line), "{line} is missing:\n{ruff}");
+    }
+}
+
+#[test]
 fn configs_below_the_top_folder_are_named() {
     let repo = Repo::new(&[
         (".flake8", "[flake8]\nmax-line-length = 88\n"),
