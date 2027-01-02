@@ -425,6 +425,75 @@ fn override_globs(
     (is_whole || (key == "files" && !globs.is_empty())).then_some(globs)
 }
 
+fn options(rule: &Json) -> &[Json] {
+    rule.as_array()
+        .and_then(|items| items.get(1..))
+        .unwrap_or_default()
+}
+
+fn with_options_below(
+    config: &Map<String, Json>,
+    index: usize,
+    source: &mut Source,
+) -> Option<Map<String, Json>> {
+    let entries = config.get("overrides")?.as_array()?;
+    let mut entry = entries.get(index)?.as_object()?.clone();
+    let matched = |entry: &Map<String, Json>| {
+        ["files", "excludedFiles"].map(|key| entry.get(key).map_or_default(strings))
+    };
+    let files = matched(&entry);
+    let earlier: Vec<_> = entries
+        .iter()
+        .take(index)
+        .filter_map(Json::as_object)
+        .collect();
+    for (name, rule) in entry
+        .get_mut("rules")
+        .and_then(Json::as_object_mut)
+        .into_iter()
+        .flatten()
+    {
+        let Some((level, _)) = rule_value(rule).filter(|(level, _)| *level != "off") else {
+            continue;
+        };
+        if !options(rule).is_empty() {
+            continue;
+        }
+        let of = |entry: &Map<String, Json>| {
+            let rule = entry.get("rules").and_then(|rules| rules.get(name));
+            rule.map_or_default(|rule| options(rule).to_vec())
+        };
+        let mut found = Vec::new();
+        let mut is_settled = false;
+        for entry in earlier.iter().rev() {
+            let options = of(entry);
+            if !options.is_empty() {
+                found.push(options);
+                is_settled = matched(entry) == files;
+            }
+            if is_settled {
+                break;
+            }
+        }
+        if !is_settled {
+            found.push(of(config));
+        }
+        found.dedup();
+        match found.as_slice() {
+            [options] if options.is_empty() => {}
+            [options] => {
+                let items = std::iter::once(Json::from(level)).chain(options.iter().cloned());
+                *rule = items.collect();
+            }
+            _ => source.lost(
+                format!("overrides[{index}] options of rule {name}"),
+                "ESLint takes them from an earlier override that holds for other files",
+            ),
+        }
+    }
+    Some(entry)
+}
+
 fn override_entry(
     index: usize,
     entry: &Map<String, Json>,
@@ -560,8 +629,9 @@ fn convert(config: &Map<String, Json>, source: &mut Source) -> Converted {
                     .into_iter()
                     .flatten()
                     .enumerate()
-                    .filter_map(|(index, entry)| {
-                        override_entry(index, entry.as_object()?, source, &mut out)
+                    .filter_map(|(index, _)| {
+                        let entry = with_options_below(config, index, source)?;
+                        override_entry(index, &entry, source, &mut out)
                     })
                     .collect();
                 imported.push(crate::style::plural(converted.len(), "override"));

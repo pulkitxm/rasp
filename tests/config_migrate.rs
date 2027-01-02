@@ -1135,3 +1135,20 @@ fn the_comment_above_the_next_ini_section_stays() {
         );
     }
 }
+
+#[test]
+fn an_override_with_only_a_level_keeps_the_options_of_the_rule() {
+    let repo = Repo::new(&[
+        (
+            ".eslintrc.json",
+            "{ \"rules\": { \"no-console\": [\"error\", { \"allow\": [\"warn\"] }] },\n  \"overrides\": [{ \"files\": [\"scripts/**\"], \"rules\": { \"no-console\": \"warn\" } }] }\n",
+        ),
+        ("scripts/a.js", "console.warn(1);\n"),
+        ("a.js", "console.warn(1);\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(!repo.exists(".eslintrc.json"), "{out}");
+    let (code, found) = repo.rasp_with(&["lint"], None);
+    assert_eq!(code, 0, "{found}");
+    assert!(!found.contains("no-console"), "{found}");
+}
