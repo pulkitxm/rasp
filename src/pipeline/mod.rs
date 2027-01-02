@@ -43,6 +43,7 @@ pub(crate) use self::serve::Servers;
 use crate::cli::git_toplevel;
 use crate::style::{Style, duration, plural, visible, visible_lines};
 use crate::workspaces::Upstream;
+use crate::workspaces::far::{self, Far};
 
 #[derive(Debug, Args)]
 pub(crate) struct Selection {
@@ -156,6 +157,7 @@ pub(crate) struct Loaded {
     config_text: String,
     configs: Vec<(PathBuf, Look)>,
     around: around::Around,
+    far: far::Known,
     is_strict: bool,
     pub(crate) secrets: OnceLock<Secrets>,
     pub(crate) env_root: Option<PathBuf>,
@@ -192,6 +194,7 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
         .join("\n");
     Ok(Loaded {
         around: around::Around::new(&root),
+        far: far::Known::default(),
         root,
         config: loaded.config,
         config_text,
@@ -301,7 +304,7 @@ fn affected_base(graph: &Graph, loaded: &Loaded) -> Result<Option<String>> {
         .transpose()
 }
 
-#[derive(Debug, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Hashed {
     dir: PathBuf,
     inputs: Vec<String>,
@@ -323,18 +326,33 @@ impl Hashed {
         })
     }
 
-    fn upstream(node: &Node) -> Vec<Self> {
+    fn chosen_elsewhere(node: &Node) -> Option<Vec<String>> {
         let mut inputs = inputs_for(node).unwrap_or_default();
         inputs.retain(|input| !cache::leads_outside(input));
-        if inputs.iter().all(|input| input.starts_with('!')) {
+        let has_any = inputs.iter().any(|input| !input.starts_with('!'));
+        has_any.then_some(inputs)
+    }
+
+    fn upstream(node: &Node) -> Vec<Self> {
+        let Some(inputs) = Self::chosen_elsewhere(node) else {
             return Vec::new();
-        }
+        };
         let of = |package: &Arc<Upstream>| Self {
             dir: package.dir.clone(),
             inputs: inputs.iter().chain(&package.others).cloned().collect(),
             outputs: node.spec.outputs.clone(),
         };
         node.upstream.iter().map(of).collect()
+    }
+
+    fn far(&self, content: &Content, loaded: &Loaded) -> Vec<Far> {
+        let has_all = self.inputs.iter().any(|input| input == "**");
+        let found = || {
+            let mut found = far::named(&self.dir, &content.files, has_all, &loaded.far);
+            found.extend(content.links_behind_links(&self.dir).map(Far::Folder));
+            found
+        };
+        content.far.get_or_init(found).clone()
     }
 
     fn around(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<Self> {
@@ -362,6 +380,102 @@ impl Hashed {
             outputs: node.spec.outputs.clone(),
         })
     }
+}
+
+#[derive(Debug, Default)]
+struct Beyond {
+    read: Vec<(Hashed, Arc<Content>)>,
+    files: BTreeSet<PathBuf>,
+}
+
+impl Beyond {
+    fn of(
+        node: &Node,
+        loaded: &Loaded,
+        (own, content): (&Hashed, &Content),
+        mut load: impl FnMut(Hashed) -> Result<Option<Arc<Content>>>,
+    ) -> Result<Self> {
+        let mut found = Self::default();
+        for wanted in Hashed::upstream(node) {
+            let content = load(wanted.clone())?;
+            found.read.extend(content.map(|content| (wanted, content)));
+        }
+        let Some(chosen) = Hashed::chosen_elsewhere(node) else {
+            return Ok(found);
+        };
+        let mut seen: BTreeSet<PathBuf> = found
+            .read
+            .iter()
+            .map(|(read, _)| read.dir.clone())
+            .collect();
+        _ = seen.insert(node.dir.clone());
+        let mut globs = BTreeSet::new();
+        let mut left = own.far(content, loaded);
+        left.extend(
+            found
+                .read
+                .iter()
+                .flat_map(|(read, content)| read.far(content, loaded)),
+        );
+        while let Some(far) = left.pop() {
+            let wanted = match far {
+                Far::File(path) => {
+                    if !path.starts_with(&node.dir) {
+                        _ = found.files.insert(path);
+                    }
+                    continue;
+                }
+                Far::Folder(dir) if !dir.starts_with(&node.dir) && seen.insert(dir.clone()) => {
+                    Hashed {
+                        inputs: chosen
+                            .iter()
+                            .cloned()
+                            .chain(own_outputs(node, &dir))
+                            .collect(),
+                        dir,
+                        outputs: node.spec.outputs.clone(),
+                    }
+                }
+                Far::Some { folder, glob }
+                    if !folder.starts_with(&node.dir)
+                        && globs.insert((folder.clone(), glob.clone())) =>
+                {
+                    Hashed {
+                        inputs: std::iter::once(glob)
+                            .chain(own_outputs(node, &folder))
+                            .collect(),
+                        dir: folder,
+                        outputs: node.spec.outputs.clone(),
+                    }
+                }
+                Far::Folder(_) | Far::Some { .. } => continue,
+            };
+            if let Some(content) = load(wanted.clone())? {
+                left.extend(wanted.far(&content, loaded));
+                found.read.push((wanted, content));
+            }
+        }
+        Ok(found)
+    }
+
+    fn hash_of_files(&self, root: &Path) -> Result<Option<String>> {
+        let named = |path: &PathBuf| (crate::workspaces::seen_from(root, path), path.clone());
+        let files: Vec<(String, PathBuf)> = self.files.iter().map(named).collect();
+        let hash = (!files.is_empty()).then(|| cache::hash_files(&files));
+        hash.transpose()
+    }
+}
+
+fn own_outputs(node: &Node, folder: &Path) -> Vec<String> {
+    let Ok(below) = node.dir.strip_prefix(folder) else {
+        return Vec::new();
+    };
+    let below = globset::escape(&below.to_string_lossy().replace('\\', "/"));
+    let outputs = node.spec.outputs.iter();
+    outputs
+        .filter(|output| !output.starts_with('!'))
+        .map(|output| format!("!{below}/{output}"))
+        .collect()
 }
 
 fn kinds_beside(step: Step, files: &[String]) -> Option<Vec<around::Kind>> {
@@ -392,8 +506,8 @@ fn reads_sql(node: &Node) -> bool {
     node.spec.step.is_some_and(step::has_signs)
 }
 
-fn global_files(graph: &Graph, node: &Node) -> Vec<(String, PathBuf)> {
-    let root = node.package.as_ref().and(graph.workspace.as_deref());
+fn global_files(node: &Node) -> Vec<(String, PathBuf)> {
+    let root = node.workspace.as_deref();
     root.map_or_default(crate::workspaces::global_files)
 }
 
@@ -406,8 +520,8 @@ struct Keyring<'a> {
     base: Option<&'a String>,
 }
 
-fn shared_by_packages(graph: &Graph, node: &Node, hashes: &mut Hashes) -> Result<Option<String>> {
-    let Some(root) = node.package.as_ref().and(graph.workspace.as_deref()) else {
+fn shared_by_packages(node: &Node, hashes: &mut Hashes) -> Result<Option<String>> {
+    let Some(root) = node.workspace.as_deref() else {
         return Ok(None);
     };
     let shared = Hashed {
@@ -419,7 +533,7 @@ fn shared_by_packages(graph: &Graph, node: &Node, hashes: &mut Hashes) -> Result
         return Ok(Some(known.hash.clone()));
     }
     let content = Content {
-        hash: cache::hash_files(&global_files(graph, node))?,
+        hash: cache::hash_files(&global_files(node))?,
         ..Content::default()
     };
     let hash = content.hash.clone();
@@ -515,6 +629,7 @@ fn node_key(
     };
     if hashes.is_empty() {
         ring.loaded.around.forget();
+        ring.loaded.far.forget();
     }
     if let Some(why) = cache::why_never(&node.spec) {
         return Err(std::io::Error::other(why).into());
@@ -523,12 +638,17 @@ fn node_key(
     let content = if wanted.inputs.is_empty() {
         Arc::default()
     } else {
-        hashed(wanted, hashes, needs_names)?
+        hashed(wanted.clone(), hashes, needs_names)?
     };
-    let upstream = Hashed::upstream(node)
+    let beyond = Beyond::of(node, ring.loaded, (&wanted, &content), |wanted| {
+        hashed(wanted, hashes, needs_names).map(Some)
+    })?;
+    let named_files = beyond.hash_of_files(&ring.loaded.root)?;
+    let upstream: Vec<Read> = beyond
+        .read
         .into_iter()
-        .map(|wanted| Ok((wanted.dir.clone(), hashed(wanted, hashes, needs_names)?)))
-        .collect::<Result<Vec<Read>>>()?;
+        .map(|(wanted, content)| (wanted.dir, content))
+        .collect();
     let signs = reads_sql(node)
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
@@ -542,10 +662,11 @@ fn node_key(
         inputs: content.hash.clone(),
         config: ring.loaded.config_text.clone(),
         extra: std::iter::once(relative_dir(&ring.loaded.root, &node.dir))
-            .chain(shared_by_packages(ring.graph, node, hashes)?)
+            .chain(shared_by_packages(node, hashes)?)
             .chain(upstream.iter().flat_map(|(dir, content)| {
-                [relative_dir(&ring.loaded.root, dir), content.hash.clone()]
+                [place_of(&ring.loaded.root, dir), content.hash.clone()]
             }))
+            .chain(named_files)
             .chain(ring.base.filter(|_| node.follows_affected()).cloned())
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(fingerprint)
@@ -617,6 +738,14 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache
         }
     }
     Ok(Keys { keys })
+}
+
+fn place_of(root: &Path, dir: &Path) -> String {
+    if dir.starts_with(root) {
+        relative_dir(root, dir)
+    } else {
+        crate::workspaces::seen_from(root, dir)
+    }
 }
 
 fn relative_dir(root: &Path, dir: &Path) -> String {
@@ -1087,14 +1216,18 @@ impl Scheduler<'_> {
             self.remember(index, None);
             return Ok(());
         };
-        let beside = global_files(self.graph, node)
+        let beside = global_files(node)
             .into_iter()
             .chain(around.into_iter().flatten());
         others.extend(scene::looks(beside.map(|(_, path)| path).chain(compared)));
+        let named = Beyond::of(node, self.loaded, (&wanted, &content), |wanted| {
+            Ok(self.content(&wanted))
+        })?;
+        others.extend(scene::looks(named.files));
         let beyond = Hashed::around(node, self.loaded, &content.files)
             .into_iter()
-            .chain(Hashed::upstream(node));
-        let top = self.graph.workspace.as_deref();
+            .chain(named.read.into_iter().map(|(wanted, _)| wanted));
+        let top = node.workspace.as_deref();
         let top = top.filter(|_| !node.upstream.is_empty());
         let scene = self.witness.begin(&node.dir, top, content, reads, others);
         let mut scenes = vec![(wanted, scene)];

@@ -1,3 +1,4 @@
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -19,6 +20,7 @@ pub(crate) struct Node {
     pub(crate) spec: Task,
     pub(crate) deps: Vec<usize>,
     pub(crate) upstream: Arc<[Arc<Upstream>]>,
+    pub(crate) workspace: Option<PathBuf>,
 }
 
 fn chooses_files(arg: &str) -> bool {
@@ -33,6 +35,30 @@ impl Node {
             && self.spec.step.is_some_and(Step::honors_affected)
             && !self.spec.args.iter().any(|arg| chooses_files(arg))
     }
+}
+
+#[derive(Debug, Clone, Default)]
+struct Place {
+    workspace: Option<PathBuf>,
+    upstream: Arc<[Arc<Upstream>]>,
+}
+
+type Places = BTreeMap<PathBuf, Place>;
+
+fn places(root: &Path) -> Option<Places> {
+    let workspace = Workspace::at(root.to_path_buf()).ok()?;
+    let mut upstream = workspace.upstream();
+    let packages = workspace.packages.iter();
+    let places = packages
+        .filter(|package| package.path != ".")
+        .filter_map(|package| {
+            let place = Place {
+                workspace: Some(workspace.root.clone()),
+                upstream: upstream.remove(&package.name)?,
+            };
+            Some((workspace.abs(package), place))
+        });
+    Some(places.collect())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,7 +86,6 @@ pub(crate) struct Graph {
     pub(crate) nodes: Vec<Node>,
     pub(crate) levels: Vec<Vec<usize>>,
     pub(crate) affected: Option<AffectedScope>,
-    pub(crate) workspace: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -186,6 +211,8 @@ struct Builder<'a> {
     visiting: Vec<String>,
     picked: Vec<Picked>,
     upstream: Option<BTreeMap<String, Arc<[Arc<Upstream>]>>>,
+    placed: BTreeMap<PathBuf, Places>,
+    settled: BTreeMap<PathBuf, Place>,
 }
 
 type Picked = (Option<Workspaces>, Rc<[(String, PathBuf)]>);
@@ -292,15 +319,44 @@ impl Builder<'_> {
             .map_or_default(|p| p.dependencies.clone()))
     }
 
-    fn upstream(&mut self, package: Option<&str>) -> Result<Arc<[Arc<Upstream>]>> {
-        let Some(package) = package else {
-            return Ok(Arc::default());
-        };
+    fn upstream(&mut self, package: &str) -> Result<Arc<[Arc<Upstream>]>> {
         if self.upstream.is_none() {
             self.upstream = Some(self.workspace()?.upstream());
         }
         let known = self.upstream.as_ref().and_then(|all| all.get(package));
         Ok(known.map_or_default(Arc::clone))
+    }
+
+    fn place(&mut self, dir: &Path) -> Place {
+        if let Some(known) = self.settled.get(dir) {
+            return known.clone();
+        }
+        let found = self.place_of(dir);
+        drop(self.settled.insert(dir.to_path_buf(), found.clone()));
+        found
+    }
+
+    fn place_of(&mut self, dir: &Path) -> Place {
+        let mut is_past = false;
+        let above = dir.ancestors().take_while(|folder| {
+            let is_wanted = !is_past;
+            is_past |= folder.join(".git").exists();
+            is_wanted
+        });
+        let Some(root) = above
+            .skip(1)
+            .find(|above| workspaces::detect::declares(above))
+        else {
+            return Place::default();
+        };
+        let places = match self.placed.entry(root.to_path_buf()) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(new) => {
+                let found = places(new.key()).unwrap_or_default();
+                new.insert(found)
+            }
+        };
+        places.get(dir).cloned().unwrap_or_default()
     }
 
     fn expand(&mut self, name: &str, top_level: bool) -> Result<Vec<usize>> {
@@ -365,7 +421,13 @@ impl Builder<'_> {
             }
         }
         drop(self.visiting.pop());
-        let upstream = self.upstream(package.as_ref().map(|(name, _)| name.as_str()))?;
+        let place = match &package {
+            Some((name, _)) => Place {
+                upstream: self.upstream(name)?,
+                workspace: Some(self.workspace()?.root.clone()),
+            },
+            None => self.place(&dir),
+        };
         let index = self.nodes.len();
         self.nodes.push(Node {
             id: id.clone(),
@@ -374,7 +436,8 @@ impl Builder<'_> {
             dir,
             spec,
             deps: deps.into_iter().collect(),
-            upstream,
+            upstream: place.upstream,
+            workspace: place.workspace,
         });
         _ = self.index.insert(id, index);
         Ok(index)
@@ -533,6 +596,8 @@ pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
         visiting: Vec::new(),
         picked: Vec::new(),
         upstream: None,
+        placed: BTreeMap::new(),
+        settled: BTreeMap::new(),
     };
     let mut affected = None;
     if let Some(base) = options.affected {
@@ -592,6 +657,5 @@ pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
         nodes,
         levels,
         affected,
-        workspace: builder.workspace.map(|workspace| workspace.root),
     })
 }
