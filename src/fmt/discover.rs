@@ -350,6 +350,7 @@ impl External {
 pub(crate) struct Resolved {
     pub(crate) options: Options,
     pub(crate) skip: bool,
+    pub(crate) foreign_to_biome: bool,
     pub(crate) origin: Origin,
     pub(crate) source: Option<PathBuf>,
     pub(crate) by_table: Option<String>,
@@ -381,6 +382,7 @@ pub(crate) fn python_turned_off(home: &Home, path: &Path) -> bool {
 #[derive(Debug)]
 struct RaspLayers {
     style: Option<Style>,
+    strict: bool,
     biome: Arc<External>,
     excluded: Gitignore,
     global: Options,
@@ -436,10 +438,12 @@ impl RaspLayers {
         }
     }
 
-    fn asks_for(&self, path: &Path, group: Group) -> bool {
+    fn asks_for(&self, path: &Path, group: Group, strict: bool) -> bool {
         let mut options = Options::default();
         self.lay_over(&mut options, path, group);
-        options.enabled == Some(true)
+        options
+            .enabled
+            .unwrap_or_else(|| strict || self.strict || self.sections.contains_key(&group))
     }
 }
 
@@ -504,6 +508,7 @@ fn in_helm_templates(path: &Path) -> bool {
 #[derive(Debug)]
 pub(crate) struct Resolver {
     discovery: Discovery,
+    strict: bool,
     tree: Arc<Tree>,
     shared: OnceLock<Arc<Home>>,
     rasp: Mutex<FxHashMap<usize, Arc<RaspLayers>>>,
@@ -541,6 +546,13 @@ impl Resolver {
         Self { blocks, ..self }
     }
 
+    pub(crate) fn with_strict(self, strict: bool) -> Self {
+        Self {
+            strict: self.strict || strict,
+            ..self
+        }
+    }
+
     pub(crate) fn new(
         root: &Path,
         tree: Arc<Tree>,
@@ -572,6 +584,7 @@ impl Resolver {
         }
         Ok(Self {
             discovery,
+            strict: crate::strict::requested(false, false),
             tree,
             shared: OnceLock::new(),
             rasp: Mutex::new(FxHashMap::default()),
@@ -938,14 +951,17 @@ impl Resolver {
         own: Option<&RaspLayers>,
     ) -> Result<Option<Arc<External>>> {
         let dir = path.parent().unwrap_or(path);
-        let is_asked_for =
-            || !biome_formats(group) && own.is_some_and(|own| own.asks_for(path, group));
+        let is_asked_for = || {
+            !biome_formats(group)
+                && own.map_or(self.strict, |own| own.asks_for(path, group, self.strict))
+        };
         Ok(match &self.discovery {
             Discovery::Off => None,
+            Discovery::Fixed(biome) if biome.origin == Origin::Biome && is_asked_for() => None,
             Discovery::Fixed(external) => Some(Arc::clone(external)),
+            Discovery::Auto if is_asked_for() => self.prettier_for(dir)?,
             Discovery::Auto => {
                 let found = match own.and_then(|own| own.style) {
-                    Some(Style::Biome) if is_asked_for() => self.prettier_for(dir)?,
                     Some(Style::Biome) => own.map(|own| Arc::clone(&own.biome)),
                     Some(Style::Prettier) => self.prettier_for(dir)?,
                     None => self.external_for(dir)?,
@@ -985,6 +1001,7 @@ impl Resolver {
         }
         let mut skip = false;
         let mut is_off = false;
+        let mut foreign_to_biome = false;
         let mut origin = Origin::Defaults;
         let mut source = None;
         let discovers = !matches!(self.discovery, Discovery::Off);
@@ -1012,9 +1029,8 @@ impl Resolver {
             options.layer(&editorconfig_options(path, &configs, unlimited));
         }
         if let Some(external) = external.as_ref().filter(|_| group != Group::Python) {
-            if external.origin == Origin::Biome && !biome_formats(group) {
-                skip = true;
-            }
+            foreign_to_biome = external.origin == Origin::Biome && !biome_formats(group);
+            skip |= foreign_to_biome;
             let own = external.of_biome.editorconfig.as_ref();
             if let Some(own) = own {
                 options.layer(&biome_editorconfig(&own.for_every_file()));
@@ -1067,6 +1083,7 @@ impl Resolver {
         Ok(Resolved {
             options,
             skip,
+            foreign_to_biome,
             origin,
             source,
             by_table,
@@ -1197,20 +1214,20 @@ const fn biome_formats(group: Group) -> bool {
 
 fn rasp_layers(root: &Path, fmt: &FmtConfig, notes: &mut Vec<String>) -> Result<RaspLayers> {
     let sections = [
-        (Group::Python, &fmt.python),
-        (Group::Script, &fmt.javascript),
-        (Group::Json, &fmt.json),
-        (Group::Markdown, &fmt.markdown),
-        (Group::Css, &fmt.css),
-        (Group::Html, &fmt.html),
-        (Group::Svelte, &fmt.html),
-        (Group::Handlebars, &fmt.html),
-        (Group::Yaml, &fmt.yaml),
-        (Group::Toml, &fmt.toml),
-        (Group::Graphql, &fmt.graphql),
+        (Group::Python, Some(&fmt.python)),
+        (Group::Script, Some(&fmt.javascript)),
+        (Group::Json, Some(&fmt.json)),
+        (Group::Markdown, fmt.markdown.as_ref()),
+        (Group::Css, Some(&fmt.css)),
+        (Group::Html, fmt.html.as_ref()),
+        (Group::Svelte, fmt.html.as_ref()),
+        (Group::Handlebars, fmt.html.as_ref()),
+        (Group::Yaml, fmt.yaml.as_ref()),
+        (Group::Toml, fmt.toml.as_ref()),
+        (Group::Graphql, Some(&fmt.graphql)),
     ]
     .into_iter()
-    .map(|(group, table)| (group, Options::from_rasp(table, notes)))
+    .filter_map(|(group, table)| Some((group, Options::from_rasp(table?, notes))))
     .collect();
     let mut overrides = Vec::new();
     for entry in &fmt.overrides {
@@ -1238,6 +1255,7 @@ fn rasp_layers(root: &Path, fmt: &FmtConfig, notes: &mut Vec<String>) -> Result<
     }
     Ok(RaspLayers {
         style: fmt.style,
+        strict: fmt.strict,
         biome: Arc::new(own_biome(root, fmt.whole_components)),
         excluded: excluded.build()?,
         global: Options::from_rasp(&fmt.options, notes),

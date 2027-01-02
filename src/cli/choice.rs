@@ -47,6 +47,7 @@ pub(super) struct Choice<'a> {
     walked: Option<&'a engine::Walked>,
     flags: &'a WebFlags,
     taken: Option<&'a HashSet<PathBuf>>,
+    strict: bool,
 }
 
 impl<'a> Choice<'a> {
@@ -59,6 +60,7 @@ impl<'a> Choice<'a> {
             walked: prepared.walked.as_deref(),
             flags,
             taken: None,
+            strict: flags.strict || prepared.home.config.fmt.strict,
         }
     }
 
@@ -81,6 +83,7 @@ impl<'a> Choice<'a> {
             discovery,
             &self.flags.ignore_path,
         )
+        .map(|resolver| resolver.with_strict(self.strict))
     }
 
     pub(super) fn request(&self) -> Request<'a> {

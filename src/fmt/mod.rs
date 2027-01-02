@@ -1717,7 +1717,12 @@ fn turned_off(rel: &str, settings: &discover::Resolved) -> FileOutcome {
         .as_deref()
         .and_then(Path::file_name)
         .map_or_else(|| "its config".into(), std::ffi::OsStr::to_string_lossy);
-    FileOutcome::Skipped(by_config(rel, format!("is left out by {by}")))
+    let reason = if settings.foreign_to_biome {
+        crate::skipped::foreign_to(&by)
+    } else {
+        format!("is left out by {by}")
+    };
+    FileOutcome::Skipped(by_config(rel, reason))
 }
 
 fn unsupported(parser: Parser) -> String {
