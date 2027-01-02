@@ -273,6 +273,33 @@ fn every_kind_of_secret_is_found_and_hidden() {
 }
 
 #[test]
+fn a_key_that_every_local_supabase_has_is_no_secret() {
+    let local = "{\"iss\":\"supabase-demo\",\"role\":\"service_role\",\"exp\":1983812996}";
+    let hosted = "{\n  \"role\": \"service_role\",\n  \"iss\": \"supabase-demo\"\n}";
+    let project = "{\"iss\":\"supabase\",\"ref\":\"abcdefg\",\"role\":\"service_role\"}";
+    let own = "{\"iss\":\"supabase\",\"ref\":\"abcdefg\",\"role\":\"anon\"}";
+    let files = |claims: &[&str]| {
+        let tokens: Vec<String> = claims.iter().map(|claims| web_token(claims)).collect();
+        let env = tokens.iter().map(|t| format!("SUPABASE_API_KEY={t}\n"));
+        let code = tokens
+            .iter()
+            .map(|t| format!("export const a = \"{t}\";\n"));
+        [
+            (".env.example", env.collect::<Vec<_>>().concat()),
+            ("a.ts", code.collect::<Vec<_>>().concat()),
+        ]
+    };
+    let public = files(&[local, hosted, own]);
+    let public = public.each_ref().map(|(name, text)| (*name, text.as_str()));
+    found_both_ways("secrets", &public, &[]);
+    let private = files(&[project]);
+    let private = private
+        .each_ref()
+        .map(|(name, text)| (*name, text.as_str()));
+    found_both_ways("secrets", &private, &[".env.example:1", "a.ts:1"]);
+}
+
+#[test]
 fn a_public_or_made_up_value_is_no_secret() {
     let public = web_token("{\"iss\":\"supabase\",\"role\":\"anon\"}");
     let demo = web_token("{\"sub\":\"1234567890\",\"name\":\"John Doe\"}");

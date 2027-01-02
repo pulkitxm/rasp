@@ -69,8 +69,11 @@ const FILLERS: [&str; 20] = [
 ];
 const SHORTEST: usize = 16;
 const LEAST_BITS: f64 = 3.2;
-const PUBLIC_ROLE: &str = r#""role":"anon""#;
-const DEMO_SUBJECT: &str = r#""sub":"1234567890""#;
+const PUBLIC_CLAIMS: [&str; 3] = [
+    r#""role":"anon""#,
+    r#""sub":"1234567890""#,
+    r#""iss":"supabase-demo""#,
+];
 
 fn names_a_secret(name: &str) -> bool {
     let name = name.to_ascii_uppercase();
@@ -144,19 +147,23 @@ fn part(token: &str, at: usize) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
+fn claims(token: &str) -> Option<String> {
+    let header = part(token, 0)?;
+    let claims = part(token, 1)?;
+    let is_token = HEADER.as_ref()?.is_match(&header) && claims.trim_start().starts_with('{');
+    is_token.then(|| claims.split_whitespace().collect())
+}
+
+fn is_public(claims: &str) -> bool {
+    PUBLIC_CLAIMS.iter().any(|claim| claims.contains(claim))
+}
+
 pub(super) fn is_a_private_web_token(token: &str) -> bool {
-    let is_header = part(token, 0).is_some_and(|header| {
-        HEADER
-            .as_ref()
-            .is_some_and(|fields| fields.is_match(&header))
-    });
-    let claims = part(token, 1).map(|claims| claims.replace(' ', ""));
-    is_header
-        && claims.is_some_and(|claims| {
-            claims.starts_with('{')
-                && !claims.contains(PUBLIC_ROLE)
-                && !claims.contains(DEMO_SUBJECT)
-        })
+    claims(token).is_some_and(|claims| !is_public(&claims))
+}
+
+pub(super) fn is_a_public_web_token(value: &str) -> bool {
+    claims(value).is_some_and(|claims| is_public(&claims))
 }
 
 #[cfg(test)]

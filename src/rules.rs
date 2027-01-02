@@ -1462,6 +1462,10 @@ pub(crate) fn secrets(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
     if comments::settings::is_env_file(ctx.path) {
         for value in assigned::find(ctx.text) {
+            let is_public = |value: &str| assigned::is_a_public_web_token(value);
+            if ctx.text.get(value.clone()).is_some_and(is_public) {
+                continue;
+            }
             let is_known = |known: &Finding| known.start < value.end && value.start < known.end;
             if !out.iter().any(is_known) {
                 out.push(Finding::new(
