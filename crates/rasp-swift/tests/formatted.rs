@@ -100,6 +100,11 @@ fn code_that_the_formatter_would_change_is_still_found() {
         ("opening_brace", "func paint(){\n}\n"),
         ("opening_brace", "func paint()\n{\n}\n"),
         ("opening_brace", "class Wall\n{\n}\n"),
+        ("opening_brace", "@MainActor\nclass Wall\n{\n}\n"),
+        (
+            "opening_brace",
+            "if true {\n  print(1)\n} else\n{\n  print(2)\n}\n",
+        ),
         (
             "closure_parameter_position",
             "let sum = [1].reduce(0) { first,\n  second in first + second }\n",

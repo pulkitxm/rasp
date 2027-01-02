@@ -5,7 +5,7 @@ use crate::lint::report::Report;
 use crate::lint::trivia::{has_block_comment, has_comment, length_through};
 use crate::syntax::{
     ActorDeclSyntax, ClassDeclSyntax, EnumDeclSyntax, ExtensionDeclSyntax, ForStmtSyntax,
-    FunctionCallExprSyntax, FunctionDeclSyntax, IfExprSyntax, InitializerDeclSyntax,
+    FunctionCallExprSyntax, FunctionDeclSyntax, IfExprSyntax, InitializerDeclSyntax, Keyword,
     MultipleTrailingClosureElementSyntax, ProtocolDeclSyntax, StructDeclSyntax, Syntax, SyntaxKind,
     TokenKind, TokenSyntax, TriviaPiece, WhileStmtSyntax, trivia_text,
 };
@@ -138,9 +138,18 @@ const SHORTEST_FULL_LINE: usize = 78;
 
 fn has_no_room(file: &File<'_>, previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> bool {
     let end = previous.end_position_before_trailing_trivia();
-    let head = brace.parent().and_then(Syntax::parent);
-    let starts_above =
-        head.is_some_and(|head| file.line_number(head.start_position()) != file.line_number(end));
+    let is_head = |part: &Syntax<'_>| part.kind() != SyntaxKind::AttributeList;
+    let starts_above = !previous.is_keyword(Keyword::Else)
+        && brace
+            .parent()
+            .and_then(Syntax::parent)
+            .and_then(|owner| {
+                owner
+                    .children()
+                    .filter(is_head)
+                    .find_map(Syntax::first_token)
+            })
+            .is_some_and(|head| file.line_number(head.start_position()) != file.line_number(end));
     let before = file.part(file.line_start(end)..end);
     starts_above || before.chars().count() >= SHORTEST_FULL_LINE
 }
