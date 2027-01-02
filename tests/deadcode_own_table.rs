@@ -253,6 +253,25 @@ fn a_glob_with_a_wildcard_reaches_a_project_further_down() {
     }
 }
 
+#[test]
+fn globs_of_a_named_file_start_in_the_folder_of_that_file() {
+    let shop = Project::new(&[
+        (
+            "packages/web/package.json",
+            "{\"name\":\"web\",\"main\":\"index.ts\"}\n",
+        ),
+        ("packages/web/index.ts", "console.log(1);\n"),
+        ("packages/web/made/spare.ts", "console.log(2);\n"),
+        (
+            "team.toml",
+            "[deadcode]\nignore = [\"packages/web/made/**\"]\n",
+        ),
+    ]);
+    std::fs::remove_file(shop.root.join("package.json")).unwrap();
+    let (code, out, err) = shop.run("packages/web", &["deadcode", "--config", "../../team.toml"]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert!(!out.contains("spare.ts"), "{out}{err}");
+}
 
 #[test]
 fn a_workspace_with_two_wildcards_is_found_from_its_parent() {
