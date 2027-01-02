@@ -1,4 +1,5 @@
 import json
+import subprocess
 import time
 from collections import Counter
 from pathlib import Path
@@ -84,6 +85,21 @@ def causes(result):
     ]
 
 
+def measured(version, root=DATA.parent):
+    found = [
+        subprocess.run(
+            ["git", "rev-parse", "--quiet", "--verify", f"{name}^{{commit}}"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        for name in (f"v{version}", "HEAD")
+    ]
+    is_release = found[0] and found[0] == found[1]
+    return version if is_release else f"{version} with the changes since then"
+
+
 def write(results, repos):
     kinds, versions = {}, {}
     for path in sorted(results.glob("*.json")):
@@ -125,6 +141,7 @@ def write(results, repos):
                 "causes": row["causes"],
             }
         )
+    versions["rasp"] = measured(versions["rasp"])
     data = {
         "date": time.strftime("%Y-%m-%d", time.gmtime()),
         "projects": len(repos),
