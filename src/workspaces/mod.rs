@@ -387,6 +387,17 @@ const MANIFESTS: [&str; 5] = [
     "project.json",
 ];
 
+fn reads(kind: Kind, manifest: &Path) -> bool {
+    manifest.file_name().is_some_and(|name| match kind {
+        Kind::Cargo => name == "Cargo.toml",
+        Kind::Go => name == "go.mod",
+        Kind::Uv => name == "pyproject.toml",
+        Kind::Pnpm | Kind::Npm | Kind::Yarn | Kind::Bun | Kind::Nx => {
+            name == "package.json" || name == "project.json"
+        }
+    })
+}
+
 fn users_of_a_gone_package(
     workspace: &Workspace,
     top: &Path,
@@ -405,7 +416,10 @@ fn users_of_a_gone_package(
     let Some(gone) = before else {
         return BTreeSet::new();
     };
-    let is_there = |package: &Package| package.name == gone || package.aliases.contains(&gone);
+    let is_there = |package: &Package| {
+        (package.name == gone || package.aliases.contains(&gone))
+            && package.kinds.iter().any(|kind| reads(*kind, manifest))
+    };
     if workspace.packages.iter().any(is_there) {
         return BTreeSet::new();
     }
