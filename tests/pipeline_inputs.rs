@@ -1562,12 +1562,16 @@ fn a_script_without_an_extension_counts_the_programs_of_its_language() {
 }
 
 fn with_node(config: &str) -> (tempfile::TempDir, impl Fn(&str) -> bool + use<>) {
+    with_tool("node", config)
+}
+
+fn with_tool(tool: &str, config: &str) -> (tempfile::TempDir, impl Fn(&str) -> bool + use<>) {
     let dir = repo();
     let root = dir.path().to_path_buf();
-    write(&root, ".gitignore", "node_modules\ntools\n");
+    write(&root, ".gitignore", "node_modules\ntools\nvendor\n");
     write(&root, "src/a.ts", "export const a = 1;\n");
     write(&root, "rasp.toml", config);
-    saying(&root.join("tools"), "node", "checked");
+    saying(&root.join("tools"), tool, "checked");
     let path = path_with(&root.join("tools"));
     let cached = move |id: &str| {
         let task = id.split('#').next().unwrap();
@@ -1723,5 +1727,34 @@ fn a_task_that_starts_node_runs_again_when_a_tsconfig_that_its_own_reads_changes
             !is_seen("libs/pot/src/pot.ts", "export const pot = 1;\n"),
             "{task}"
         );
+    }
+}
+
+#[test]
+fn a_task_that_starts_php_runs_again_when_other_packages_are_installed() {
+    let lock = "{\"packages\": [{\"name\": \"tea/cup\", \"version\": \"VERSION\", \"dist\": {\"reference\": \"VERSION\"}}], \"packages-dev\": [{\"name\": \"tea/pot\", \"version\": \"1.0.0\"}]}";
+    let state = "{\"packages\": [{\"name\": \"tea/pot\", \"version\": \"1.0.0\", \"install-path\": \"../tea/pot\"}, {\"name\": \"tea/cup\", \"version\": \"VERSION\", \"dist\": {\"reference\": \"VERSION\", \"type\": \"zip\"}}], \"dev\": true}";
+    for inputs in ["cache = true", "inputs = [\"src/**\"]"] {
+        let config = format!("[tasks.types]\nrun = \"php types.php\"\n{inputs}\n");
+        let (dir, cached) = with_tool("php", &config);
+        let root = dir.path();
+        let pulled = |version: &str| {
+            write(root, "composer.lock", &lock.replace("VERSION", version));
+        };
+        let installed = |version: &str| {
+            let name = "vendor/composer/installed.json";
+            write(root, name, &state.replace("VERSION", version));
+        };
+        pulled("1.0.0");
+        installed("1.0.0");
+        assert!(!cached("types"), "{inputs}");
+        assert!(cached("types"), "{inputs}");
+        pulled("2.0.0");
+        assert!(!cached("types"), "{inputs}: pulled and not installed");
+        installed("2.0.0");
+        assert!(!cached("types"), "{inputs}: installed after a run");
+        assert!(cached("types"), "{inputs}");
+        std::fs::remove_dir_all(root.join("vendor")).unwrap();
+        assert!(cached("types"), "{inputs}: a fresh checkout");
     }
 }

@@ -2,12 +2,31 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::around::Around;
 use super::graph::Node;
 use super::programs;
 
 const MODULES: &str = "node_modules";
+
+pub(super) struct Kind {
+    folder: &'static str,
+    locks: &'static [(&'static str, Manager)],
+    states: &'static [(&'static str, Manager)],
+}
+
+pub(super) const OF_NODE: Kind = Kind {
+    folder: MODULES,
+    locks: &LOCKS,
+    states: &STATES,
+};
+
+pub(super) const OF_PHP: Kind = Kind {
+    folder: "vendor",
+    locks: &[("composer.lock", Manager::Composer)],
+    states: &[("composer/installed.json", Manager::Composer)],
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Manager {
@@ -16,6 +35,7 @@ enum Manager {
     YarnOne,
     Yarn,
     Bun,
+    Composer,
 }
 
 const LOCKS: [(&str, Manager); 6] = [
@@ -41,6 +61,7 @@ impl Manager {
             (Self::Npm, Self::Npm)
                 | (Self::Pnpm, Self::Pnpm)
                 | (Self::Yarn | Self::YarnOne, Self::Yarn)
+                | (Self::Composer, Self::Composer)
         )
     }
 
@@ -49,12 +70,13 @@ impl Manager {
             Self::Npm => npm_has_installed(lock, state),
             Self::YarnOne => yarn_one_has_installed(lock, state),
             Self::Yarn => yarn_has_installed(lock, state),
+            Self::Composer => composer_has_installed(lock, state),
             Self::Pnpm | Self::Bun => lock == state,
         }
     }
 }
 
-#[derive(Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct Package {
     version: Option<String>,
@@ -159,10 +181,25 @@ fn yarn_has_installed(lock: &str, state: &str) -> bool {
     installed.is_subset(&locked) && needed.is_subset(&installed)
 }
 
-fn makes_packages(node: &Node) -> bool {
+fn composer_has_installed(lock: &str, state: &str) -> bool {
+    let read = |text: &str| {
+        let all: Value = serde_json::from_str(text).ok()?;
+        let lists = ["packages", "packages-dev"].into_iter();
+        let lists = lists.filter_map(|name| all.get(name)?.as_array());
+        let named = |package: &Value| {
+            let of = |part: &str| package.get(part)?.get("reference").map(ToString::to_string);
+            let text = |name: &str| package.get(name).map(ToString::to_string);
+            (text("name"), text("version"), of("dist"), of("source"))
+        };
+        Some(lists.flatten().map(named).collect::<BTreeSet<_>>())
+    };
+    read(lock).is_some_and(|locked| read(state) == Some(locked))
+}
+
+fn makes_packages(node: &Node, in_folder: &str) -> bool {
     let spec = &node.spec;
     let mut made = spec.outputs.iter().chain(&spec.creates);
-    spec.setup || made.any(|path| path.split('/').any(|part| part == MODULES))
+    spec.setup || made.any(|path| path.split('/').any(|part| part == in_folder))
 }
 
 fn first_file<'a>(
@@ -177,18 +214,21 @@ fn first_file<'a>(
         .find(|(path, _)| path.is_file())
 }
 
-pub(super) fn add(around: &Around, all: &mut Vec<u8>, node: &Node, top: &Path) {
-    let makes_packages = makes_packages(node);
+pub(super) fn add(around: &Around, all: &mut Vec<u8>, node: &Node, top: &Path, kind: &Kind) {
+    let makes_packages = makes_packages(node, kind.folder);
     let folders = node.dir.ancestors();
     for folder in folders.take_while(|folder| folder.starts_with(top)) {
-        if let Some((lock, _)) = first_file(folder, &LOCKS, |_| true) {
+        if let Some((lock, _)) = first_file(folder, kind.locks, |_| true) {
             programs::add_file(around, all, &lock);
         }
-        let state = first_file(&folder.join(MODULES), &STATES, |_| true);
-        let Some((state, manager)) = state.filter(|_| !makes_packages) else {
+        if makes_packages {
+            continue;
+        }
+        let state = first_file(&folder.join(kind.folder), kind.states, |_| true);
+        let Some((state, manager)) = state else {
             continue;
         };
-        let lock = first_file(folder, &LOCKS, |lock| manager.reads(lock));
+        let lock = first_file(folder, kind.locks, |lock| manager.reads(lock));
         let is_in_step = lock.is_some_and(|(lock, _)| is_in_step(around, &lock, &state, manager));
         if !is_in_step {
             programs::add_file(around, all, &state);

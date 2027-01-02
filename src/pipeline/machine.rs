@@ -577,7 +577,22 @@ pub(super) fn fingerprint(
         }
     }
     if tools.contains_key("node") {
-        installed::add(&loaded.around, &mut all, node, loaded.around.top());
+        installed::add(
+            &loaded.around,
+            &mut all,
+            node,
+            loaded.around.top(),
+            &installed::OF_NODE,
+        );
+    }
+    if tools.contains_key("php") {
+        installed::add(
+            &loaded.around,
+            &mut all,
+            node,
+            loaded.around.top(),
+            &installed::OF_PHP,
+        );
     }
     if let Some(home) = std::env::home_dir() {
         let settings = SETTINGS_AT_HOME.iter();
