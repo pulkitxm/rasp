@@ -28,6 +28,7 @@ pub(super) const OF_PHP: Kind = Kind {
     states: &[("composer/installed.json", Manager::Composer)],
 };
 
+const LIBRARIES: [&str; 2] = ["gnu", "musl"];
 const PLUG_AND_PLAY: [&str; 2] = [".pnp.cjs", ".pnp.data.json"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,8 +146,10 @@ impl Package {
         self.is_optional || self.is_optional_for_development
     }
 
-    fn is_for_this_machine(&self) -> bool {
-        self.libc.is_empty() && fits(&self.os, system()) && fits(&self.cpu, processor())
+    fn is_for_this_machine(&self, name: &str) -> bool {
+        let is_for_one_libc =
+            !self.libc.is_empty() || LIBRARIES.iter().any(|libc| name.contains(libc));
+        !is_for_one_libc && fits(&self.os, system()) && fits(&self.cpu, processor())
     }
 
     fn needs(&self) -> impl Iterator<Item = &str> {
@@ -171,8 +174,10 @@ fn npm_has_installed(lock: &str, state: &str) -> bool {
     let present = lock.iter().filter(|(path, _)| is_there(path));
     let needed: BTreeSet<&str> = present.flat_map(|(_, package)| package.needs()).collect();
     let may_be_missing = |(path, package): (&String, &Package)| {
-        let name = path.rsplit("node_modules/").next().unwrap_or(path);
-        package.is_optional() && !(package.is_for_this_machine() && needed.contains(name))
+        let (above, name) = path.rsplit_once("node_modules/").unwrap_or(("", path));
+        let above = above.trim_end_matches('/');
+        let is_possible = is_there(above) && package.is_for_this_machine(name);
+        package.is_optional() && !(is_possible && needed.contains(name))
     };
     let is_settled =
         |(path, package): (&String, &Package)| is_there(path) || may_be_missing((path, package));
