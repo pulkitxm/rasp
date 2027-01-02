@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::process::{ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -16,6 +18,7 @@ const MOST_ROUNDS: usize = 8;
 
 static RUNS_TASKS: AtomicBool = AtomicBool::new(false);
 static ATTENDANT: AtomicU32 = AtomicU32::new(0);
+static REMEMBERED: Mutex<Vec<Process>> = Mutex::new(Vec::new());
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Process {
@@ -183,6 +186,38 @@ pub(super) fn stand_still() {
 pub(crate) fn expect_tasks() {
     super::watch_signals();
     RUNS_TASKS.store(true, Ordering::SeqCst);
+    if cfg!(target_os = "macos") {
+        remember_what_runs();
+    }
+}
+
+fn remember_what_runs() {
+    static ASKED: std::sync::Once = std::sync::Once::new();
+    let look = || -> ! {
+        loop {
+            remember(&mut REMEMBERED.lock().unwrap_or_else(PoisonError::into_inner));
+            thread::sleep(LOOK_EVERY);
+        }
+    };
+    ASKED.call_once(|| {
+        drop(
+            thread::Builder::new()
+                .name("rasp-remembers".to_owned())
+                .spawn(look),
+        );
+    });
+}
+
+fn remember(seen: &mut Vec<Process>) {
+    let (_, all) = listed();
+    let is = |one: &Process, other: &Process| (one.id, one.started) == (other.id, other.started);
+    seen.retain(|known| all.iter().any(|process| is(known, process)));
+    let (own, group, apart) = (getpid(), getpgrp(), attendant());
+    for process in below(own, &all, |process| process.id == apart) {
+        if process.group == group && !seen.iter().any(|known| is(known, &process)) {
+            seen.push(process);
+        }
+    }
 }
 
 pub(super) fn attend_after(pause: Duration) {
@@ -224,7 +259,8 @@ pub(crate) fn let_the_attendant_go() {
     }
 }
 
-fn is_halted(system: &mut System, top: Pid) -> bool {
+fn is_halted(top: Pid) -> bool {
+    let mut system = System::new();
     let id = sysinfo::Pid::from_u32(top.as_raw().cast_unsigned());
     _ = system.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[id]),
@@ -240,11 +276,10 @@ pub(crate) fn look_after_tasks() -> Option<ExitCode> {
     let top = std::env::var(LOOKS_AFTER).ok()?.parse().ok()?;
     let top = Pid::from_raw(top);
     _ = nix::unistd::setsid();
-    let mut system = System::new();
     let mut halted = Vec::new();
     let mut was_halted = false;
     while getppid() == top {
-        let now = is_halted(&mut system, top);
+        let now = is_halted(top);
         if now && !was_halted {
             halt_beyond_the_group(top, getpid(), &mut halted);
         } else if was_halted && !now {
@@ -357,7 +392,7 @@ fn running() -> Vec<Process> {
         })
         .copied()
         .collect();
-    let lost = of_our_tasks(rasp, lost);
+    let lost = of_our_tasks(lost);
     for process in lost {
         let with_it = below(process.id, &all, |_| false);
         for process in std::iter::once(process).chain(with_it) {
@@ -370,7 +405,7 @@ fn running() -> Vec<Process> {
     ours
 }
 
-fn of_our_tasks(rasp: &Process, mut lost: Vec<Process>) -> Vec<Process> {
+fn of_our_tasks(mut lost: Vec<Process>) -> Vec<Process> {
     if lost.is_empty() {
         return lost;
     }
@@ -385,12 +420,71 @@ fn of_our_tasks(rasp: &Process, mut lost: Vec<Process>) -> Vec<Process> {
             .with_environ(sysinfo::UpdateKind::Always),
     );
     let mark = format!("{STARTED_BY}={}", std::process::id());
+    let remembered = REMEMBERED.lock().unwrap_or_else(PoisonError::into_inner);
     lost.retain(|process| {
-        system.process(number(process)).is_some_and(|found| {
-            let hides = cfg!(target_os = "macos") && found.environ().is_empty();
-            let is_marked = found.environ().iter().any(|set| *set == *mark);
-            is_marked || hides && process.parent.as_raw() == 1 && process.started > rasp.started
-        })
+        system
+            .process(number(process))
+            .is_some_and(|found| is_ours(process, found.environ(), &mark, &remembered))
     });
     lost
+}
+
+fn is_ours(process: &Process, set: &[OsString], mark: &str, remembered: &[Process]) -> bool {
+    let was_seen = || {
+        let mut remembered = remembered.iter();
+        remembered.any(|known| (known.id, known.started) == (process.id, process.started))
+    };
+    set.iter().any(|set| *set == *mark) || set.is_empty() && was_seen()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn process(id: i32, started: u64) -> Process {
+        Process {
+            id: Pid::from_raw(id),
+            parent: Pid::from_raw(1),
+            group: Pid::from_raw(5),
+            session: Pid::from_raw(5),
+            started,
+            status: ProcessStatus::Run,
+        }
+    }
+
+    #[test]
+    fn a_program_that_hides_its_variables_is_ours_only_when_it_ran_below_rasp() {
+        let (mark, seen) = ("RASP_STARTED_BY=5", [process(7, 100)]);
+        let is = |process: &Process, set: &[&str]| {
+            let set: Vec<OsString> = set.iter().map(OsString::from).collect();
+            is_ours(process, &set, mark, &seen)
+        };
+        assert!(is(&process(8, 100), &["A=1", mark]));
+        assert!(is(&process(7, 100), &[]));
+        assert!(!is(&process(7, 101), &[]), "the number was used again");
+        assert!(!is(&process(8, 100), &[]), "never seen below rasp");
+        assert!(!is(&process(7, 100), &["A=1"]), "started by another");
+    }
+
+    #[test]
+    fn what_runs_below_rasp_is_remembered_after_its_parent_ended() {
+        let mut shell = std::process::Command::new("sh")
+            .args(["-c", "sleep 30 & echo $!; read line"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = String::new();
+        let out = shell.stdout.as_mut().unwrap();
+        _ = std::io::BufRead::read_line(&mut std::io::BufReader::new(out), &mut said).unwrap();
+        let id = Pid::from_raw(said.trim().parse().unwrap());
+        let mut seen = Vec::new();
+        remember(&mut seen);
+        drop(shell.stdin.take());
+        _ = shell.wait().unwrap();
+        remember(&mut seen);
+        let is_known = seen.iter().any(|process| process.id == id);
+        nix::sys::signal::kill(id, Signal::SIGKILL).unwrap();
+        assert!(is_known, "{id} is not in {seen:?}");
+    }
 }
