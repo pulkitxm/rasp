@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -24,16 +25,19 @@ const SAME_BRANCHES: &str = "SIM114";
 const UNSORTED_SLOTS: &str = "RUF023";
 const UNUSED_VARIABLE: &str = "F841";
 const GETATTR_WITH_A_CONSTANT: &str = "B009";
+const SETATTR_WITH_A_CONSTANT: &str = "B010";
+const UNNECESSARY_PASS: &str = "PIE790";
 
 type IsRisky = fn(&Path, &str, &[Diagnostic]) -> bool;
 
-const RISKY: [(&str, IsRisky); 6] = [
+const RISKY: [(&str, IsRisky); 7] = [
     (UNUSED_IMPORT, holds_a_needed_import),
     (UNSORTED_IMPORTS, loads_in_another_order),
     (SAME_BRANCHES, loses_a_comment),
     (UNSORTED_SLOTS, reads_slots_in_order),
     (UNUSED_VARIABLE, sets_a_caught_name_again),
-    (GETATTR_WITH_A_CONSTANT, asks_for_an_attribute),
+    (GETATTR_WITH_A_CONSTANT, reads_an_unknown_attribute),
+    (SETATTR_WITH_A_CONSTANT, sets_an_unknown_attribute),
 ];
 
 static IS_CAREFUL: AtomicBool = AtomicBool::new(false);
@@ -155,7 +159,62 @@ fn holds_a_needed_import(path: &Path, source: &str, found: &[Diagnostic]) -> boo
         .filter(|found| is_safe_fix_of(found, UNUSED_IMPORT));
     let names: Vec<String> = unused.filter_map(bound_name).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    !names.is_empty() && may_be_needed(path, source, &names)
+    !names.is_empty() && (may_be_needed(path, source, &names) || empties_a_part(source, found))
+}
+
+fn is_read_by_a_program(comment: &str) -> bool {
+    let text = comment.trim_start_matches(['#', ' ']);
+    let signs = ["[START ", "[END ", "--8<--", "tag::", "end::"];
+    ["###{", "###}"]
+        .iter()
+        .any(|sign| comment.starts_with(sign))
+        || signs.iter().any(|sign| text.starts_with(sign))
+}
+
+fn opens_or_ends_a_part(comment: &str) -> bool {
+    let text = comment.trim_start_matches(['#', ' ']);
+    let word = text.split_whitespace().next();
+    matches!(word, Some("region" | "endregion")) || is_read_by_a_program(comment)
+}
+
+fn parts(source: &str, is_mark: fn(&str) -> bool) -> Option<Vec<Vec<String>>> {
+    let module = ruff_python_parser::parse_module(source).ok()?;
+    let mut parts = vec![Vec::new()];
+    for token in module.tokens() {
+        let text = source.get(token.range().to_std_range())?;
+        if token.kind() == TokenKind::Comment && is_mark(text) {
+            parts.push(Vec::new());
+        } else if token.kind() == TokenKind::Identifier {
+            parts.last_mut()?.push(text.to_owned());
+        }
+    }
+    for part in &mut parts {
+        part.sort();
+        part.dedup();
+    }
+    Some(parts)
+}
+
+fn moves_a_part(source: &str, found: &[Diagnostic]) -> bool {
+    let parts = |source: &str| parts(source, opens_or_ends_a_part);
+    parts(source).is_some_and(|before| {
+        before.len() > 1
+            && fixes_of(found, UNSORTED_IMPORTS)
+                .any(|fix| parts(&after(source, fix)).is_none_or(|after| after != before))
+    })
+}
+
+fn empties_a_part(source: &str, found: &[Diagnostic]) -> bool {
+    let inside = |source: &str| {
+        let parts = parts(source, is_read_by_a_program)?;
+        let last = parts.len().checked_sub(1)?;
+        Some(parts.into_iter().take(last).skip(1).collect::<Vec<_>>())
+    };
+    inside(source).is_some_and(|before| {
+        !before.is_empty()
+            && fixes_of(found, UNUSED_IMPORT)
+                .any(|fix| inside(&after(source, fix)).is_none_or(|after| after != before))
+    })
 }
 
 struct OwnModules<'a> {
@@ -229,6 +288,9 @@ fn fixes_of<'a>(found: &'a [Diagnostic], rule: &'a str) -> impl Iterator<Item = 
 }
 
 fn loads_in_another_order(path: &Path, source: &str, found: &[Diagnostic]) -> bool {
+    if moves_a_part(source, found) {
+        return true;
+    }
     if path.file_name().is_none_or(|name| name != "__init__.py") {
         return false;
     }
@@ -318,18 +380,45 @@ fn sets_a_caught_name_again(_: &Path, source: &str, found: &[Diagnostic]) -> boo
         })
 }
 
-fn asks_for_an_attribute(_: &Path, source: &str, found: &[Diagnostic]) -> bool {
-    let is_getattr = |statement: &Stmt| {
-        statement
-            .as_expr_stmt()
-            .and_then(|statement| statement.value.as_call_expr())
-            .and_then(|call| call.func.as_name_expr())
-            .is_some_and(|name| name.id.as_str() == "getattr")
-    };
-    found
-        .iter()
-        .any(|diagnostic| is_safe_fix_of(diagnostic, GETATTR_WITH_A_CONSTANT))
-        && has_a_try(source, |tried| tried.body.iter().any(is_getattr))
+#[derive(Default)]
+struct Annotations {
+    found: bool,
+}
+
+impl<'a> Visitor<'a> for Annotations {
+    fn visit_annotation(&mut self, _: &'a Expr) {
+        self.found = true;
+    }
+}
+
+fn has_types(source: &str) -> bool {
+    let mut annotations = Annotations::default();
+    if let Ok(module) = ruff_python_parser::parse_module(source) {
+        annotations.visit_body(module.suite());
+    }
+    annotations.found
+}
+
+fn reads_an_unknown_attribute(_: &Path, source: &str, found: &[Diagnostic]) -> bool {
+    fixes_of(found, GETATTR_WITH_A_CONSTANT).next().is_some() && has_types(source)
+}
+
+fn sets_an_unknown_attribute(_: &Path, source: &str, found: &[Diagnostic]) -> bool {
+    fixes_of(found, SETATTR_WITH_A_CONSTANT).next().is_some() && has_types(source)
+}
+
+fn has_marked_parts(source: &str) -> bool {
+    source
+        .lines()
+        .any(|line| line.trim_start().starts_with('#') && is_read_by_a_program(line.trim_start()))
+}
+
+fn reaches_out_of_a_part(diagnostic: &Diagnostic) -> bool {
+    let code = diagnostic.secondary_code().map(SecondaryCode::as_str);
+    diagnostic.fix().is_some_and(|fix| {
+        fix.applicability() == Applicability::Safe
+            && (fix.edits().len() > 1 || code == Some(UNNECESSARY_PASS))
+    })
 }
 
 fn chosen(settings: &LinterSettings) -> [Vec<String>; 2] {
@@ -350,13 +439,23 @@ fn risky_rules(
     source: &SourceKind,
     settings: &LinterSettings,
     found: &[Diagnostic],
-) -> Vec<&'static str> {
+) -> Vec<String> {
     let source = source.source_code();
     let is_chosen = |rule: &str| chosen(settings).iter().flatten().any(|code| code == rule);
-    RISKY
+    let risky = RISKY
         .into_iter()
-        .filter(|(rule, is_risky)| is_risky(path, source, found) && !is_chosen(rule))
-        .map(|(rule, _)| rule)
+        .filter(|(_, is_risky)| is_risky(path, source, found))
+        .map(|(rule, _)| rule);
+    let is_marked = has_marked_parts(source);
+    let reaching = found
+        .iter()
+        .filter(|found| is_marked && reaches_out_of_a_part(found))
+        .filter_map(|found| found.secondary_code().map(SecondaryCode::as_str));
+    let rules: BTreeSet<&str> = risky.chain(reaching).collect();
+    rules
+        .into_iter()
+        .filter(|rule| !is_chosen(rule))
+        .map(str::to_owned)
         .collect()
 }
 
@@ -404,11 +503,12 @@ pub(crate) fn lint_fix<'a>(
         )
     };
     let fixed = fix(settings)?;
+    let is_marked = !fixed.fixed.is_empty() && has_marked_parts(source.source_code());
     let may_be_risky = fixed.fixed.iter().any(|(_, code, _)| {
         let code = code.map(SecondaryCode::as_str);
         RISKY.iter().any(|(rule, _)| code == Some(rule))
     });
-    if !is_careful() || !may_be_risky || unsafe_fixes.is_enabled() {
+    if !is_careful() || !(may_be_risky || is_marked) || unsafe_fixes.is_enabled() {
         return Ok(fixed);
     }
     let before = ruff_linter::linter::lint_only(
@@ -425,7 +525,7 @@ pub(crate) fn lint_fix<'a>(
         return Ok(fixed);
     }
     let [safe, mut kept] = chosen(settings);
-    kept.extend(risky.into_iter().map(str::to_owned));
+    kept.extend(risky);
     let selectors = |codes: &[String]| -> Vec<UnresolvedRuleSelector> {
         let select = |code: &String| UnresolvedRuleSelector::new(code, ValueSource::Cli);
         codes.iter().map(select).collect()
