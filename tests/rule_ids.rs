@@ -90,7 +90,7 @@ fn explain_says_where_a_rule_of_an_engine_is_explained() {
         ),
         (
             "typos/recieve",
-            "a misspelled word of typos, which `rasp spell` runs",
+            "a misspelled word, found by typos, which `rasp spell` runs",
         ),
     ] {
         let run = rasp(dir.path(), &["explain", id]);
