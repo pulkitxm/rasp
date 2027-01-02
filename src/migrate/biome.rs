@@ -26,6 +26,23 @@ const LANGUAGES: [(&str, &[&str]); 4] = [
     ("html", &["html", "vue", "svelte", "astro"]),
     ("json", &["json", "jsonc"]),
 ];
+const GAPS: [(&str, &[&str], &str); 3] = [
+    (
+        "builtins",
+        &["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"],
+        "rasp finds it for names such as undefined and NaN, not for the other builtins",
+    ),
+    (
+        "js",
+        &["js", "jsx", "mjs", "cjs"],
+        "rasp finds it in TypeScript, not in the JavaScript files",
+    ),
+    (
+        "ts",
+        &["ts", "tsx", "mts", "cts"],
+        "rasp finds it in JavaScript, not in the TypeScript files",
+    ),
+];
 const PACKAGES: [(&str, &[&str]); 14] = [
     ("astro", &["astro"]),
     ("convex", &["convex"]),
@@ -84,6 +101,7 @@ struct Rule {
     within: Option<&'static str>,
     is_narrower: bool,
     is_syntax: bool,
+    skips: Option<&'static str>,
     language: Option<&'static str>,
     also: Vec<&'static str>,
     native: Vec<&'static str>,
@@ -111,6 +129,7 @@ impl Rule {
             within: None,
             is_narrower: false,
             is_syntax: false,
+            skips: None,
             language: None,
             also: Vec::new(),
             native: Vec::new(),
@@ -126,6 +145,7 @@ impl Rule {
                 Some(("~", typed)) => rule.typed = Some(typed),
                 Some(("<", wider)) => rule.within = Some(wider),
                 Some(("!", _)) => rule.is_syntax = true,
+                Some(("-", kind)) => rule.skips = Some(kind),
                 Some(("#", language)) => rule.language = Some(language),
                 Some(("+", language)) => rule.also.push(language),
                 Some(("$", native)) => rule.native.push(native),
@@ -179,6 +199,7 @@ struct Project {
     packages: BTreeSet<String>,
     domains: BTreeMap<String, String>,
     languages: BTreeSet<&'static str>,
+    gaps: BTreeSet<&'static str>,
     has_pages_with_scripts: bool,
     has_json_in_pages: bool,
     can_read_types: bool,
@@ -211,6 +232,11 @@ impl Project {
             .filter(|(language, extensions)| is_on(language) && has_files(files, extensions))
             .map(|(language, _)| *language)
             .collect();
+        let gaps = GAPS
+            .iter()
+            .filter(|(_, extensions, _)| has_files(files, extensions))
+            .map(|(gap, ..)| *gap)
+            .collect();
         let mut has_pages_with_scripts = false;
         let mut has_json_in_pages = false;
         if languages.contains("html") {
@@ -233,6 +259,7 @@ impl Project {
             packages,
             domains,
             languages,
+            gaps,
             has_pages_with_scripts,
             has_json_in_pages,
             can_read_types: crate::oxlint::can_read_types(&files.top),
@@ -702,6 +729,7 @@ struct Missing<'p> {
     unused: BTreeSet<String>,
     foreign: BTreeSet<String>,
     narrower: BTreeSet<String>,
+    skipped: BTreeMap<(&'static str, bool), BTreeSet<String>>,
     elsewhere: BTreeMap<&'static str, BTreeSet<String>>,
     within: BTreeMap<&'static str, BTreeSet<String>>,
 }
@@ -719,6 +747,7 @@ impl<'p> Missing<'p> {
             unused: BTreeSet::new(),
             foreign: BTreeSet::new(),
             narrower: BTreeSet::new(),
+            skipped: BTreeMap::new(),
             elsewhere: BTreeMap::new(),
             within: BTreeMap::new(),
         }
@@ -789,6 +818,12 @@ impl<'p> Missing<'p> {
         for language in languages.filter(|it| self.project.languages.contains(*it)) {
             let rules = self.elsewhere.entry(*language).or_default();
             _ = rules.insert(shown.clone());
+        }
+        if let Some(gap) = rule.skips.filter(|gap| self.project.gaps.contains(gap))
+            && setting.level != "off"
+        {
+            let rules = self.skipped.entry((gap, setting.is_explicit));
+            _ = rules.or_default().insert(shown.clone());
         }
         let reports_null = setting.options == json!({ "ignoreNull": false });
         let is_about_null = rule.name == "noDoubleEquals"
@@ -862,6 +897,16 @@ impl<'p> Missing<'p> {
                 list(names),
                 format!("rasp finds it in JavaScript and TypeScript, not in the {language} files"),
             );
+        }
+        for ((skipped, is_explicit), names) in self.skipped {
+            let Some((.., why)) = GAPS.iter().find(|(gap, ..)| *gap == skipped) else {
+                continue;
+            };
+            if is_explicit {
+                source.lost(list(names), *why);
+            } else {
+                source.dropped(list(names), *why);
+            }
         }
         if !self.narrower.is_empty() {
             source.lost(

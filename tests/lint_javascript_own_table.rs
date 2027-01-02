@@ -927,6 +927,57 @@ fn a_rule_stricter_than_the_one_of_biome_is_named_and_a_lost_finding_keeps_the_f
 }
 
 #[test]
+fn a_rule_of_biome_that_skips_a_kind_of_files_in_rasp_is_named() {
+    const NOT_JS: &str = "rasp finds it in TypeScript, not in the JavaScript files";
+    const NOT_TS: &str = "rasp finds it in JavaScript, not in the TypeScript files";
+    let text = "export class Tea {\n  pour() {\n    const self = this;\n    return self;\n  }\n  get cup() {\n    this.pour();\n  }\n}\n";
+    let explicit = "{ \"linter\": { \"rules\": { \"preset\": \"none\", \"complexity\": { \"noUselessThisAlias\": \"error\" }, \"suspicious\": { \"useGetterReturn\": \"error\" } } } }\n";
+    let recommended = "{ \"linter\": { \"enabled\": true } }\n";
+    for (config, file, said, not_said) in [
+        (
+            explicit,
+            "a.js",
+            format!("not imported complexity/noUselessThisAlias: {NOT_JS}"),
+            NOT_TS,
+        ),
+        (
+            recommended,
+            "a.js",
+            format!("left out complexity/noUselessThisAlias, suspicious/noTsIgnore: {NOT_JS}"),
+            NOT_TS,
+        ),
+        (
+            explicit,
+            "a.ts",
+            format!("not imported suspicious/useGetterReturn: {NOT_TS}"),
+            NOT_JS,
+        ),
+        (
+            recommended,
+            "a.ts",
+            format!("left out suspicious/useGetterReturn: {NOT_TS}"),
+            NOT_JS,
+        ),
+    ] {
+        let repo = Repo::new(&[
+            ("biome.json", config),
+            ("package.json", "{ \"name\": \"shop\" }\n"),
+            (file, text),
+        ]);
+        let (code, out) = repo.run(&["config", "migrate"]);
+        assert_eq!(code, 0, "{file}: {out}");
+        assert!(out.contains(&said), "{file}: {out}");
+        assert!(!out.contains(not_said), "{file}: {out}");
+        let builtins = "suspicious/noShadowRestrictedNames: rasp finds it for names such as undefined and NaN, not for the other builtins";
+        assert_eq!(out.contains(builtins), config == recommended, "{out}");
+        let found = repo.run(&["lint"]).1;
+        let is_typescript = file == "a.ts";
+        assert_eq!(found.contains("no-this-alias"), is_typescript, "{found}");
+        assert_eq!(found.contains("getter-return"), !is_typescript, "{found}");
+    }
+}
+
+#[test]
 fn what_the_rules_of_biome_find_anew_is_named_without_biome() {
     let repo = Repo::new(&[
         (
