@@ -216,3 +216,33 @@ fn check_uses_the_rules_of_their_language() {
         ["bin/manage", "bin/serve"].map(|path| (path.to_owned(), "debug-leftovers".to_owned()));
     assert_eq!(all, expected);
 }
+
+#[test]
+fn a_file_whose_name_says_another_language_is_no_script() {
+    const IMAGE: &str = "#!/usr/bin/env python3\nFROM python:3.13\nRUN apt-get install curl\n";
+    const MAKE: &str = "#!/bin/bash\nall:\n\techo   $$HOME\n";
+    const SCONS: &str = "#!/usr/bin/env python\nenv  =  Environment()\n";
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    for (name, text) in [
+        ("Dockerfile", IMAGE),
+        ("Makefile", MAKE),
+        ("SConstruct", SCONS),
+    ] {
+        std::fs::write(root.join(name), text).unwrap();
+    }
+    let output = command(root, &["fmt"]).output().unwrap();
+    assert!(output.status.success(), "{}", shown(&output));
+    assert_eq!(read(root, "Dockerfile"), IMAGE);
+    assert_eq!(read(root, "Makefile"), MAKE);
+    assert_eq!(read(root, "SConstruct"), SCONS);
+    let linted = found(root, &["lint", "--format", "json"]);
+    assert!(
+        linted
+            .iter()
+            .all(|(path, rule)| path != "SConstruct" && !rule.starts_with("ruff/")),
+        "{linted:?}"
+    );
+    assert!(has(&linted, "Dockerfile", "hadolint/DL3008"), "{linted:?}");
+}
