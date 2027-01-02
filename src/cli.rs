@@ -102,7 +102,7 @@ enum Command {
         args: Vec<OsString>,
     },
     #[command(
-        about = "Find misspelled words, honoring the project's typos config (_typos.toml, typos.toml, .typos.toml or [tool.typos]). `--fix` corrects comments and prose, never names or strings"
+        about = "Find misspelled words, honoring [spell] in rasp.toml, or else the project's typos config (_typos.toml, typos.toml, .typos.toml or [tool.typos]). `--fix` corrects comments and prose, never names or strings"
     )]
     Spell(CheckArgs),
     #[command(
@@ -200,7 +200,7 @@ enum Command {
         command: hooks::HooksCommand,
     },
     #[command(
-        about = "Import the settings of knip, depcheck, typos, actionlint, ESLint, Black, isort and Flake8 into the configs rasp reads"
+        about = "Import the settings of knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort and Flake8 into the configs rasp reads"
     )]
     Config {
         #[command(subcommand)]

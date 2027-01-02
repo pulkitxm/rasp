@@ -123,6 +123,38 @@ fn the_help_says_which_options_are_only_for_ruff() {
 }
 
 #[test]
+fn the_help_of_config_names_every_tool_it_imports() {
+    let dir = tempfile::tempdir().unwrap();
+    let git = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir.path())
+        .status()
+        .unwrap();
+    assert!(git.success());
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["config", "migrate"])
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    let told = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned();
+    let (_, told) = told.split_once("Found no ").unwrap();
+    let (names, _) = told.split_once(" config to migrate").unwrap();
+    let names = names.replace(" or ", " and ");
+    let help = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["config", "--help"])
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    let help = String::from_utf8(help.stdout).unwrap();
+    for page in [help, text("site/src/pages/docs/overview.astro")] {
+        let words: Vec<&str> = page.split_whitespace().collect();
+        let sentence = format!("settings of {names}");
+        assert!(words.join(" ").contains(&sentence), "{sentence}");
+    }
+}
+
+#[test]
 fn the_help_says_what_happens_without_a_list() {
     let agents = option("init", "--agents");
     assert!(agents.contains("config file or directory"), "{agents}");
