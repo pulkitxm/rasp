@@ -16796,6 +16796,7 @@ class = "tool failure"
 command = "lint"
 tools = ["clippy"]
 files = [
+  "brush_splat/Cargo.toml",
   "brush_splat/crates/brush-android/Cargo.toml",
   "brush_splat/crates/brush-dataset/Cargo.toml",
   "brush_splat/crates/brush-desktop/Cargo.toml",
