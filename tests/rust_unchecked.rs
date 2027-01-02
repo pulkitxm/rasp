@@ -2854,6 +2854,7 @@ fn clippy_settings_that_come_after_the_first_run_are_read() {
 #[cfg(unix)]
 #[test]
 fn a_rust_file_that_was_replaced_by_one_with_an_older_time_is_read_again() {
+    const USER: &str = "pub use a::own::one as first;\n";
     let members = "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n";
     let user = package("b", "[dependencies]\na = { path = \"../a\" }\n");
     let project = Project::of(&[
@@ -2862,7 +2863,7 @@ fn a_rust_file_that_was_replaced_by_one_with_an_older_time_is_read_again() {
         ("a/src/lib.rs", "pub mod own;\n".to_owned()),
         ("a/src/own.rs", ONE.to_owned()),
         ("b/Cargo.toml", user),
-        ("b/src/lib.rs", "pub use a::own::one;\n".to_owned()),
+        ("b/src/lib.rs", USER.to_owned()),
     ]);
     let hour = std::time::Duration::from_secs(3600);
     let write = |name: &str, text: &str| {
@@ -2882,10 +2883,10 @@ fn a_rust_file_that_was_replaced_by_one_with_an_older_time_is_read_again() {
         let report = project.lint(&[]);
         assert!(report.rules.is_empty(), "{:?}", report.rules);
         assert_eq!(report.code, Some(0), "{:?}", report.failed);
-        write("b/src/lib.rs", EQUAL);
+        write("b/src/lib.rs", &format!("{EQUAL}{USER}"));
         let report = project.lint(&[]);
         assert_eq!(report.rules, ["b/src/lib.rs:2 clippy/eq_op"]);
-        write("b/src/lib.rs", ONE);
+        write("b/src/lib.rs", USER);
         assert_eq!(project.lint(&[]).code, Some(0));
     }
 }
