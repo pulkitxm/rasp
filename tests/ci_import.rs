@@ -3688,3 +3688,13 @@ fn another_shell_is_named_whole() {
     let (_, said) = imported("      - shell: script -q -c \"bash {0}\"\n        run: cargo test\n");
     assert!(said.contains("runs in another shell, `script -q"), "{said}");
 }
+
+#[test]
+fn says_nothing_about_the_checkout_of_a_job_that_is_left_out() {
+    for (run, is_said) in [("cargo test", true), ("./tools/missing.sh", false)] {
+        let (_, said) = imported(&format!(
+            "      - uses: actions/checkout@v4\n        with:\n          ref: main\n      - run: {run}\n"
+        ));
+        assert_eq!(said.contains("unit checks out main"), is_said, "{said}");
+    }
+}

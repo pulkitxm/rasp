@@ -522,6 +522,10 @@ impl Reader<'_> {
             }
         }
         if kept.is_empty() {
+            let of_this_job = format!("{shown} checks out ");
+            self.found
+                .notes
+                .retain(|note| !note.starts_with(&of_this_job));
             let is_explained = self.found.left_out.iter().any(|item| item.job == shown);
             if !is_explained {
                 self.found
