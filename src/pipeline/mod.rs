@@ -6,6 +6,7 @@ pub(crate) mod graph;
 pub(crate) mod init;
 mod kept;
 mod machine;
+mod own;
 mod programs;
 mod report;
 mod scene;
@@ -39,6 +40,7 @@ use self::exec::Finished;
 use self::graph::Node;
 pub(crate) use self::graph::{Graph, validate};
 use self::kept::{Hashes, Steps};
+use self::own::Own;
 use self::scene::{Look, Scene, Witness};
 use self::secrets::Secrets;
 pub(crate) use self::serve::Servers;
@@ -550,6 +552,14 @@ fn step_of(node: &Node) -> Option<Step> {
     node.spec.step.filter(|_| node.spec.run.is_none())
 }
 
+fn steps_behind<'a>(node: &'a Node, own: Option<&'a Own>) -> Vec<(Step, &'a Node)> {
+    let step = step_of(node).map(|step| (step, node));
+    let own = own.into_iter().flat_map(|own| &own.steps);
+    step.into_iter()
+        .chain(own.map(|(step, node)| (*step, node)))
+        .collect()
+}
+
 fn reads_sql(node: &Node) -> bool {
     node.spec.step.is_some_and(step::has_signs)
 }
@@ -628,7 +638,7 @@ type Read = (Arc<Hashed>, Arc<Content>);
 fn of_the_machine(
     cache: &Cache,
     loaded: &Loaded,
-    node: &Node,
+    (node, own): (&Node, Option<&Own>),
     content: &Content,
     upstream: &[Read],
 ) -> Option<String> {
@@ -639,7 +649,7 @@ fn of_the_machine(
     let read: Vec<(&Path, &Content)> = std::iter::once((node.dir.as_path(), content))
         .chain(beyond)
         .collect();
-    Some(machine::fingerprint(cache, loaded, node, &read))
+    Some(machine::fingerprint(cache, loaded, node, own, &read))
 }
 
 fn node_key(
@@ -695,10 +705,18 @@ fn node_key(
     let signs = reads_sql(node)
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
-    let around = step
-        .map(|step| around_step(node, step, ring.loaded, &content.files, hashes))
-        .transpose()?;
-    let compared = compared(node, ring.loaded, &content)?;
+    let own = Own::of(node, ring.loaded, &content.files);
+    let mut around = Vec::new();
+    for (step, node) in steps_behind(node, own.as_ref()) {
+        around.extend(around_step(
+            node,
+            step,
+            ring.loaded,
+            &content.files,
+            hashes,
+        )?);
+        around.extend(compared(node, ring.loaded, &content)?);
+    }
     Ok(Some(cache::key(&KeyParts {
         node,
         dep_keys,
@@ -716,12 +734,11 @@ fn node_key(
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(fingerprint)
             .chain(signs)
-            .chain(around.into_iter().flatten())
-            .chain(compared)
+            .chain(around)
             .chain(of_the_machine(
                 ring.cache,
                 ring.loaded,
-                node,
+                (node, own.as_ref()),
                 &content,
                 &upstream,
             ))
@@ -1256,21 +1273,24 @@ impl Scheduler<'_> {
                 !name.is_ok_and(|name| own.file(&name.to_string_lossy().replace('\\', "/")))
             });
         others.extend(scene::looks(made.cloned()));
-        let around =
-            step_of(node).map(|step| step::files_around(node, step, self.loaded, &content.files));
-        let compared = compared_files(node, self.loaded, &content);
-        let (Ok(around), Ok(compared)) = (around.transpose(), compared) else {
-            self.remember(index, None);
-            return Ok(());
-        };
-        let beside = global_files(node)
-            .into_iter()
-            .chain(around.into_iter().flatten());
-        others.extend(scene::looks(beside.map(|(_, path)| path).chain(compared)));
-        let own = (&wanted, &content);
-        let named = Beyond::of((index, node), self.loaded, own, &mut self.hashes, false)?;
+        let own = Own::of(node, self.loaded, &content.files);
+        let mut beside = global_files(node);
+        let mut beyond = Vec::new();
+        for (step, node) in steps_behind(node, own.as_ref()) {
+            let around = step::files_around(node, step, self.loaded, &content.files);
+            let compared = compared_files(node, self.loaded, &content);
+            let (Ok(around), Ok(compared)) = (around, compared) else {
+                self.remember(index, None);
+                return Ok(());
+            };
+            beside.extend(around);
+            others.extend(scene::looks(compared));
+            beyond.extend(Hashed::around(node, self.loaded, &content.files));
+        }
+        others.extend(scene::looks(beside.into_iter().map(|(_, path)| path)));
+        let read = (&wanted, &content);
+        let named = Beyond::of((index, node), self.loaded, read, &mut self.hashes, false)?;
         others.extend(scene::looks(named.files));
-        let beyond = Hashed::around(node, self.loaded, &content.files);
         let top = node.workspace.as_deref();
         let top = top.filter(|_| !node.upstream.is_empty());
         let scene = self.witness.begin(&node.dir, top, content, reads, others);

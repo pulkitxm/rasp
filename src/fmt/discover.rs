@@ -1441,6 +1441,55 @@ pub(crate) fn prettier_value(path: &Path) -> Result<Option<Value>> {
     }))
 }
 
+pub(crate) fn may_start_node_for(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    if !PRETTIER_FILES.contains(&name) && !OXFMT_FILES.contains(&name) {
+        return false;
+    }
+    let (_, end) = name.rsplit_once('.').unwrap_or_default();
+    if matches!(end, "js" | "cjs" | "mjs" | "ts" | "cts" | "mts") {
+        return !is_read_without_node(path, None);
+    }
+    let Ok(text) = crate::engine::read_text(path) else {
+        return true;
+    };
+    let is_a_manifest = name.starts_with("package.");
+    if is_a_manifest && !text.contains("prettier") || name.starts_with(".oxfmtrc") {
+        return false;
+    }
+    let value: Option<Value> = serde_yaml_ng::from_str(&text).ok();
+    let value = if is_a_manifest {
+        value.and_then(|value| value.get("prettier").cloned())
+    } else {
+        value
+    };
+    value
+        .as_ref()
+        .and_then(Value::as_str)
+        .is_some_and(|shared| !is_read_without_node(path, Some(shared)))
+}
+
+#[cfg(feature = "js")]
+fn is_read_without_node(config: &Path, shared: Option<&str>) -> bool {
+    use super::static_config::{evaluate, evaluate_external};
+    shared
+        .map_or_else(
+            || evaluate(config),
+            |shared| evaluate_external(config, shared),
+        )
+        .is_ok()
+}
+
+#[cfg(not(feature = "js"))]
+fn is_read_without_node(config: &Path, shared: Option<&str>) -> bool {
+    shared.is_some_and(|shared| {
+        shared_config(config.parent().unwrap_or(config), shared)
+            .is_ok_and(|shared| !may_start_node_for(&shared))
+    })
+}
+
 fn read_value(path: &Path) -> Result<Value> {
     let name = path
         .file_name()

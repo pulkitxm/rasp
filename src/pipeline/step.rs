@@ -84,7 +84,7 @@ fn read_variables() -> String {
     format!("{found:?}")
 }
 
-fn programs_of(step: Step, dir: &Path, files: &[String]) -> Names {
+pub(super) fn programs_of(step: Step, dir: &Path, files: &[String]) -> Names {
     let names: &[&str] = match step {
         Step::Audit => &["node", "npm", programs::BROWSERS],
         Step::Deadcode => return std::iter::once("git".to_owned()).collect(),
@@ -187,7 +187,10 @@ pub(super) const fn has_signs(step: Step) -> bool {
     matches!(step, Step::Lint | Step::Fmt)
 }
 
-fn folders_above<'a>(node: &'a Node, loaded: &'a Loaded) -> impl Iterator<Item = &'a Path> {
+pub(super) fn folders_above<'a>(
+    node: &'a Node,
+    loaded: &'a Loaded,
+) -> impl Iterator<Item = &'a Path> {
     let top = up_to_repository(&loaded.root)
         .last()
         .filter(|top| top.join(".git").exists())
