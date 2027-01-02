@@ -401,6 +401,23 @@ fn links_to_headings_of_mdx_are_not_reported() {
 }
 
 #[test]
+fn a_link_with_the_prefix_that_github_gives_a_heading_is_not_reported() {
+    if official().is_none() {
+        return;
+    }
+    let (_dir, root) = project();
+    let text = "[a](#user-content-set-up) [b](#user-content-gone) [c](#gone)\n\n## Set up\n";
+    std::fs::write(root.join("docs/hub.md"), text).unwrap();
+    let (_, messages) = rasp_findings(&root);
+    let mut missing: Vec<&str> = messages
+        .iter()
+        .filter_map(|message| message.strip_prefix("Cannot find fragment: docs/hub.md"))
+        .collect();
+    missing.sort_unstable();
+    assert_eq!(missing, ["#gone", "#user-content-gone"]);
+}
+
+#[test]
 fn links_to_headings_behind_a_byte_order_mark_and_in_a_folder_are_checked() {
     if official().is_none() {
         return;
