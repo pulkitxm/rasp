@@ -100,18 +100,18 @@ pub(super) fn fix_tool() -> Value {
 
 static AUDITS: RwLock<()> = RwLock::new(());
 
-fn patiently<T>(
+pub(super) fn patiently<T>(
     lock: impl Fn() -> TryLockResult<T>,
     cancelled: &AtomicBool,
 ) -> Result<T, ToolError> {
     loop {
+        if cancelled.load(Ordering::Acquire) {
+            return Err(ToolError(CANCELLED.to_owned()));
+        }
         match lock() {
             Ok(held) => return Ok(held),
             Err(TryLockError::Poisoned(left)) => return Ok(left.into_inner()),
-            Err(TryLockError::WouldBlock) if cancelled.load(Ordering::Acquire) => {
-                return Err(ToolError(CANCELLED.to_owned()));
-            }
-            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
         }
     }
 }
