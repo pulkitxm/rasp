@@ -9,7 +9,7 @@ import {
   window,
   workspace,
 } from "vscode";
-import { LanguageClient, State } from "vscode-languageclient/node";
+import { CloseAction, LanguageClient, State } from "vscode-languageclient/node";
 
 const INSTALL_GUIDE = "https://rasp.pulkit.page/docs/";
 
@@ -22,6 +22,7 @@ const messages: LogOutputChannel = Object.create(log, {
 });
 let client: LanguageClient | undefined;
 let last: Promise<void> = Promise.resolve();
+let giveUp = () => {};
 
 export function activate(context: ExtensionContext): Promise<void> {
   context.subscriptions.push(
@@ -42,6 +43,7 @@ export function activate(context: ExtensionContext): Promise<void> {
 }
 
 export function deactivate(): Promise<void> {
+  giveUp();
   return next(stop);
 }
 
@@ -51,6 +53,7 @@ function level(): LogLevel {
 }
 
 function restart(): Promise<void> {
+  giveUp();
   return next(async () => {
     await stop();
     await start();
@@ -64,7 +67,8 @@ function next(step: () => Promise<void>): Promise<void> {
 
 async function start(): Promise<void> {
   const command = workspace.getConfiguration("rasp").get("path", "rasp");
-  const started = new LanguageClient(
+  let isReady = false;
+  const started: LanguageClient = new LanguageClient(
     "rasp",
     "rasp",
     { command, args: ["lsp"] },
@@ -73,11 +77,23 @@ async function start(): Promise<void> {
       outputChannel: log,
       traceOutputChannel: messages,
       initializationFailedHandler: () => false,
+      errorHandler: {
+        error: (...failure) => usual.error(...failure),
+        closed: () =>
+          isReady && client === started
+            ? usual.closed()
+            : { action: CloseAction.DoNotRestart, handled: true },
+      },
     },
   );
+  const usual = started.createDefaultErrorHandler();
   client = started;
+  const isGivenUp = new Promise<void>((resolve) => {
+    giveUp = resolve;
+  });
   try {
-    await started.start();
+    await Promise.race([started.start(), isGivenUp]);
+    isReady = started.state === State.Running;
   } catch (error) {
     client = undefined;
     log.error(String(error));
@@ -92,6 +108,7 @@ async function stop(): Promise<void> {
     if (running?.state === State.Running) {
       await running.stop();
     }
+    running?.serverProcess?.kill();
     await running?.dispose();
   } catch (error) {
     log.warn(String(error));
