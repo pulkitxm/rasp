@@ -424,6 +424,24 @@ struct Where {
 }
 
 impl Where {
+    fn inside(&self, blocks: Vec<Block>) -> (Vec<Block>, BTreeSet<String>) {
+        if self.scopes.is_empty() {
+            return (blocks, BTreeSet::new());
+        }
+        let mut inside: Vec<Block> = Vec::new();
+        let mut unclear = BTreeSet::new();
+        for block in blocks {
+            for scope in &self.scopes {
+                let (both, unknown) = block.within(scope);
+                unclear.extend(unknown);
+                if !both.files.is_empty() && !inside.contains(&both) {
+                    inside.push(both);
+                }
+            }
+        }
+        (inside, unclear)
+    }
+
     fn read(config: &Json, is_linting: bool, is_sorting: bool) -> Self {
         let of_files = Places::read(config.get("files"));
         let of_linter = Places::read(config.get("linter").filter(|_| is_linting));
@@ -488,9 +506,16 @@ fn table(config: &Json, project: &Project, places: &Where, source: &mut Source) 
     let own = config.get("overrides").and_then(Json::as_array);
     for (at, item) in own.into_iter().flatten().enumerate() {
         let item_places = Places::read(Some(item));
-        let blocks = item_places.blocks();
+        let (blocks, unclear) = places.inside(item_places.blocks());
         if blocks.is_empty() {
             continue;
+        }
+        if !unclear.is_empty() {
+            let unclear = unclear.into_iter().collect::<Vec<_>>().join(", ");
+            source.lost(
+                format!("overrides[{at}].includes {unclear}"),
+                "its rules are on, and they also reach files that linter.includes leaves out",
+            );
         }
         let mut merged = base.clone();
         let place = format!("overrides[{at}].");

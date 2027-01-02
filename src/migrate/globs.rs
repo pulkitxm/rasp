@@ -67,6 +67,77 @@ fn with_what_is_below(glob: String) -> Vec<String> {
     vec![glob, below]
 }
 
+enum Both {
+    Glob(String),
+    Nothing,
+    Unclear,
+}
+
+fn folder_of(glob: &str) -> Option<&str> {
+    let folder = glob.strip_suffix("/**")?;
+    let is_plain = !folder.contains(['*', '?', '[', '{', '!']) && !folder.starts_with('.');
+    (is_plain && !folder.is_empty()).then_some(folder)
+}
+
+fn in_folder(glob: &str, folder: &str) -> Both {
+    if glob.starts_with("**/") {
+        return Both::Glob(format!("{folder}/{glob}"));
+    }
+    if glob.starts_with("./") {
+        return Both::Nothing;
+    }
+    let mut own = glob.split('/');
+    for part in folder.split('/') {
+        match own.next() {
+            Some(name) if name == part => {}
+            Some(name) if !name.contains(['*', '?', '[', '{', '\\']) => return Both::Nothing,
+            _ => return Both::Unclear,
+        }
+    }
+    match own.next() {
+        Some(_) => Both::Glob(glob.to_owned()),
+        None => Both::Nothing,
+    }
+}
+
+fn in_both(left: &str, right: &str) -> Both {
+    if left == right || right == ALL {
+        return Both::Glob(left.to_owned());
+    }
+    if left == ALL {
+        return Both::Glob(right.to_owned());
+    }
+    for (glob, other) in [(left, right), (right, left)] {
+        if let Some(folder) = folder_of(other) {
+            let both = in_folder(glob, folder);
+            if !matches!(both, Both::Unclear) {
+                return both;
+            }
+        }
+    }
+    Both::Unclear
+}
+
+impl Block {
+    pub(super) fn within(&self, outer: &Self) -> (Self, Vec<String>) {
+        let mut files = Vec::new();
+        let mut unclear = Vec::new();
+        for glob in &self.files {
+            for other in &outer.files {
+                match in_both(glob, other) {
+                    Both::Glob(both) => files.push(both),
+                    Both::Nothing => {}
+                    Both::Unclear => unclear.push(glob.clone()),
+                }
+            }
+        }
+        unclear.dedup();
+        files.extend(unclear.iter().cloned());
+        let exclude = [self.exclude.as_slice(), &outer.exclude].concat();
+        (Self { files, exclude }, unclear)
+    }
+}
+
 impl Places {
     pub(super) fn read(place: Option<&Json>) -> Self {
         let listed = |key: &str| {
@@ -216,6 +287,32 @@ mod tests {
         let list = places(&json!({ "ignore": ["gen", "*.min.js"] }));
         assert!(list.only_leaves_out());
         assert_eq!(list.ignored(), ["**/gen", "**/gen/**", "**/*.min.js"]);
+    }
+
+    #[test]
+    fn a_block_inside_of_another_reaches_only_the_files_of_both() {
+        let block = |files: &[&str], exclude: &[&str]| Block {
+            files: files.iter().map(|glob| (*glob).to_owned()).collect(),
+            exclude: exclude.iter().map(|glob| (*glob).to_owned()).collect(),
+        };
+        let outer = block(&["src/**"], &["src/gen/**"]);
+        for (own, both) in [
+            ("**/*.test.ts", &["src/**/*.test.ts"][..]),
+            ("src/a/**", &["src/a/**"]),
+            ("src/a.ts", &["src/a.ts"]),
+            ("**/*", &["src/**"]),
+            ("tests/**", &[]),
+            ("./*.ts", &[]),
+        ] {
+            let (found, unclear) = block(&[own], &["b.ts"]).within(&outer);
+            assert_eq!(found, block(both, &["b.ts", "src/gen/**"]), "{own}");
+            assert!(unclear.is_empty(), "{own}");
+        }
+        let (found, _) = block(&["src/**"], &[]).within(&block(&["src/a/**", "lib/**"], &[]));
+        assert_eq!(found, block(&["src/a/**"], &[]));
+        let (found, unclear) = block(&["*/a.ts"], &[]).within(&outer);
+        assert_eq!(found.files, ["*/a.ts"]);
+        assert_eq!(unclear, ["*/a.ts"]);
     }
 
     #[test]
