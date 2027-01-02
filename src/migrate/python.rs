@@ -241,7 +241,6 @@ pub(crate) fn exclude_globs(pattern: &str) -> Option<Vec<String>> {
 }
 
 fn exclude_glob(regex: &str) -> Option<String> {
-    const JOINTS: [char; 2] = ['_', '-'];
     let body = regex.strip_prefix('^').unwrap_or(regex);
     let is_at_the_top = body.len() < regex.len();
     let end = body.strip_suffix('$').unwrap_or(body);
@@ -256,22 +255,15 @@ fn exclude_glob(regex: &str) -> Option<String> {
     {
         return None;
     }
-    let is_open_before = !is_at_the_top && !body.starts_with('/');
-    let is_open_after = end.len() == body.len() && !end.ends_with('/');
-    let goes_on = is_open_after && plain.ends_with(JOINTS);
-    if is_at_the_top && goes_on {
-        return None;
-    }
-    let is_a_part = goes_on || (is_open_before && plain.starts_with(JOINTS));
-    if !is_a_part && !regex.contains(['\\', '$']) {
-        return Some(plain);
-    }
-    let before = if is_open_before { "*" } else { "" };
-    let after = if is_open_after && !is_at_the_top {
-        "*"
-    } else {
-        ""
+    let before = match (body.starts_with('/'), is_at_the_top) {
+        (true, true) => "./",
+        (true, false) if plain.contains('/') => "**/",
+        (true, false) => "",
+        (false, true) => return None,
+        (false, false) => "*",
     };
+    let is_open_after = end.len() == body.len() && !end.ends_with('/');
+    let after = if is_open_after { "*" } else { "" };
     Some(format!("{before}{plain}{after}"))
 }
 
@@ -954,9 +946,9 @@ mod tests {
         assert_eq!(
             exclude_globs("/(\n  \\.eggs  # eggs\n  | build\n  | migrations/generated\n)/\n")
                 .unwrap(),
-            [".eggs", "build", "migrations/generated"]
+            [".eggs", "build", "**/migrations/generated"]
         );
-        assert_eq!(exclude_globs("^/docs/").unwrap(), ["docs"]);
+        assert_eq!(exclude_globs("^/docs/").unwrap(), ["./docs"]);
         assert!(exclude_globs(".*_pb2\\.py").is_none());
     }
 
@@ -967,15 +959,25 @@ mod tests {
             ("\\.pyi$", &["*.pyi"]),
             ("gen_", &["*gen_*"]),
             ("/gen_", &["gen_*"]),
-            ("generated", &["generated"]),
-            ("(build|dist)", &["build", "dist"]),
+            ("generated", &["*generated*"]),
+            ("(build|dist)", &["*build*", "*dist*"]),
+            ("docs/conf\\.py$", &["*docs/conf.py"]),
             ("/(build/|a_pb2\\.py$)", &["build", "a_pb2.py"]),
             ("/build/|_pb2\\.py$", &["build", "*_pb2.py"]),
-            ("(/build/|^/setup\\.py$)", &["build", "setup.py"]),
+            ("(/build/|^/setup\\.py$)", &["build", "./setup.py"]),
+            ("^/(docs|a-b)/", &["./docs", "./a-b"]),
+            ("^/gen_", &["./gen_*"]),
+            ("^/docs", &["./docs*"]),
         ] {
             assert_eq!(exclude_globs(regex).unwrap(), globs, "{regex}");
         }
-        for regex in ["^/gen_", "build|(docs|site)/", "/((a|b)/|c)", ")a("] {
+        for regex in [
+            "^docs/",
+            "gen_[0-9]",
+            "build|(docs|site)/",
+            "/((a|b)/|c)",
+            ")a(",
+        ] {
             assert_eq!(exclude_globs(regex), None, "{regex}");
         }
     }
