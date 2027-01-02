@@ -1586,7 +1586,9 @@ impl Scheduler<'_> {
                 continue;
             };
             for (at, (folder, _)) in scenes.enumerate() {
-                _ = wanted.entry(folder).or_insert((node, at == 0));
+                if at == 0 || folder.takes_ignored {
+                    _ = wanted.entry(folder).or_insert((node, at == 0));
+                }
             }
         }
         if wanted.len() < WORTH_MANY_THREADS || !rasp_write::has_workers() {
