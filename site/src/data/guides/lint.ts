@@ -367,7 +367,7 @@ const guide: CommandGuide = {
               ],
               [
                 "A `for` loop that is a `while` loop",
-                "`biome/use-while`. It is one of the rules that rasp took over from Biome. Each of them is off until you name it, and naming it is enough: `plugins` needs no entry. `rasp explain biome/use-while` says where to read about one.",
+                '`biome/use-while`. It is one of the rules that rasp took over from Biome. Each of them is off until you name it, and naming it is enough: `plugins` needs no entry. `rasp explain biome/use-while` says where to read about one. Some of them report less than Biome 2.6.4 or repair less, where the code is right or the fix would break it, such as `"use strict"` in a CommonJS file or a function that is called with `new`. [DIVERGENCES.md](https://github.com/pulkitxm/rasp/blob/main/DIVERGENCES.md) lists each case.',
               ],
               [
                 "`filter(…)[0]` instead of `find(…)`",
