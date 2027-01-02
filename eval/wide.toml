@@ -27096,3 +27096,59 @@ tools = ["lint"]
 files = ["clients/.oxlintrc.json"]
 message = "in a run that starts in its folder"
 reason = "The folder has its own configuration of oxlint with options that only count in a run that starts there. rasp checks the files with the rest of it and calls the run incomplete, because these options would have made it stricter"
+
+[[known]]
+repo = "FLEXTool/FLEX"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 3
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "Predidit/Kazumi"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/closure_parameter_position"
+count = 4
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "Predidit/Kazumi"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 3
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "SDWebImage/SDWebImage"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 2
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "actions/runner-images"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 2
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "bazelbuild/rules_apple"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 1
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "bazelbuild/rules_apple"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 5
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
