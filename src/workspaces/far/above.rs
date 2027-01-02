@@ -234,7 +234,9 @@ impl Reader<'_> {
             return known;
         }
         let loaded = detect::declares(folder).then(|| {
-            Arc::new(Workspace::at(folder.to_path_buf()).map_err(|error| format!("{error:#}")))
+            Arc::new(
+                Workspace::rooted_at(folder.to_path_buf()).map_err(|error| format!("{error:#}")),
+            )
         });
         drop(self.known.memory(|memory| {
             memory

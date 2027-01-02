@@ -52,10 +52,10 @@ pub(crate) struct Workspace {
 
 impl Workspace {
     pub(crate) fn load(start: &Path) -> Result<Self> {
-        Self::at(detect::find_root(start)?)
+        Self::rooted_at(detect::find_root(start)?)
     }
 
-    pub(crate) fn at(root: PathBuf) -> Result<Self> {
+    pub(crate) fn rooted_at(root: PathBuf) -> Result<Self> {
         let found = detect::scan(&root)?;
         Ok(Self::build(root, found))
     }

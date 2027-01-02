@@ -46,7 +46,7 @@ struct Place {
 type Places = BTreeMap<PathBuf, Place>;
 
 fn places(root: &Path) -> Option<Places> {
-    let workspace = Workspace::at(root.to_path_buf()).ok()?;
+    let workspace = Workspace::rooted_at(root.to_path_buf()).ok()?;
     let mut upstream = workspace.upstream();
     let packages = workspace.packages.iter();
     let places = packages
