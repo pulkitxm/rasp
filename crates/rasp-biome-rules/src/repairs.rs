@@ -284,6 +284,7 @@ mod tests {
                 "noUselessElse",
                 "function f() { if (a) { return 1; } else { b(); } }\n",
             ),
+            ("noProcessGlobal", "a(process.argv);\n"),
         ] {
             growth::in_a_straight_line(
                 name,
@@ -295,6 +296,33 @@ mod tests {
                     assert!(found.iter().all(|problem| problem.fix.is_some()));
                 },
             );
+        }
+    }
+
+    #[test]
+    fn an_import_that_many_findings_share_is_the_one_that_each_would_add() {
+        let path = Utf8Path::new("a.js");
+        let source = source_of(path).unwrap();
+        for text in [
+            "a(process.b, process);\nglobalThis.process;\nexport default process.c;\n",
+            "a(process.b);\nimport d from \"d\";\n// c\nprocess.e;\nimport \"f\";\nprocess.g(process.h);\n",
+            "// c\n\nprocess.b;\n{ process.c; }\n",
+        ] {
+            let root = crate::parsed(text, source).unwrap();
+            let repairs = repairs_of("noProcessGlobal", &root, path, source);
+            let mut alone: Vec<_> = changes_by(text, root.syntax(), repairs, usize::MAX)
+                .into_iter()
+                .map(|(_, change)| change.unwrap())
+                .collect();
+            let found = crate::problems(text, source, path, "noProcessGlobal", &json!({})).unwrap();
+            let mut shared: Vec<_> = found
+                .into_iter()
+                .filter_map(|problem| problem.fix)
+                .collect();
+            alone.sort_by_key(|change| (change.start, change.end));
+            shared.sort_by_key(|change| (change.start, change.end));
+            assert!(alone.len() > 1, "{text}");
+            assert_eq!(shared, alone, "{text}");
         }
     }
 }

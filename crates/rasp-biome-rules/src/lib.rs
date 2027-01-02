@@ -31,7 +31,9 @@ use biome_analyze::{
 use biome_aria::AriaRoles;
 use biome_diagnostics::{Diagnostic, PrintDescription};
 use biome_js_parser::{JsParserOptions, Parse};
-use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxNode, JsSyntaxToken};
+use biome_js_syntax::{
+    AnyJsModuleItem, AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxNode, JsSyntaxToken,
+};
 use biome_languages::javascript::{JsEmbeddingKind, LanguageVariant, ModuleKind};
 use biome_package::PackageType;
 use biome_rowan::{
@@ -39,6 +41,7 @@ use biome_rowan::{
     TextRange, TextSize,
 };
 use camino::Utf8Path;
+use rustc_hash::FxHashMap;
 use serde_json::Value;
 
 use crate::repairs::Repair;
@@ -383,25 +386,32 @@ fn drop_unreadable_fixes(
     source: JsFileSource,
     found: &mut [Problem],
 ) {
-    let mut left: Vec<&mut Problem> = found.iter_mut().filter(|one| one.fix.is_some()).collect();
-    left.sort_by_key(|one| one.fix.as_ref().map(|fix| (fix.start, fix.end)));
+    let mut problems: Vec<&mut Problem> =
+        found.iter_mut().filter(|one| one.fix.is_some()).collect();
+    problems.sort_by_key(|one| one.fix.as_ref().map(|fix| (fix.start, fix.end)));
+    let mut left: Vec<&mut [&mut Problem]> = problems
+        .chunk_by_mut(|one, next| one.fix == next.fix)
+        .collect();
+    let of = |same: &[&mut Problem]| same.first().and_then(|one| one.fix.clone());
     while !left.is_empty() {
         let mut end = None;
-        let (apart, overlapping): (Vec<_>, Vec<_>) = left.into_iter().partition(|one| {
-            let fix = one.fix.as_ref();
-            let is_apart = fix.is_some_and(|fix| end.is_none_or(|end| fix.start > end));
-            if is_apart {
-                end = fix.map(|fix| fix.end);
-            }
-            is_apart
+        let mut changes = Vec::new();
+        let (apart, overlapping): (Vec<_>, Vec<_>) = left.into_iter().partition(|same| {
+            let Some(fix) = of(same).filter(|fix| end.is_none_or(|end| fix.start > end)) else {
+                return false;
+            };
+            end = Some(fix.end);
+            changes.push(fix);
+            true
         });
-        let changes: Vec<&Change> = apart.iter().filter_map(|one| one.fix.as_ref()).collect();
-        if read_as(&with_changes(text, &changes), source).has_errors() {
-            for one in apart {
-                one.fix = one
-                    .fix
-                    .take()
-                    .filter(|fix| still_parses(text, root, fix, source));
+        let together: Vec<&Change> = changes.iter().collect();
+        if read_as(&with_changes(text, &together), source).has_errors() {
+            for (same, fix) in apart.into_iter().zip(&changes) {
+                if !still_parses(text, root, fix, source) {
+                    for one in same {
+                        one.fix = None;
+                    }
+                }
             }
         }
         left = overlapping;
@@ -439,6 +449,17 @@ fn as_its_package_says(text: &str, source: JsFileSource, path: &Utf8Path) -> JsF
     }
 }
 
+const ADDS_AN_IMPORT: &str = "noProcessGlobal";
+
+fn starts_of_imports(root: &AnyJsRoot) -> Vec<usize> {
+    root.as_js_module()
+        .into_iter()
+        .flat_map(|module| module.items())
+        .filter(|item| matches!(item, AnyJsModuleItem::JsImport(_)))
+        .map(|item| item.syntax().text_trimmed_range().start().into())
+        .collect()
+}
+
 pub fn problems(
     text: &str,
     source: JsFileSource,
@@ -458,6 +479,9 @@ pub fn problems(
     let category = format!("lint/{}/{}", rule.group(), rule.rule_name());
     let mut found = Vec::new();
     let mut repairs = Vec::new();
+    let imports = (rule.rule_name() == ADDS_AN_IMPORT).then(|| starts_of_imports(&root));
+    let mut added = FxHashMap::default();
+    let mut same = Vec::new();
     analyzed(&root, source, path, rule, options, |signal| {
         let is_of_rule = signal.diagnostic().is_some_and(|diagnostic| {
             diagnostic
@@ -470,7 +494,16 @@ pub fn problems(
         let Some(problem) = problem(signal, None) else {
             return;
         };
-        if let Some(action) = signal.actions(ActionFilter::rule_fix()).next() {
+        let place = imports
+            .as_ref()
+            .filter(|_| text.get(problem.start..problem.end) == Some("process"))
+            .map(|starts| starts.partition_point(|start| *start < problem.start));
+        if let Some(first) = place.and_then(|place| added.get(&place)) {
+            same.push((found.len(), *first));
+        } else if let Some(action) = signal.actions(ActionFilter::rule_fix()).next() {
+            if let Some(place) = place {
+                _ = added.insert(place, found.len());
+            }
             let span = signal.diagnostic().and_then(|told| told.get_span());
             repairs.push(Repair {
                 problem: found.len(),
@@ -485,6 +518,12 @@ pub fn problems(
     for (at, change) in repairs::changes(text, root.syntax(), repairs) {
         if let Some(problem) = found.get_mut(at) {
             problem.fix = change;
+        }
+    }
+    for (at, first) in same {
+        let fix = found.get(first).and_then(|problem| problem.fix.clone());
+        if let Some(problem) = found.get_mut(at) {
+            problem.fix = fix;
         }
     }
     drop_unreadable_fixes(text, root.syntax(), source, &mut found);
