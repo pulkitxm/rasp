@@ -1,5 +1,6 @@
 use std::borrow::Cow;
-use std::collections::HashSet;
+
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -37,7 +38,7 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) {
     if !language.is_example_group_with_body(node) {
         return;
     }
-    let mut names = HashSet::new();
+    let mut names = FxHashSet::default();
     for child in body_statements(node) {
         if let Some(name) = setup_name(language, child)
             && !names.insert(name.clone())

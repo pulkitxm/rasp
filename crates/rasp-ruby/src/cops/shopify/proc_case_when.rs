@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -26,7 +26,7 @@ enum Condition {
     Other,
 }
 
-type Constants<'a> = HashMap<&'a str, Condition>;
+type Constants<'a> = FxHashMap<&'a str, Condition>;
 
 #[derive(Default)]
 struct ProcCaseWhen<'a> {
@@ -51,11 +51,14 @@ fn condition(node: Node<'_>, constants: &Constants<'_>) -> Condition {
 }
 
 fn constants<'a>(cx: &Cx<'a>) -> Constants<'a> {
-    let mut found = Constants::new();
+    let mut found = Constants::default();
     let nodes = cx.file.root.into_iter().flat_map(Node::each_node);
     for constant in nodes.filter(|node| node.is(Kind::Casgn)) {
         if let Some(value) = constant.node(2) {
-            found.insert(constant.short_name(), condition(value, &Constants::new()));
+            found.insert(
+                constant.short_name(),
+                condition(value, &Constants::default()),
+            );
         }
     }
     found

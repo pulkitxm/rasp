@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use super::lost_comments::has_comment_inside;
 use super::rbs_comment::{is_attribute, signatures_before};
@@ -19,7 +19,7 @@ pub static COP: CopDef = CopDef {
     make: |cx| {
         Box::new(EnforceSignatures {
             placeholders: Placeholders::new(cx),
-            signatures: HashMap::new(),
+            signatures: FxHashMap::default(),
             short_form: ShortForm::default(),
         })
     },
@@ -30,7 +30,7 @@ const SCOPES: &[Kind] = &[Kind::Begin, Kind::Block, Kind::Class, Kind::Module];
 
 struct EnforceSignatures<'a> {
     placeholders: Placeholders,
-    signatures: HashMap<Option<u32>, Vec<Node<'a>>>,
+    signatures: FxHashMap<Option<u32>, Vec<Node<'a>>>,
     short_form: ShortForm,
 }
 

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -18,7 +18,7 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct BisectedAttrAccessor<'a> {
-    rewrites: HashMap<u32, Vec<Vec<Rewrite<'a>>>>,
+    rewrites: FxHashMap<u32, Vec<Vec<Rewrite<'a>>>>,
 }
 
 struct Rewrite<'a> {

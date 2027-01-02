@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -22,7 +22,7 @@ const MATCHERS: &[&str] = &[
 
 struct DiscardedMatcher {
     custom: Vec<String>,
-    examples_with_matchers: HashMap<u32, bool>,
+    examples_with_matchers: FxHashMap<u32, bool>,
 }
 
 fn is_discarded(language: &Language, mut node: Node<'_>) -> bool {
@@ -50,7 +50,7 @@ impl DiscardedMatcher {
     fn new(cx: &Cx<'_>) -> Self {
         Self {
             custom: cx.config.strings("CustomMatcherMethods"),
-            examples_with_matchers: HashMap::new(),
+            examples_with_matchers: FxHashMap::default(),
         }
     }
 

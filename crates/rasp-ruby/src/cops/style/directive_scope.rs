@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::comment_config::statement_scope_after;
 use crate::cop::{Cop, CopDef, Cx};
@@ -25,9 +25,9 @@ fn sorted_names<'a>(directive: &Directive<'a>) -> Vec<&'a str> {
 
 #[derive(Default)]
 struct Ranges<'a> {
-    ends: HashMap<Range<'a>, Option<i64>>,
-    ending: HashSet<(&'a str, i64)>,
-    opened: HashSet<(&'a str, Range<'a>)>,
+    ends: FxHashMap<Range<'a>, Option<i64>>,
+    ending: FxHashSet<(&'a str, i64)>,
+    opened: FxHashSet<(&'a str, Range<'a>)>,
 }
 
 impl<'a> Ranges<'a> {

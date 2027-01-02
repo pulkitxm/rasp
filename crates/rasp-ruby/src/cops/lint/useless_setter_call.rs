@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -15,7 +15,7 @@ pub static COP: CopDef = CopDef {
 struct UselessSetterCall;
 
 #[derive(Default)]
-struct LocalObjects<'a>(HashMap<&'a str, bool>);
+struct LocalObjects<'a>(FxHashMap<&'a str, bool>);
 
 fn is_variable_assignment(node: Node<'_>) -> bool {
     node.is_any(&[Kind::Lvasgn, Kind::Ivasgn, Kind::Cvasgn, Kind::Gvasgn])

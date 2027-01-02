@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::kind::Kind;
@@ -8,8 +8,8 @@ pub const VISIBILITIES: [&str; 3] = ["private", "protected", "public"];
 
 #[derive(Debug, Default)]
 pub(crate) struct Visibility {
-    naming: HashMap<(u32, Box<str>), Vec<u32>>,
-    blocks: HashMap<u32, Vec<u32>>,
+    naming: FxHashMap<(u32, Box<str>), Vec<u32>>,
+    blocks: FxHashMap<u32, Vec<u32>>,
 }
 
 impl Visibility {

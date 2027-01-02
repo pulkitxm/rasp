@@ -1,5 +1,6 @@
-use std::collections::HashMap;
 use std::path::Path;
+
+use rustc_hash::FxHashMap;
 
 use super::defaults::{DEFAULTS, plugin};
 use super::environment::Environment;
@@ -149,7 +150,7 @@ fn sure_settings(text: &str) -> Value {
         }
     }
     let mut anchors = String::new();
-    let mut settings = Map::new();
+    let mut settings = Map::default();
     for section in sections {
         let alone = yaml::parse(&section);
         let sure = if alone.is_err() && section.contains('*') {
@@ -245,7 +246,7 @@ pub(super) struct Loader<'a> {
     left_out: Vec<Unsupported>,
     is_lenient: bool,
     open: Vec<String>,
-    finished: HashMap<String, Result<Layer, ConfigError>>,
+    finished: FxHashMap<String, Result<Layer, ConfigError>>,
 }
 
 impl<'a> Loader<'a> {
@@ -263,7 +264,7 @@ impl<'a> Loader<'a> {
             left_out: Vec::new(),
             is_lenient: false,
             open: Vec::new(),
-            finished: HashMap::new(),
+            finished: FxHashMap::default(),
         }
     }
 
@@ -484,7 +485,7 @@ impl<'a> Loader<'a> {
                 format!("{smart}:{first}: `{key}` is concealed by line {second}")
             }));
         match document.value {
-            Value::Nil | Value::Bool(false) => Ok(Map::new()),
+            Value::Nil | Value::Bool(false) => Ok(Map::default()),
             Value::Map(map) => Ok(map),
             _ => Err(invalid(format!("Malformed configuration in {path}"))),
         }
@@ -657,7 +658,7 @@ impl<'a> Loader<'a> {
                     .filter(|mode| mode.truthy())
                     .or_else(|| map.get("inherit_mode"))
                     .and_then(Value::as_map);
-                let mode = with_preview(mode.unwrap_or(&Map::new()), preview);
+                let mode = with_preview(mode.unwrap_or(&Map::default()), preview);
                 merge(section, own, &mode, false)
             }
             Some(_) => {
@@ -845,7 +846,7 @@ impl<'a> Loader<'a> {
         }
         disable_departments(&defaults, &mut config);
         let mode = config.get("inherit_mode").and_then(Value::as_map);
-        let mode = with_preview(mode.unwrap_or(&Map::new()), preview);
+        let mode = with_preview(mode.unwrap_or(&Map::default()), preview);
         Ok(merge(&defaults, &config, &mode, true))
     }
 }
@@ -885,12 +886,12 @@ fn enable_listed(config: Map, base: &Map, defaults: &mut Map) -> Result<Map, Con
             }
         }
     }
-    let mut out = Map::new();
+    let mut out = Map::default();
     for (name, section) in config {
         let Value::Map(section) = section else {
             return Err(invalid(format!("the section {name:?} is not a Hash")));
         };
-        let mut listed = Map::from([("Enabled".to_owned(), Value::Bool(true))]);
+        let mut listed = Map::from_iter([("Enabled".to_owned(), Value::Bool(true))]);
         listed.extend(section);
         out.insert(name, Value::Map(listed));
     }

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::ast::{Child, Node};
 use crate::cop::{Cop, CopDef, Cx};
@@ -16,7 +16,7 @@ pub static COP: CopDef = CopDef {
     make: |_| {
         Box::new(RedundantParentheses {
             pending: Vec::new(),
-            places: HashMap::new(),
+            places: FxHashMap::default(),
         })
     },
     ..CopDef::new("Style/RedundantParentheses")
@@ -24,7 +24,7 @@ pub static COP: CopDef = CopDef {
 
 struct RedundantParentheses<'a> {
     pending: Vec<(Node<'a>, &'static str)>,
-    places: HashMap<u32, usize>,
+    places: FxHashMap<u32, usize>,
 }
 
 fn is_parent<'a>(node: Node<'a>, matches: impl Fn(Node<'a>) -> bool) -> bool {
@@ -211,7 +211,7 @@ fn is_number_after_sign(cx: &Cx<'_>, node: Node<'_>) -> bool {
         && before.trim_end_matches(['(', ' ']).ends_with(['+', '-'])
 }
 
-fn ends_other(verified: &HashSet<u32>, node: Node<'_>) -> bool {
+fn ends_other(verified: &FxHashSet<u32>, node: Node<'_>) -> bool {
     if !node.node(0).is_some_and(has_open_end) {
         return false;
     }
@@ -423,7 +423,7 @@ impl<'a> Cop<'a> for RedundantParentheses<'a> {
         let mut reparse = Reparse::new(str::to_owned, normalize);
         let fix = |fix: &mut Corrector<'a>, node| correct_parentheses(cx, fix, node);
         let nodes = reparse.verified(cx, &nodes, fix);
-        let verified: HashSet<_> = nodes.iter().map(|node| node.id()).collect();
+        let verified: FxHashSet<_> = nodes.iter().map(|node| node.id()).collect();
         for node in nodes {
             let (_, subject) = self.pending[self.places[&node.id()]];
             let message = format!("Don't use parentheses around {subject}.");

@@ -3,7 +3,7 @@ use crate::config::Value;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
 use indexmap::IndexMap;
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Block],
@@ -17,11 +17,11 @@ pub static COP: CopDef = CopDef {
 };
 
 struct SingleLineBlockParams {
-    methods: HashMap<String, Vec<String>>,
+    methods: FxHashMap<String, Vec<String>>,
 }
 
-fn methods(cx: &Cx<'_>) -> HashMap<String, Vec<String>> {
-    let mut out = HashMap::new();
+fn methods(cx: &Cx<'_>) -> FxHashMap<String, Vec<String>> {
+    let mut out = FxHashMap::default();
     let methods = cx.config.get("Methods").and_then(Value::as_array);
     for (name, params) in methods
         .into_iter()

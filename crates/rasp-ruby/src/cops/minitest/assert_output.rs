@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use super::exploration::{assertions, is_test_case};
 use crate::ast::Node;
@@ -13,7 +13,7 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct AssertOutput<'a> {
-    checked: HashSet<(u32, &'a str)>,
+    checked: FxHashSet<(u32, &'a str)>,
 }
 
 fn reads(assertion: Node<'_>, name: &str) -> bool {

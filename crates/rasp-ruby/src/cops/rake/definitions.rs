@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use super::task_name;
 use crate::ast::Node;
@@ -7,7 +7,7 @@ use crate::kind::Kind;
 
 #[derive(Default)]
 pub(super) struct Definitions {
-    lines: HashMap<String, usize>,
+    lines: FxHashMap<String, usize>,
 }
 
 fn namespaces(node: Node<'_>) -> Option<Vec<&str>> {

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use super::lost_comments::has_comment_inside;
 use super::replacement::replaced;
@@ -65,7 +65,7 @@ fn symbol_key(pair: Node<'_>) -> Option<&str> {
     pair.key().filter(|key| key.is(Kind::Sym))?.sym(0)
 }
 
-fn signature_types(method: Node<'_>) -> HashMap<&str, Node<'_>> {
+fn signature_types(method: Node<'_>) -> FxHashMap<&str, Node<'_>> {
     let is_modified = method.parent().is_some_and(|parent| parent.is(Kind::Send));
     let signature = method.left_sibling().node().filter(|_| !is_modified);
     let signature = signature.filter(|signature| is_signature(*signature));
@@ -77,7 +77,7 @@ fn signature_types(method: Node<'_>) -> HashMap<&str, Node<'_>> {
         .collect()
 }
 
-fn parameter_types(method: Node<'_>) -> HashMap<&str, String> {
+fn parameter_types(method: Node<'_>) -> FxHashMap<&str, String> {
     let types = signature_types(method);
     let parameters = method.arguments().into_iter();
     let parameter_type = |parameter: Node<'_>| {

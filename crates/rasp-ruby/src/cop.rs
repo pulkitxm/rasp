@@ -1,6 +1,8 @@
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
+
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::comment_config::CommentConfig;
@@ -177,11 +179,11 @@ pub struct Cx<'a> {
     correcting: bool,
     offenses: RefCell<Vec<Offense>>,
     reported: RefCell<Cover>,
-    seen: RefCell<HashSet<(u32, u32)>>,
+    seen: RefCell<FxHashSet<(u32, u32)>>,
     corrector: RefCell<Corrector<'a>>,
     aborted: Cell<bool>,
     failures: RefCell<Vec<Failure>>,
-    ignored: RefCell<HashSet<u32>>,
+    ignored: RefCell<FxHashSet<u32>>,
     ignored_ranges: RefCell<Cover>,
 }
 

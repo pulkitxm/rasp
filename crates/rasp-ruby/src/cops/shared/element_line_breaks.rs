@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::Cx;
@@ -32,7 +32,7 @@ pub fn check_line_breaks<'a>(cx: &Cx<'a>, children: &[Node<'a>], message: &str) 
         return;
     }
     let mut last_seen_line = 0;
-    let mut heredoc_lines = HashSet::new();
+    let mut heredoc_lines = FxHashSet::default();
     for &child in children {
         if last_seen_line < child.first_line() {
             last_seen_line = child.last_line();

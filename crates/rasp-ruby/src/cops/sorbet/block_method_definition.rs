@@ -1,5 +1,6 @@
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -52,11 +53,11 @@ const VARIABLES: &[Kind] = &[
     Kind::Restarg,
 ];
 
-type Names<'a> = Rc<HashSet<&'a str>>;
+type Names<'a> = Rc<FxHashSet<&'a str>>;
 
 #[derive(Default)]
 struct BlockMethodDefinition<'a> {
-    names: HashMap<u32, Names<'a>>,
+    names: FxHashMap<u32, Names<'a>>,
 }
 
 fn is_concern(module: Node<'_>) -> bool {
@@ -99,7 +100,7 @@ fn defines_on_a_class(method: Node<'_>) -> bool {
             .is_some_and(is_class_body)
 }
 
-fn collect_names<'a>(scope: Node<'a>, names: &mut HashSet<&'a str>) {
+fn collect_names<'a>(scope: Node<'a>, names: &mut FxHashSet<&'a str>) {
     let mut open: Vec<_> = scope.child_nodes().collect();
     while let Some(node) = open.pop() {
         if node.is_any(VARIABLES) {
@@ -130,7 +131,7 @@ impl<'a> BlockMethodDefinition<'a> {
         if let Some(names) = self.names.get(&scope.id()) {
             return Rc::clone(names);
         }
-        let mut names = HashSet::new();
+        let mut names = FxHashSet::default();
         collect_names(scope, &mut names);
         if scope.is_any_block()
             && let Some(outer) = enclosing_scope(scope)

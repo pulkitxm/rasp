@@ -1,5 +1,6 @@
-use std::collections::HashSet;
 use std::path::Path;
+
+use rustc_hash::FxHashSet;
 
 use super::ConfigError;
 use super::fnmatch::{expand_braces, fnmatch, has_glob};
@@ -198,7 +199,7 @@ impl Pattern {
 
 #[derive(Debug, Default)]
 pub(super) struct Patterns {
-    exact: HashSet<String>,
+    exact: FxHashSet<String>,
     patterns: Vec<Pattern>,
 }
 

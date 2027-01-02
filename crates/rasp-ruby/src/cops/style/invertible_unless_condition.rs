@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::config::Value;
@@ -26,7 +26,7 @@ pub static COP: CopDef = CopDef {
 };
 
 struct InvertibleUnlessCondition {
-    methods: HashMap<String, String>,
+    methods: FxHashMap<String, String>,
 }
 
 fn is_inheritance_check(node: Node<'_>) -> bool {

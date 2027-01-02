@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
-use std::collections::HashMap;
 use std::sync::LazyLock;
+
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -12,7 +13,7 @@ pub static COP: CopDef = CopDef {
     ..CopDef::new("Lint/ShadowedException")
 };
 
-static CLASSES: LazyLock<HashMap<&str, Class>> = LazyLock::new(|| {
+static CLASSES: LazyLock<FxHashMap<&str, Class>> = LazyLock::new(|| {
     include_str!("shadowed_exception/classes.txt")
         .lines()
         .filter_map(|line| {

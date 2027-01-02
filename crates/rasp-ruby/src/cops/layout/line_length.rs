@@ -1,7 +1,7 @@
 mod exemption;
 mod string_split;
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::{LocKey, Node};
 use crate::config::Value;
@@ -57,11 +57,11 @@ struct LineLength<'a> {
     max: Option<usize>,
     split_strings: bool,
     breakable: LineBreakable,
-    breaks: HashMap<usize, Range<'a>>,
-    delimiters: HashMap<usize, &'a str>,
-    strings: HashMap<usize, Node<'a>>,
-    endless_methods: HashMap<usize, Node<'a>>,
-    heredoc_openers: HashMap<usize, usize>,
+    breaks: FxHashMap<usize, Range<'a>>,
+    delimiters: FxHashMap<usize, &'a str>,
+    strings: FxHashMap<usize, Node<'a>>,
+    endless_methods: FxHashMap<usize, Node<'a>>,
+    heredoc_openers: FxHashMap<usize, usize>,
 }
 
 struct LineCheck<'a, 'c> {

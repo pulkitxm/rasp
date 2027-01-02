@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::{Child, Node};
 use crate::cop::{Cop, CopDef, Cx};
@@ -21,8 +21,8 @@ type Variable<'a> = (Kind, Option<&'a str>);
 
 #[derive(Default)]
 struct SwapValues<'a> {
-    last_reads: Option<HashMap<u32, usize>>,
-    reads: Option<HashMap<Variable<'a>, (usize, usize)>>,
+    last_reads: Option<FxHashMap<u32, usize>>,
+    reads: Option<FxHashMap<Variable<'a>, (usize, usize)>>,
 }
 
 fn target(node: Node<'_>) -> String {
@@ -41,7 +41,7 @@ fn is_simple_assignment(node: Node<'_>) -> bool {
 impl<'a> SwapValues<'a> {
     fn is_read_after(&mut self, cx: &Cx<'a>, node: Node<'a>, swap_end: usize) -> bool {
         let last_reads = self.last_reads.get_or_insert_with(|| {
-            let mut last_reads = HashMap::new();
+            let mut last_reads = FxHashMap::default();
             for variable in &cx.variables().all {
                 for assignment in &variable.assignments {
                     let references = assignment.references.iter();
@@ -68,7 +68,7 @@ impl<'a> SwapValues<'a> {
             _ => Kind::Const,
         };
         let reads = self.reads.get_or_insert_with(|| {
-            let mut reads: HashMap<_, (usize, usize)> = HashMap::new();
+            let mut reads: FxHashMap<_, (usize, usize)> = FxHashMap::default();
             for found in cx.root.into_iter().flat_map(Node::each_node) {
                 if found.is_any(&[Kind::Ivar, Kind::Cvar, Kind::Gvar, Kind::Const]) {
                     let begin = found.begin_pos();

@@ -1,7 +1,7 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
 
 use indexmap::IndexMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::{Child, Node};
 use crate::cop::Cx;
@@ -60,10 +60,10 @@ pub fn is_correction<'a>(
 pub struct Reparse<'a> {
     preprocess: fn(&str) -> String,
     normalize: Normalize,
-    originals: HashMap<Option<u32>, Tree<'a>>,
-    readable: HashMap<u32, bool>,
-    statements: HashMap<u32, Option<(Surroundings<'a>, Tree<'a>)>>,
-    has_line_numbers: HashMap<Option<u32>, bool>,
+    originals: FxHashMap<Option<u32>, Tree<'a>>,
+    readable: FxHashMap<u32, bool>,
+    statements: FxHashMap<u32, Option<(Surroundings<'a>, Tree<'a>)>>,
+    has_line_numbers: FxHashMap<Option<u32>, bool>,
     max_size: usize,
 }
 
@@ -73,10 +73,10 @@ impl<'a> Reparse<'a> {
         Self {
             preprocess,
             normalize,
-            originals: HashMap::new(),
-            readable: HashMap::new(),
-            statements: HashMap::new(),
-            has_line_numbers: HashMap::new(),
+            originals: FxHashMap::default(),
+            readable: FxHashMap::default(),
+            statements: FxHashMap::default(),
+            has_line_numbers: FxHashMap::default(),
             max_size: MAX_VERIFIED_SIZE,
         }
     }

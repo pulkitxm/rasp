@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::alignment::{Base, bad_alignments, correct};
 use crate::ast::Node;
@@ -17,7 +17,7 @@ pub static COP: CopDef = CopDef {
 };
 
 struct FirstArgumentIndentation {
-    comment_lines: HashSet<usize>,
+    comment_lines: FxHashSet<usize>,
     is_fixed: bool,
 }
 

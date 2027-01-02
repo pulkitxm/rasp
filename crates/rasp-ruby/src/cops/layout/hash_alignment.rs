@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -28,7 +28,7 @@ struct HashAlignment {
 #[derive(Default)]
 struct Misalignments<'a> {
     by_style: Vec<(HashStyle, Vec<Node<'a>>)>,
-    deltas: HashMap<(HashStyle, Node<'a>), Deltas>,
+    deltas: FxHashMap<(HashStyle, Node<'a>), Deltas>,
     unalignable: Vec<HashStyle>,
 }
 

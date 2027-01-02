@@ -5,7 +5,7 @@ use crate::kind::Kind;
 use crate::rewriter::Corrector;
 use crate::source::{Range, RubyStr};
 use crate::util::signed;
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 pub static COP: CopDef = CopDef {
     kinds: &[
@@ -24,7 +24,7 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct Next {
-    removed_columns: HashMap<usize, i64>,
+    removed_columns: FxHashMap<usize, i64>,
 }
 
 fn is_simple_if(cx: &Cx<'_>, node: Node<'_>) -> bool {

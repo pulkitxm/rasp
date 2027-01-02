@@ -552,8 +552,9 @@ impl<'a> Iterator for Descendants<'a> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
     use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+
+    use rustc_hash::FxHashSet;
 
     use super::Node;
     use crate::parse::parse;
@@ -574,7 +575,7 @@ mod tests {
     fn different_numbers_have_different_hashes() {
         let items: String = (0..1000).map(|i| format!("{i}, {i}.5, -{i}r, ")).collect();
         with_items(&format!("[{items}]"), |nodes| {
-            let hashes: HashSet<_> = nodes.iter().map(|&node| hash(node)).collect();
+            let hashes: FxHashSet<_> = nodes.iter().map(|&node| hash(node)).collect();
             assert_eq!(hashes.len(), nodes.len());
         });
     }

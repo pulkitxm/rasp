@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -25,7 +25,7 @@ crate::regexes! {
     LEADING_SPACES = r#"(\A\s*['"])(\s+)"#;
 }
 
-fn lines_inside_parts(node: Node<'_>) -> HashSet<usize> {
+fn lines_inside_parts(node: Node<'_>) -> FxHashSet<usize> {
     node.child_nodes()
         .flat_map(|child| child.first_line()..child.last_line())
         .collect()

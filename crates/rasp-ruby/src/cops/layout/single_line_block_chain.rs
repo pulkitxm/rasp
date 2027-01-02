@@ -1,5 +1,6 @@
 use std::cell::OnceCell;
-use std::collections::HashMap;
+
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -27,13 +28,13 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct SingleLineBlockChain {
-    openings: OnceCell<HashMap<usize, usize>>,
+    openings: OnceCell<FxHashMap<usize, usize>>,
 }
 
 impl SingleLineBlockChain {
     fn is_after_heredoc(&self, cx: &Cx<'_>, range: Range<'_>) -> bool {
         let openings = self.openings.get_or_init(|| {
-            let mut openings = HashMap::new();
+            let mut openings = FxHashMap::default();
             for heredoc in cx.heredocs() {
                 let end = heredoc.opening.end_pos();
                 let first = openings.entry(heredoc.opening.line()).or_insert(end);

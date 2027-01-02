@@ -2,7 +2,7 @@ use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::method_preference::preferred_methods;
 use crate::kind::Kind;
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Csend, Kind::Send],
@@ -11,7 +11,7 @@ pub static COP: CopDef = CopDef {
     ..CopDef::new("Style/StringMethods")
 };
 
-struct StringMethods(HashMap<String, String>);
+struct StringMethods(FxHashMap<String, String>);
 
 impl<'a> Cop<'a> for StringMethods {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {

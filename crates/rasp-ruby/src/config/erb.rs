@@ -1,7 +1,8 @@
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::environment::Environment;
 use super::gems::GemVersion;
@@ -137,8 +138,8 @@ fn split(text: &str) -> Vec<Part<'_>> {
 struct Run<'a> {
     scope: &'a Scope<'a>,
     parts: &'a [Part<'a>],
-    locals: HashMap<String, Data>,
-    changed_variables: HashSet<String>,
+    locals: FxHashMap<String, Data>,
+    changed_variables: FxHashSet<String>,
     changes_environment: bool,
     out: String,
     gaps: Vec<usize>,
@@ -549,8 +550,8 @@ pub(super) fn render<'a>(text: &'a str, scope: &Scope<'_>) -> Rendered<'a> {
     let mut run = Run {
         scope,
         parts: &parts,
-        locals: HashMap::new(),
-        changed_variables: HashSet::new(),
+        locals: FxHashMap::default(),
+        changed_variables: FxHashSet::default(),
         changes_environment: false,
         out: String::new(),
         gaps: Vec::new(),
@@ -575,7 +576,8 @@ mod tests {
         let environment = Environment {
             vars: [("CI", "true"), ("RUBY_VERSION", "3.4.1")]
                 .map(|(name, value)| (name.to_owned(), value.to_owned()))
-                .into(),
+                .into_iter()
+                .collect(),
         };
         let cwd = env!("CARGO_MANIFEST_DIR").replace('\\', "/");
         let scope = Scope {

@@ -1,5 +1,6 @@
 use std::cell::OnceCell;
-use std::collections::HashSet;
+
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::Cx;
@@ -21,7 +22,7 @@ pub(super) fn is_last_match(node: Node<'_>) -> bool {
 
 #[derive(Default)]
 pub(super) struct LastMatch {
-    scopes: OnceCell<HashSet<Option<u32>>>,
+    scopes: OnceCell<FxHashSet<Option<u32>>>,
 }
 
 impl LastMatch {

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use super::task_name;
 use crate::ast::Node;
@@ -18,7 +18,7 @@ crate::patterns! {
 
 #[derive(Default)]
 struct Desc<'a> {
-    first_equal: HashMap<(u32, Node<'a>), Node<'a>>,
+    first_equal: FxHashMap<(u32, Node<'a>), Node<'a>>,
 }
 
 impl<'a> Desc<'a> {

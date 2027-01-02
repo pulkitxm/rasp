@@ -1,4 +1,6 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
+
+use rustc_hash::FxHashMap;
 
 use crate::comment_config::DisabledRange;
 use crate::config::similar;
@@ -105,7 +107,7 @@ struct Check<'c, 'a> {
     offenses: BTreeMap<&'c str, Vec<(i64, i64)>>,
     except: &'c [&'c str],
     own: Option<Vec<(i64, i64)>>,
-    indexes: HashMap<usize, usize>,
+    indexes: FxHashMap<usize, usize>,
     found: Vec<(Directive<'a>, BTreeSet<Redundant>)>,
 }
 
@@ -391,7 +393,7 @@ pub fn check(cx: &Cx<'_>, offenses: &[Offense], except: &[&str]) {
             .ranges
             .get(COP.name)
             .map(|own| reaches(own)),
-        indexes: HashMap::new(),
+        indexes: FxHashMap::default(),
         found: Vec::new(),
     };
     check.collect();

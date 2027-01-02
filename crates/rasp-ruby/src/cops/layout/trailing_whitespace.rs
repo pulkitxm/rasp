@@ -1,5 +1,6 @@
 use std::cell::OnceCell;
-use std::collections::HashMap;
+
+use rustc_hash::FxHashMap;
 
 use crate::ast::{LocKey, Node};
 use crate::cop::{Cop, CopDef, Cx};
@@ -31,8 +32,8 @@ struct Literal<'a> {
 struct TrailingWhitespace<'a> {
     heredocs: Vec<Heredoc<'a>>,
     literals: Vec<Literal<'a>>,
-    heredoc_lines: HashMap<usize, usize>,
-    literal_lines: HashMap<usize, Vec<usize>>,
+    heredoc_lines: FxHashMap<usize, usize>,
+    literal_lines: FxHashMap<usize, Vec<usize>>,
 }
 
 const LITERALS: &[Kind] = &[
@@ -49,8 +50,8 @@ impl<'a> TrailingWhitespace<'a> {
         let mut found = Self {
             heredocs: Vec::new(),
             literals: Vec::new(),
-            heredoc_lines: HashMap::new(),
-            literal_lines: HashMap::new(),
+            heredoc_lines: FxHashMap::default(),
+            literal_lines: FxHashMap::default(),
         };
         for node in cx.root.into_iter().flat_map(Node::each_node) {
             if node.is_any(LITERALS) && node.loc(LocKey::Begin).is_some() && node.is_multiline() {

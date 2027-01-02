@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use super::exploration::{is_test_class, test_cases};
 use crate::ast::Node;
@@ -13,12 +13,12 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct DuplicateTestRun<'a> {
-    has_tests: HashMap<u32, bool>,
-    classes: HashMap<u32, HashMap<Node<'a>, Node<'a>>>,
+    has_tests: FxHashMap<u32, bool>,
+    classes: FxHashMap<u32, FxHashMap<Node<'a>, Node<'a>>>,
 }
 
-fn classes_by_name(scope: Node<'_>) -> HashMap<Node<'_>, Node<'_>> {
-    let mut classes = HashMap::new();
+fn classes_by_name(scope: Node<'_>) -> FxHashMap<Node<'_>, Node<'_>> {
+    let mut classes = FxHashMap::default();
     for class in scope.child_nodes().filter(|child| child.is(Kind::Class)) {
         if let Some(name) = class.node(0) {
             classes.entry(name).or_insert(class);

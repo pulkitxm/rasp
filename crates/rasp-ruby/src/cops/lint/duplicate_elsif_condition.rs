@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -17,7 +17,7 @@ impl<'a> Cop<'a> for DuplicateElsifCondition {
         if node.is_elsif() {
             return;
         }
-        let mut previous = HashSet::new();
+        let mut previous = FxHashSet::default();
         let mut current = Some(node);
         while let Some(node) = current.filter(|node| node.is_if() || node.is_elsif()) {
             if let Some(condition) = node.condition()

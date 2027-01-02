@@ -1,5 +1,6 @@
 use std::cell::OnceCell;
-use std::collections::HashMap;
+
+use rustc_hash::FxHashMap;
 
 use crate::alignment::string_ranges;
 use crate::ast::{LocKey, Node, Tree};
@@ -149,9 +150,9 @@ pub struct SourceFile<'a> {
     pub comments: Vec<Comment<'a>>,
     ambiguous: &'a [(u32, u32)],
     line_count: usize,
-    comment_lines: HashMap<usize, usize>,
+    comment_lines: FxHashMap<usize, usize>,
     code_lines: OnceCell<Vec<bool>>,
-    associated: OnceCell<HashMap<u32, Vec<usize>>>,
+    associated: OnceCell<FxHashMap<u32, Vec<usize>>>,
     lexed: OnceCell<Vec<Token>>,
     variables: OnceCell<Variables<'a>>,
     outline: OnceCell<Outline<'a>>,
@@ -159,7 +160,7 @@ pub struct SourceFile<'a> {
     documents: OnceCell<Vec<Range<'a>>>,
     heredocs: OnceCell<Vec<Heredoc<'a>>>,
     next_code_lines: OnceCell<Vec<Option<usize>>>,
-    statements: OnceCell<HashMap<usize, (usize, Node<'a>)>>,
+    statements: OnceCell<FxHashMap<usize, (usize, Node<'a>)>>,
 }
 
 crate::regexes! {
@@ -459,7 +460,7 @@ impl<'a> SourceFile<'a> {
 
     pub(crate) fn statement_at_line(&self, line: usize) -> Option<Node<'a>> {
         let statements = self.statements.get_or_init(|| {
-            let mut statements: HashMap<usize, (usize, Node<'a>)> = HashMap::new();
+            let mut statements: FxHashMap<usize, (usize, Node<'a>)> = FxHashMap::default();
             for node in self.root.into_iter().flat_map(Node::each_node) {
                 if node.expr().is_some() && !node.is(Kind::Begin) {
                     let last = node.last_line();
@@ -480,7 +481,7 @@ impl<'a> SourceFile<'a> {
             let mut associate = Associate {
                 comments: &self.comments,
                 at: 0,
-                map: HashMap::new(),
+                map: FxHashMap::default(),
             };
             associate.skip_directives();
             if let Some(root) = self.root {
@@ -497,7 +498,7 @@ impl<'a> SourceFile<'a> {
 struct Associate<'a, 'c> {
     comments: &'c [Comment<'a>],
     at: usize,
-    map: HashMap<u32, Vec<usize>>,
+    map: FxHashMap<u32, Vec<usize>>,
 }
 
 impl<'a> Associate<'a, '_> {

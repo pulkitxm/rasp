@@ -2,8 +2,9 @@ use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::sexp::to_sexp;
 use crate::kind::Kind;
-use std::collections::HashMap;
 use std::fmt::Write as _;
+
+use rustc_hash::FxHashMap;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Defs, Kind::Send, Kind::Undef, Kind::Alias, Kind::Def],
@@ -17,7 +18,7 @@ crate::regexes! {
 
 #[derive(Default)]
 struct DuplicateMethods<'a> {
-    definitions: HashMap<String, Node<'a>>,
+    definitions: FxHashMap<String, Node<'a>>,
     guarded: Vec<(Kind, String)>,
 }
 

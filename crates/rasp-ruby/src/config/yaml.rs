@@ -1,8 +1,8 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use rustc_hash::{FxBuildHasher, FxHashMap};
 use saphyr_parser::{Event, Input, Parser, ScalarStyle, ScanError, Span};
 
 use super::ConfigError;
@@ -118,7 +118,7 @@ fn read(text: &str) -> Result<Document, ReadError> {
     }
     let value = match root {
         Some(node) => Builder {
-            anchors: HashMap::new(),
+            anchors: FxHashMap::default(),
             copied: 0,
         }
         .value(&node)?,
@@ -210,7 +210,7 @@ impl<'a, T: Input> Reader<'a, T> {
     }
 
     fn check_duplicates(&mut self, pairs: &[(Node<'a>, Node<'a>)]) -> Result<(), ReadError> {
-        let mut lines: HashMap<&str, usize> = HashMap::new();
+        let mut lines: FxHashMap<&str, usize> = FxHashMap::default();
         for (key, _) in pairs {
             let Kind::Scalar { text, .. } = &key.kind else {
                 return Err(syntax(format!(
@@ -233,7 +233,7 @@ impl<'a, T: Input> Reader<'a, T> {
 const MOST_COPIED: usize = 10_000_000;
 
 struct Builder {
-    anchors: HashMap<usize, (Value, usize)>,
+    anchors: FxHashMap<usize, (Value, usize)>,
     copied: usize,
 }
 
@@ -303,7 +303,7 @@ impl Builder {
     }
 
     fn mapping(&mut self, pairs: &[(Node<'_>, Node<'_>)]) -> Result<Map, ConfigError> {
-        let mut map = Map::with_capacity(pairs.len());
+        let mut map = Map::with_capacity_and_hasher(pairs.len(), FxBuildHasher);
         for (key_node, value_node) in pairs {
             let key = key_text(&self.value(key_node)?);
             let value = self.value(value_node)?;
@@ -315,7 +315,7 @@ impl Builder {
                 (Kind::Sequence(_), Value::Array(items))
                     if merge && items.iter().all(|item| item.as_map().is_some()) =>
                 {
-                    let mut merged = Map::new();
+                    let mut merged = Map::default();
                     for item in items.iter().rev().filter_map(Value::as_map) {
                         merged.extend(item.clone());
                     }

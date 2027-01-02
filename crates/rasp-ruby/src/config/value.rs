@@ -1,10 +1,11 @@
 use std::fmt;
 
 use indexmap::IndexMap;
+use rustc_hash::FxBuildHasher;
 
 use crate::util::{inspect, inspect_name, is_unprintable};
 
-pub type Map = IndexMap<String, Value>;
+pub type Map = IndexMap<String, Value, FxBuildHasher>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -302,7 +303,7 @@ fn escape_slashes(source: &str) -> String {
 
 pub(super) fn union(left: &Value, right: &Value) -> Value {
     let mut items: Vec<Value> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = rustc_hash::FxHashSet::default();
     for item in left.list().into_iter().chain(right.list()) {
         let fresh = match &item {
             Value::Str(text) => seen.insert(text.clone()),

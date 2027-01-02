@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use indexmap::IndexMap;
 
@@ -25,8 +25,8 @@ const MESSAGE: &str = "Do not use semicolons to terminate expressions.";
 
 #[derive(Default)]
 struct Semicolon<'a> {
-    semicolons: Option<HashMap<usize, Vec<Range<'a>>>>,
-    heredoc_ends: Option<HashMap<usize, usize>>,
+    semicolons: Option<FxHashMap<usize, Vec<Range<'a>>>>,
+    heredoc_ends: Option<FxHashMap<usize, usize>>,
 }
 
 fn semicolon_and_previous(tokens: &[Token]) -> Option<(Token, Option<Token>)> {
@@ -62,7 +62,7 @@ fn semicolon_and_previous(tokens: &[Token]) -> Option<(Token, Option<Token>)> {
 
 fn tokens_by_line(cx: &Cx<'_>) -> Vec<Vec<Token>> {
     let mut lines: Vec<(usize, Vec<Token>)> = Vec::new();
-    let mut index_of = std::collections::HashMap::new();
+    let mut index_of = rustc_hash::FxHashMap::default();
     for token in cx.lexed_tokens() {
         let line = cx.token_line(token);
         let index = *index_of.entry(line).or_insert_with(|| {
@@ -120,8 +120,8 @@ fn correct_terminator<'a>(cx: &Cx<'a>, fix: &mut Corrector<'a>, previous: Option
     }
 }
 
-fn first_heredoc_ends(cx: &Cx<'_>) -> HashMap<usize, usize> {
-    let mut ends = HashMap::new();
+fn first_heredoc_ends(cx: &Cx<'_>) -> FxHashMap<usize, usize> {
+    let mut ends = FxHashMap::default();
     let nodes = cx.root.into_iter().flat_map(Node::descendants);
     for heredoc in nodes.filter(|node| node.is_heredoc()) {
         let end = heredoc.end_pos();
@@ -131,8 +131,8 @@ fn first_heredoc_ends(cx: &Cx<'_>) -> HashMap<usize, usize> {
     ends
 }
 
-fn semicolons_by_line<'a>(cx: &Cx<'a>) -> HashMap<usize, Vec<Range<'a>>> {
-    let mut lines: HashMap<_, Vec<_>> = HashMap::new();
+fn semicolons_by_line<'a>(cx: &Cx<'a>) -> FxHashMap<usize, Vec<Range<'a>>> {
+    let mut lines: FxHashMap<_, Vec<_>> = FxHashMap::default();
     for token in cx
         .lexed_tokens()
         .iter()

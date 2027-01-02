@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -39,7 +39,7 @@ impl<'a> Cop<'a> for DuplicateSetElement {
         };
         let class_name = receiver.const_name().unwrap_or_else(|| "Set".to_owned());
         let message = format!("Remove the duplicate element in {class_name}.");
-        let mut seen = HashSet::new();
+        let mut seen = FxHashSet::default();
         for (index, &element) in elements.iter().enumerate() {
             let is_comparable =
                 element.is_literal() || element.is(Kind::Const) || element.kind().is_variable();
