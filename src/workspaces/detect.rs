@@ -375,6 +375,25 @@ fn add_nested(root: &Path, paths: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
+fn overridden_by_folders(package: Option<&Json>) -> Vec<String> {
+    let of_pnpm = package.and_then(|package| package.get("pnpm")?.get("overrides"));
+    let named = ["overrides", "resolutions"]
+        .into_iter()
+        .filter_map(|field| package?.get(field));
+    let mut left: Vec<&Json> = named.chain(of_pnpm).collect();
+    let mut folders = Vec::new();
+    while let Some(wanted) = left.pop() {
+        folders.extend(linked_folder("", wanted));
+        left.extend(
+            wanted
+                .as_object()
+                .into_iter()
+                .flat_map(serde_json::Map::values),
+        );
+    }
+    folders
+}
+
 fn js(root: &Path, found: &mut Found) -> Result<()> {
     let package = json(&root.join("package.json"))?;
     let pnpm = read(&root.join("pnpm-workspace.yaml"))?;
@@ -405,8 +424,13 @@ fn js(root: &Path, found: &mut Found) -> Result<()> {
     if kind == Kind::Yarn && root.join(".yarnrc.yml").is_file() {
         add_nested(root, &mut paths)?;
     }
+    let overridden = overridden_by_folders(package.as_ref());
     for path in paths {
-        if let Some(member) = js_member(root, &path, kind)? {
+        if let Some(mut member) = js_member(root, &path, kind)? {
+            let has_any = !member.deps.is_empty();
+            member
+                .deps
+                .extend(overridden.iter().filter(|_| has_any).cloned());
             found.members.push(member);
         }
     }

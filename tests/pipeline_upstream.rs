@@ -645,6 +645,33 @@ fn a_folder_beside_the_workspace_counts_when_a_package_names_it() {
 }
 
 #[test]
+fn a_folder_that_replaces_a_package_counts() {
+    for field in [
+        r#""overrides": {"left": "file:./vendor/left"}"#,
+        r#""overrides": {"other": {"left": "file:./vendor/left"}}"#,
+        r#""resolutions": {"left": "link:./vendor/left"}"#,
+        r#""pnpm": {"overrides": {"left": "link:./vendor/left"}}"#,
+    ] {
+        let manifest =
+            format!(r#"{{"name": "shop", "private": true, "workspaces": ["a", "d"], {field}}}"#);
+        let dir = project(&[
+            ("package.json", manifest.as_str()),
+            (
+                "a/package.json",
+                r#"{"name": "a", "dependencies": {"left": "1"}}"#,
+            ),
+            ("d/package.json", r#"{"name": "d"}"#),
+            ("vendor/left/index.js", "1\n"),
+            ("rasp.toml", PER_PACKAGE),
+        ]);
+        let again = rerun_after(dir.path(), "test", || {
+            write(dir.path(), "vendor/left/index.js", "2\n");
+        });
+        assert_eq!(again, ["a"], "{field}");
+    }
+}
+
+#[test]
 fn a_folder_inside_a_package_stands_for_that_package() {
     let dir = project(&[
         ROOT,
