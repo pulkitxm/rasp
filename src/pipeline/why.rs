@@ -32,6 +32,7 @@ const NEVER: &str = "never";
 const MORE: &str = "more";
 const ELSEWHERE: &str = "elsewhere";
 const MOST_REASONS: usize = 50;
+const CHOOSE_FILES: [&str; 6] = ["inputs", "outputs", "args", "cache", "folder", "setup"];
 const NOT_COMPARED: &str = "an input changed, but rasp cannot say which";
 const REST_NOT_COMPARED: &str = "rasp cannot say what else changed";
 const ANOTHER_KEY: &str = "the last run was on another machine, or its key is gone";
@@ -284,14 +285,19 @@ impl Question<'_> {
         let mut compared = self.ring.loaded.store.differences(last, notes);
         let mut found = std::mem::take(&mut compared.found);
         let root = &self.ring.loaded.root;
+        let changes_what_counts = found
+            .iter()
+            .any(|found| found.part == Part::Task && CHOOSE_FILES.contains(&found.name.as_str()));
         for found in &mut found {
-            if !found.part.is_of_files() || found.name.is_empty() {
+            if !found.part.is_of_files() {
                 continue;
             }
             let path = notes::below(root, &found.folder, &found.name);
+            let is_there = || path.symlink_metadata().is_ok();
             found.change = match found.change {
-                Change::Gone if path.symlink_metadata().is_ok() => Change::LeftOut,
-                Change::New if last.began_after(&path) => Change::Counted,
+                Change::LeftOut if !is_there() => Change::Gone,
+                Change::Gone if !found.name.is_empty() && is_there() => Change::LeftOut,
+                Change::New if changes_what_counts || last.began_after(&path) => Change::Counted,
                 change => change,
             };
         }
@@ -307,6 +313,13 @@ impl Question<'_> {
             names.any(|name| {
                 name.split_once(INSIDE)
                     .is_some_and(|(file, _)| file == config)
+            })
+        };
+        let holds_settings = |table: &str| {
+            let mut names = settings.iter();
+            names.any(|name| {
+                name.strip_prefix(table)
+                    .is_some_and(|rest| table.contains(INSIDE) && rest.starts_with(INSIDE))
             })
         };
         let is_told_by_the_task = found.iter().any(|found| found.part == Part::Task);
@@ -328,6 +341,9 @@ impl Question<'_> {
         let mut seen = BTreeSet::new();
         found.retain(|found| match found.part {
             Part::Settings if found.name.is_empty() => !is_told_by_the_task,
+            Part::Settings if found.change != Change::Changed && holds_settings(&found.name) => {
+                false
+            }
             Part::Settings => found.name.contains(INSIDE) || !has_settings(&found.name),
             Part::Task => !changes_the_task,
             part if part.is_of_files() => {
@@ -473,12 +489,22 @@ impl<'q, 'a> Finder<'q, 'a> {
     fn place(&self, found: &Difference) -> Option<String> {
         let spec = &self.question.node.spec;
         let name = found.name.as_str();
+        if found.change == Change::Gone && matches!(found.part, Part::Named) {
+            return None;
+        }
+        let is_left = matches!(found.change, Change::Gone | Change::LeftOut);
         Some(match found.part {
             Part::Settings | Part::Compared => return None,
             Part::Task => self.of_the_task("the settings"),
             Part::Inputs => return self.place_of_an_input(name, found.change),
-            Part::Upstream => "in a package it depends on".to_owned(),
+            Part::Upstream if !name.is_empty() => "in a package it depends on".to_owned(),
+            Part::Upstream if is_left => "it does not depend on this package any more".to_owned(),
+            Part::Upstream => "it depends on this package".to_owned(),
+            Part::Far if name.is_empty() && is_left => {
+                "no manifest leads to it any more".to_owned()
+            }
             Part::Far => self.named_in(&found.folder),
+            Part::Named if is_left => "no manifest leads to it any more".to_owned(),
             Part::Named => self.named_in(name),
             Part::Workspace => "counts for every package of the workspace".to_owned(),
             Part::Around => self.step().map_or_else(
@@ -513,7 +539,12 @@ impl<'q, 'a> Finder<'q, 'a> {
     fn place_of_an_input(&self, name: &str, change: Change) -> Option<String> {
         let spec = &self.question.node.spec;
         let is_matched = |patterns: &[String]| {
-            Reads::new(patterns, &[], false).is_ok_and(|reads| reads.file(name))
+            let patterns: Vec<String> = patterns
+                .iter()
+                .filter(|pattern| may_reach(pattern, name))
+                .cloned()
+                .collect();
+            Reads::new(&patterns, &[], false).is_ok_and(|reads| reads.file(name))
         };
         if change == Change::LeftOut {
             return Some(match &spec.inputs {
@@ -532,7 +563,8 @@ impl<'q, 'a> Finder<'q, 'a> {
             });
         }
         let folder = name.strip_suffix('/');
-        let mut patterns = self.patterns.iter();
+        let patterns = self.patterns.iter();
+        let mut patterns = patterns.filter(|(pattern, _)| may_reach(pattern, name));
         let pattern = patterns.find(|(_, reads)| {
             folder.map_or_else(|| reads.file(name), |folder| reads.may_be_below(folder))
         });

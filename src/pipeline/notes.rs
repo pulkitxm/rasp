@@ -53,6 +53,17 @@ impl Part {
         }
     }
 
+    pub(super) const fn is_of_variables(self) -> bool {
+        matches!(
+            self,
+            Self::PassedVariables | Self::CompilerVariables | Self::Variables | Self::Secrets
+        )
+    }
+
+    const fn is_whole(self) -> bool {
+        matches!(self, Self::Upstream | Self::Far)
+    }
+
     pub(super) const fn is_of_files(self) -> bool {
         matches!(
             self,
@@ -337,7 +348,7 @@ impl Notes {
     }
 
     pub(super) fn content(&mut self, part: Part, folder: String, content: &Arc<Content>) {
-        if !content.files.is_empty() {
+        if part.is_whole() || !content.files.is_empty() {
             let source = Source::Content(Arc::clone(content));
             self.list(part, folder, &content.hash, source);
         }
@@ -733,7 +744,19 @@ impl Store {
         let parts: BTreeSet<&Part> = last.parts.keys().chain(notes.parts.keys()).collect();
         for part in parts {
             let before = last.parts.get(part).unwrap_or(&none);
-            let changes = between(before, notes.of(*part).unwrap_or(&none), sees);
+            let mut changes = between(before, notes.of(*part).unwrap_or(&none), sees);
+            if part.is_of_variables() {
+                changes.retain_mut(|(name, change)| {
+                    let ends = [&last.parts, &notes.parts].map(|parts| variable_in(parts, name));
+                    let [Some(before), Some(now)] = ends else {
+                        return true;
+                    };
+                    *change = Change::Changed;
+                    let nothing = seal.map(|seal| seal.digest(name, b""));
+                    let is_told = [before, now].into_iter().all(|one| Some(one) != nothing);
+                    sees == Sees::Contents && is_told && before != now
+                });
+            }
             all.extend(changes.into_iter().map(|(name, change)| Difference {
                 part: *part,
                 folder: String::new(),
@@ -778,7 +801,7 @@ impl Store {
         seal: Option<&Seal>,
         sees: Sees,
     ) -> Vec<(String, Change)> {
-        let is_whole = matches!(part, Part::Upstream | Part::Far);
+        let is_whole = part.is_whole();
         let separator = part.separator();
         match (before, now) {
             (None, None) => Vec::new(),
@@ -846,6 +869,11 @@ impl Store {
     }
 }
 
+fn variable_in(parts: &BTreeMap<Part, Digests>, name: &str) -> Option<u64> {
+    let mut parts = parts.iter().filter(|(part, _)| part.is_of_variables());
+    parts.find_map(|(_, digests)| digests.get(name).copied())
+}
+
 fn files_in(dir: &Path) -> Vec<PathBuf> {
     let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
     entries
@@ -875,7 +903,10 @@ impl LastRun {
         let Ok(found) = std::fs::symlink_metadata(path) else {
             return false;
         };
-        changed_at(&found).is_some_and(|changed| changed < u128::from(self.at))
+        let made = found.created().ok();
+        let made = made.and_then(|made| Some(made.duration_since(UNIX_EPOCH).ok()?.as_millis()));
+        made.or_else(|| changed_at(&found))
+            .is_some_and(|made| made < u128::from(self.at))
     }
 }
 
