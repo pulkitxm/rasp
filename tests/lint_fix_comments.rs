@@ -386,3 +386,29 @@ fn a_property_that_is_removed_leaves_the_others_apart() {
         assert_eq!(now, after(left), "{text}");
     }
 }
+
+#[test]
+fn an_import_that_moves_leaves_the_line_end_to_the_one_before_it() {
+    let config = r#"{"plugins": ["import"], "rules": {"import/no-duplicates": "error"}}"#;
+    check(
+        "--fix",
+        config,
+        &[
+            (
+                "a.astro",
+                "---\nimport {x} from './foo'; import {y} from './foo';\n---\n<p>{x}{y}</p>\n",
+                "---\nimport {x,y} from './foo'; \n---\n<p>{x}{y}</p>\n",
+            ),
+            (
+                "a.js",
+                "import {x} from './foo'; import {y} from './foo';\nx(y);\n",
+                "import {x,y} from './foo'; \nx(y);\n",
+            ),
+            (
+                "a.js",
+                "import {x} from './foo';\nimport {y} from './foo';\nx(y);\n",
+                "import {x,y} from './foo';\nx(y);\n",
+            ),
+        ],
+    );
+}
