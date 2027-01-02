@@ -96,7 +96,15 @@ fn has_own_settings(table: &toml::Table) -> bool {
         value.as_table().is_some_and(|section| {
             section.iter().any(|(name, value)| {
                 let alone = toml::Table::from_iter([(name.clone(), value.clone())]);
-                read(&toml::Value::Table(alone)).is_ok()
+                read(&toml::Value::Table(alone)).map_or_else(
+                    |error| {
+                        let said = error.message();
+                        ![key, name]
+                            .iter()
+                            .any(|field| said.starts_with(&format!("unknown field `{field}`")))
+                    },
+                    |_| true,
+                )
             })
         })
     })

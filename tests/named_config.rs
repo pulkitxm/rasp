@@ -85,6 +85,10 @@ impl Repo {
         repo
     }
 
+    fn write(&self, path: &str, text: &str) {
+        std::fs::write(self.root.join(path), text).unwrap();
+    }
+
     fn read(&self, path: &str) -> String {
         std::fs::read_to_string(self.root.join(path)).unwrap()
     }
@@ -206,6 +210,16 @@ fn a_mistake_in_a_named_rasp_file_is_told_by_rasp() {
         assert!(err.contains("unknown field `filez`"), "{out}{err}");
         assert!(err.contains("invalid config"), "{out}{err}");
     }
+    repo.write(OTHER, "[lint.javascript]\nrule = {}\n");
+    let (code, out, err) = repo.run("", &["lint", "--config", OTHER]);
+    assert_eq!(code, Some(2), "{out}{err}");
+    assert!(err.contains("(did you mean `rules`?)"), "{out}{err}");
+    repo.write(
+        OTHER,
+        "[lint]\nselect = [\"T201\"]\n\n[format]\nquote-style = \"single\"\n",
+    );
+    let (_, found, said) = repo.linted("", &["--config", OTHER]);
+    assert!(rules(&found).contains(&"ruff/T201"), "{found} {said}");
 }
 
 #[test]
