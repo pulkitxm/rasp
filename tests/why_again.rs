@@ -984,3 +984,28 @@ fn a_new_name_is_new_and_a_file_that_was_ignored_counts_now() {
     let counted = ("src/log counts now", place);
     assert_eq!(why(&project, "tea"), pairs(&[counted]));
 }
+
+#[test]
+fn no_key_is_written_into_the_project() {
+    let config = "[tasks.tea]\nrun = \"echo a\"\ncache = true\n";
+    let project = project(config, &[("a", "a\n")]);
+    let run = || {
+        let home = project.root().join("home");
+        let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["run", "tea"])
+            .current_dir(project.root())
+            .env("HOME", &home)
+            .env("XDG_STATE_HOME", home.join("state"))
+            .env("LOCALAPPDATA", home.join("state"))
+            .env("NO_COLOR", "1")
+            .env_remove("RASP_CACHE_DIR")
+            .env_remove("RASP_NO_CACHE")
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let first = run();
+    assert!(!first.contains("is not cached"), "{first}");
+    assert!(run().contains(" cached\n"));
+    assert!(!project.root().join("home/state/rasp").exists());
+}

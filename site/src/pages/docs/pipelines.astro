@@ -929,6 +929,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     to <code>~/.local/state/rasp/last-runs.key</code> (or below{" "}
     <code>XDG_STATE_HOME</code>, on Windows below <code>%LOCALAPPDATA%</code>),
     so nobody can find a password by trying words on a cache that CI uploaded.
+    When the home folder lies inside the project, rasp writes no key and names
+    only files that are new or gone.
     Above 3,000 files in one list rasp keeps one digest per folder, and then
     names the folder. Once a day rasp removes what belongs to tasks that are not
     in <code>rasp.toml</code> any more.

@@ -104,10 +104,20 @@ pub(super) struct Seal {
     mark: String,
 }
 
-fn place_of_the_key() -> Option<PathBuf> {
+fn real(path: &Path) -> PathBuf {
+    let mut folders = path.ancestors();
+    let found = folders.find_map(|folder| {
+        let rest = path.strip_prefix(folder).ok()?;
+        Some(dunce::canonicalize(folder).ok()?.join(rest))
+    });
+    found.unwrap_or_else(|| path.to_path_buf())
+}
+
+fn place_of_the_key(root: &Path) -> Option<PathBuf> {
     let base = etcetera::choose_base_strategy().ok()?;
     let dir = base.state_dir().unwrap_or_else(|| base.cache_dir());
-    Some(dir.join("rasp").join(KEY)).filter(|path| path.is_absolute())
+    let path = dir.join("rasp").join(KEY);
+    (path.is_absolute() && !real(&path).starts_with(real(root))).then_some(path)
 }
 
 impl Seal {
@@ -543,6 +553,7 @@ struct Seen {
 
 #[derive(Debug)]
 pub(super) struct Store {
+    root: PathBuf,
     dir: PathBuf,
     seal: OnceLock<Option<Arc<Seal>>>,
     seen: Mutex<Seen>,
@@ -557,8 +568,9 @@ pub(super) struct Differences {
 }
 
 impl Store {
-    pub(super) fn new(cache: &Cache) -> Self {
+    pub(super) fn new(cache: &Cache, root: &Path) -> Self {
         Self {
+            root: root.to_path_buf(),
             dir: cache.dir.clone(),
             seal: OnceLock::new(),
             seen: Mutex::default(),
@@ -568,7 +580,7 @@ impl Store {
 
     #[cfg(test)]
     fn sealed_with(cache: &Cache, key: &str) -> Self {
-        let store = Self::new(cache);
+        let store = Self::new(cache, Path::new(""));
         store
             .seal
             .set(Seal::of(&short(key.as_bytes()).repeat(4)).map(Arc::new))
@@ -578,7 +590,7 @@ impl Store {
 
     fn seal(&self, may_make: bool) -> Option<Arc<Seal>> {
         let found = self.seal.get_or_init(|| {
-            let path = place_of_the_key()?;
+            let path = place_of_the_key(&self.root)?;
             let seal = Seal::read(&path).or_else(|| may_make.then(|| Seal::make(&path)).flatten());
             seal.map(Arc::new)
         });
