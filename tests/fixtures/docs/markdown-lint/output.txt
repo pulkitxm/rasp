@@ -1,0 +1,39 @@
+$ rasp lint
+README.md
+       3:1  error  Multiple consecutive blank lines: expected 1, found 2  markdown/MD012
+       4:1  error  Fenced code blocks should have a language specified  markdown/MD040
+         │  ```
+         │  ^^^
+      8:25  warn   Inline HTML: `<b>`  markdown/MD033
+         │  Press <kbd>Enter</kbd>, <b>then wait</b>.
+         │                          ^^^
+      12:1  error  Images should have alternate text (alt text)  markdown/MD045
+         │  ![](shop.png)
+         │  ^^^^^^^^^^^^^
+      14:1  error  Multiple headings with the same content: Start  markdown/MD024
+         │  ## Start
+         │  ^^^^^^^^
+
+✗ 4 errors and 1 warning in 1 file
+Checked 1 file in 368ms
+$ rasp fmt
+formatted README.md  +0 -1
+✓ formatted 1 file
+Scanned 2 files in 5ms
+$ rasp lint
+README.md
+       3:1  error  Fenced code blocks should have a language specified  markdown/MD040
+         │  ```
+         │  ^^^
+      7:25  warn   Inline HTML: `<b>`  markdown/MD033
+         │  Press <kbd>Enter</kbd>, <b>then wait</b>.
+         │                          ^^^
+      11:1  error  Images should have alternate text (alt text)  markdown/MD045
+         │  ![](shop.png)
+         │  ^^^^^^^^^^^^^
+      13:1  error  Multiple headings with the same content: Start  markdown/MD024
+         │  ## Start
+         │  ^^^^^^^^
+
+✗ 3 errors and 1 warning in 1 file
+Checked 1 file in 27ms

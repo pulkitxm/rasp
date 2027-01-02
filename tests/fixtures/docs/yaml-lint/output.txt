@@ -1,0 +1,17 @@
+$ rasp lint
+shop.yml
+      3:11  error  1 space inside `[ ]`, allowed are 0  yaml/brackets
+         │  regions: [ north,south]
+         │            ^
+      3:18  error  0 spaces after `,`, needed are 1  yaml/commas
+         │  regions: [ north,south]
+         │                   ^
+       4:7  warn   `yes` may be read as true or false, allowed are: true, false  yaml/truthy
+         │  open: yes
+         │        ^^^
+       5:1  error  duplicate key `port`, already set on line 2  yaml/duplicate-keys
+         │  port: 9090
+         │  ^^^^
+
+✗ 3 errors and 1 warning in 1 file
+Checked 1 file in 2ms
