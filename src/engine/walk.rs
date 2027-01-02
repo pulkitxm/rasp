@@ -395,6 +395,7 @@ impl Inside<'_> {
         if names
             .iter()
             .any(|found| crate::config::names_a_file(&found.name))
+            || crate::config::stand_in_of(dir).is_some()
         {
             (self.walk.configured)(dir);
         }

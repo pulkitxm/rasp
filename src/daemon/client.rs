@@ -77,6 +77,7 @@ fn daemon_for<'a>(request: &Request<'a>) -> Option<(&'a Path, Place)> {
         })
         || crate::variables::is_on("RASP_NO_DAEMON")
         || crate::cache::disabled()
+        || crate::config::stand_in().is_some()
         || request.paths.iter().any(|path| path != request.root)
         || request.only.is_some()
     {

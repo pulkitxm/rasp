@@ -497,6 +497,127 @@ fn a_config_in_a_folder_below_counts_beside_the_named_one() {
 }
 
 #[test]
+fn a_step_with_a_named_config_does_what_it_does_with_that_text_in_rasp_toml() {
+    const REFUSES_ALL: &str = "[rules]\ndebug-leftovers = \"error\"\n\n[fmt]\nsemi = false\n\n[lint.javascript.rules]\nno-debugger = \"error\"\n";
+    const QUIET: &str =
+        "[rules]\ndebug-leftovers = \"off\"\n\n[lint.javascript.rules]\nno-debugger = \"off\"\n";
+    let steps = ["check", "fmt", "lint", "spell"];
+    let tasks = |cwd: &str| {
+        steps
+            .map(|step| format!("[tasks.my-{step}]\nstep = \"{step}\"\ncwd = \"{cwd}\"\n\n"))
+            .concat()
+    };
+    let excluding = format!("[files]\nexclude = [\"pkg/**\"]\n\n{REFUSES_ALL}");
+    let places: [(&str, &str, &str, &[(&str, &str)]); 7] = [
+        (
+            "conf",
+            "sub",
+            REFUSES_ALL,
+            &[("conf/sub/a.js", "debugger;\n")],
+        ),
+        ("conf", ".", REFUSES_ALL, &[("conf/a.js", "debugger;\n")]),
+        (
+            "conf",
+            "../app",
+            QUIET,
+            &[("app/a.md", "recieve\n"), ("app/a.js", "debugger;\n")],
+        ),
+        (
+            "conf",
+            "../app",
+            QUIET,
+            &[
+                ("app/b/rasp.toml", REFUSES_ALL),
+                ("app/b/a.js", "debugger;\n"),
+            ],
+        ),
+        (
+            "conf",
+            "pkg",
+            QUIET,
+            &[
+                ("conf/pkg/rasp.toml", ""),
+                ("conf/pkg/a.js", "export {};\n"),
+                ("conf/other/a.js", "debugger;\n"),
+                ("conf/other/a.md", "recieve\n"),
+            ],
+        ),
+        (
+            "conf",
+            ".",
+            &excluding,
+            &[
+                ("conf/pkg/rasp.toml", "x = [\n"),
+                ("conf/a.js", "export {};\n"),
+            ],
+        ),
+        (
+            "app",
+            ".",
+            "",
+            &[("rasp.toml", REFUSES_ALL), ("app/a.js", "debugger;\n")],
+        ),
+    ];
+    for (folder, cwd, settings, files) in places {
+        let pipeline =
+            "[pipelines.all]\ntasks = [\"my-check\", \"my-fmt\", \"my-lint\", \"my-spell\"]\n\n";
+        let text_of_it = format!("{settings}\n{pipeline}{}", tasks(cwd));
+        let passed = |name: &str, from: &str, args: &[&str]| {
+            let dir = repo();
+            let root = dir.path();
+            for (file, content) in files {
+                write(root, file, content);
+            }
+            write(root, &format!("{folder}/{name}"), &text_of_it);
+            std::fs::create_dir_all(root.join(from)).unwrap();
+            if name != "rasp.toml" {
+                write(root, &format!("{folder}/rasp.toml"), QUIET);
+            }
+            let all = [&["run", "all", "--no-fail-fast"][..], args].concat();
+            let [first, second] = [(); 2].map(|()| {
+                let out = rasp(&root.join(from), &all);
+                let said = text(&out.stdout) + &text(&out.stderr);
+                steps.map(|step| {
+                    let has = |mark: &str| said.contains(&format!("{mark} my-{step} "));
+                    assert_ne!(has("✓"), has("✗"), "{step}: {said}");
+                    (step, has("✓"))
+                })
+            });
+            assert_eq!(first, second, "{name} from {from}");
+            first
+        };
+        let plain = passed("rasp.toml", folder, &[]);
+        for (from, named) in [
+            (format!("{folder}/deep"), "../team.toml".to_owned()),
+            ("deep/er".to_owned(), format!("../../{folder}/team.toml")),
+        ] {
+            let found = passed("team.toml", &from, &["--config", &named]);
+            assert_eq!(found, plain, "{named} from {from}, cwd {cwd}\n{settings}");
+        }
+    }
+}
+
+#[test]
+fn a_spell_step_of_a_folder_runs_again_when_the_project_around_it_changes() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.words]\nstep = \"spell\"\ncwd = \"pkg\"\n",
+    );
+    write(root, "pkg/a.md", "fine\n");
+    write(root, "other/o.md", "fine\n");
+    drop(ok(root, &["run", "words"]));
+    assert!(ok(root, &["run", "words"]).contains("1 cached"));
+    write(root, "other/o.md", "recieve\n");
+    let out = rasp(root, &["run", "words"]);
+    let said = text(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(said.contains("other/o.md"), "{said}");
+}
+
+#[test]
 fn builtin_steps_pass_and_are_cached_by_the_named_config() {
     let dir = project_with(REFUSES, ALLOWS);
     let root = dir.path();

@@ -296,6 +296,10 @@ pub(super) const fn reads_the_project(step: Step) -> bool {
     matches!(step, Step::Check | Step::Lint | Step::Schema)
 }
 
+pub(super) const fn looks_at_the_project(step: Step) -> bool {
+    reads_the_project(step) || matches!(step, Step::Spell)
+}
+
 fn named_in_configs(loaded: &Loaded) -> Vec<(String, PathBuf)> {
     let configs = loaded.configs.iter();
     let named = configs.flat_map(|(config, _)| {

@@ -34,10 +34,42 @@ pub(crate) fn named<'a>() -> Option<&'a Path> {
     NAMED.get().map(PathBuf::as_path)
 }
 
-pub(crate) const BESIDE_NAMED: &str = "RASP_CONFIGS_BESIDE_NAMED";
+pub(crate) const STAND_IN: &str = "RASP_CONFIG_STAND_IN";
 
-pub(crate) fn reads_beside_named() -> bool {
-    std::env::var_os(BESIDE_NAMED).is_some()
+#[derive(Debug)]
+struct StandIn {
+    folder: PathBuf,
+    file: PathBuf,
+}
+
+static STANDS_IN: OnceLock<Option<StandIn>> = OnceLock::new();
+
+impl StandIn {
+    fn of(file: &Path) -> Option<Self> {
+        let folder = dunce::canonicalize(file.parent()?).ok()?;
+        let file = folder.join(file.file_name()?);
+        Some(Self { folder, file })
+    }
+}
+
+fn known_stand_in() -> Option<&'static StandIn> {
+    let told = || StandIn::of(Path::new(&std::env::var_os(STAND_IN)?));
+    STANDS_IN.get_or_init(told).as_ref()
+}
+
+pub(crate) fn let_stand_in(file: &Path) {
+    drop(STANDS_IN.set(StandIn::of(file)));
+}
+
+pub(crate) fn stand_in() -> Option<&'static Path> {
+    known_stand_in().map(|known| known.file.as_path())
+}
+
+pub(crate) fn stand_in_of(dir: &Path) -> Option<&'static Path> {
+    let known = known_stand_in()?;
+    let is_its_folder =
+        dir == known.folder || dunce::canonicalize(dir).is_ok_and(|dir| dir == known.folder);
+    is_its_folder.then_some(known.file.as_path())
 }
 
 pub(crate) fn take_named(args: Vec<OsString>, folder: &Path) -> Vec<OsString> {
@@ -155,6 +187,9 @@ fn text_of(file: &Path) -> Result<String> {
 }
 
 fn file_in(dir: &Path) -> Option<PathBuf> {
+    if let Some(file) = stand_in_of(dir) {
+        return Some(file.to_path_buf());
+    }
     let found: Vec<PathBuf> = FILE_NAMES
         .iter()
         .map(|name| dir.join(name))
@@ -165,7 +200,7 @@ fn file_in(dir: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn has_file(dir: &Path) -> bool {
-    FILE_NAMES.iter().any(|name| is_there(&dir.join(name)))
+    stand_in_of(dir).is_some() || FILE_NAMES.iter().any(|name| is_there(&dir.join(name)))
 }
 
 pub(crate) fn is_config_name(name: &str, case_insensitive: bool) -> bool {
@@ -706,8 +741,7 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
     if let Ok(globs) = globset(&config.files.exclude) {
         crate::skipped::exclude(&root, &root, globs);
     }
-    let sql = explicit.filter(|_| named().is_none() || !reads_beside_named());
-    crate::tools::configure_sql(&root, sql.map(|_| &config.sql));
+    crate::tools::configure_sql(&root, explicit.map(|_| &config.sql));
     crate::keep::start(&root, explicit, true);
     Ok(Loaded { config, root })
 }
@@ -854,15 +888,13 @@ fn holds(dir: &Path, file: &Path) -> bool {
 pub(crate) struct Tree {
     root: PathBuf,
     single: Option<Arc<Home>>,
-    top: Option<PathBuf>,
     fallback: Arc<Home>,
     homes: Mutex<FxHashMap<OsString, Arc<Home>>>,
 }
 
 impl Tree {
     pub(crate) fn new(root: &Path, explicit: Option<&Path>) -> Result<Self> {
-        let explicit = explicit.or_else(named);
-        let single = match explicit {
+        let single = match explicit.or_else(named) {
             Some(path) => {
                 let text = crate::engine::read_text(path)
                     .with_context(|| format!("cannot read {}", path.display()))?;
@@ -879,8 +911,7 @@ impl Tree {
         };
         Ok(Self {
             root: root.to_path_buf(),
-            single: single.filter(|_| !reads_beside_named()),
-            top: explicit.map(Path::to_path_buf),
+            single,
             fallback: Arc::new(Home::with(
                 root.to_path_buf(),
                 Config::default(),
@@ -895,7 +926,6 @@ impl Tree {
         Ok(Self {
             root: root.to_path_buf(),
             single: Some(Arc::clone(&home)),
-            top: None,
             fallback: home,
             homes: Mutex::new(FxHashMap::default()),
         })
@@ -914,14 +944,12 @@ impl Tree {
             return Ok(Arc::clone(found));
         }
         let above = match dir.parent() {
-            _ if self.top.is_some() && !self.inside(dir) => None,
             Some(parent) if self.inside(dir) || !dir.join(".git").exists() => {
                 Some(self.home(parent)?)
             }
             _ => None,
         };
-        let top = self.top.clone().filter(|_| above.is_none());
-        let own = top.or_else(|| file_in(dir));
+        let own = file_in(dir);
         let home = match (own, above) {
             (Some(file), above) if !self.skips(dir, above.as_deref()) => {
                 let home = Self::layered(dir, file, above.as_deref());

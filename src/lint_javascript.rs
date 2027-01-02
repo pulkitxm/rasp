@@ -234,24 +234,19 @@ pub(crate) fn named() -> Option<&'static Path> {
 }
 
 fn is_named(file: &Path) -> bool {
-    crate::config::named().is_some_and(|named| {
+    let named = [crate::config::named(), crate::config::stand_in()];
+    named.into_iter().flatten().any(|named| {
         let same = || Some(named.canonicalize().ok()? == file.canonicalize().ok()?);
         named == file || same() == Some(true)
     })
 }
 
 pub(crate) fn file_in(dir: &Path) -> Option<PathBuf> {
-    if let Some(named) = crate::config::named() {
-        if !crate::config::reads_beside_named() {
-            return None;
-        }
-        let is_its_folder = |folder: &Path| {
-            let same = || Some(folder.canonicalize().ok()? == dir.canonicalize().ok()?);
-            folder == dir || folder.file_name() == dir.file_name() && same() == Some(true)
-        };
-        if named.parent().is_some_and(is_its_folder) {
-            return Some(named.to_path_buf()).filter(|path| read(path).is_some());
-        }
+    if crate::config::named().is_some() {
+        return None;
+    }
+    if let Some(file) = crate::config::stand_in_of(dir) {
+        return read(file).map(|_| file.to_path_buf());
     }
     crate::config::FILE_NAMES
         .iter()
