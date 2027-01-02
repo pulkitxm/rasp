@@ -723,9 +723,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 #[cfg(feature = "python")]
                 {
                     let findings = analyze_python(args, &target, &paths, &cwd)?;
-                    elsewhere
-                        .looked_at
-                        .push((Lang::Python, target.root.clone()));
+                    elsewhere.looked_at.push((Lang::Python, target.root));
                     if args.stats {
                         writeln!(
                             err,
