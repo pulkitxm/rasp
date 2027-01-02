@@ -771,7 +771,7 @@ impl Reader<'_> {
             }
         }
         self.without_powershell(shown, &mut built.steps);
-        let is_empty = |step: &Step| commands::only_prepares_or_downloads(&step.run);
+        let is_empty = |step: &Step| commands::step_only_prepares(self.root, step);
         let works_out = |step: &Step| commands::only_works_out(&step.run);
         let is_for_others = job.get("outputs").is_some()
             && built.steps.iter().any(works_out)

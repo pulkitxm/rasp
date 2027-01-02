@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::known;
-use super::risk::saved_to;
+use super::risk;
 use super::script::{Lang, Step};
 use super::shell::{Command, commands, program};
 
@@ -320,7 +320,7 @@ pub(super) fn only_prepares_or_downloads(script: &str) -> bool {
             return false;
         };
         let name = program(first);
-        let saved = saved_to(name, rest);
+        let saved = risk::saved_to(name, rest);
         matches!(name, "curl" | "wget")
             && saved
                 .as_deref()
@@ -335,12 +335,38 @@ pub(super) fn only_prepares_or_downloads(script: &str) -> bool {
 
 fn prepares(command: &Command) -> bool {
     const LOOK: &[&str] = &[
-        "", ":", "cat", "cd", "chmod", "command", "cp", "date", "echo", "env", "export", "hash",
-        "ls", "mkdir", "mv", "printenv", "pwd", "rm", "set", "tar", "touch", "true", "type",
-        "uname", "unzip", "which",
+        "",
+        ":",
+        "cat",
+        "cd",
+        "chmod",
+        "command",
+        "cp",
+        "date",
+        "echo",
+        "env",
+        "export",
+        "hash",
+        "ls",
+        "mkdir",
+        "mv",
+        "printenv",
+        "pwd",
+        "rm",
+        "set",
+        "tar",
+        "touch",
+        "true",
+        "type",
+        "uname",
+        "unzip",
+        "venv",
+        "virtualenv",
+        "which",
     ];
+    let mut given = command.words.iter().skip(1).map(String::as_str);
     let name = command.words.first().map_or("", |word| program(word));
-    let verb = command.words.get(1).map_or("", String::as_str);
+    let verb = given.next().unwrap_or_default();
     let installs = MANAGERS.iter().any(|(manager, verbs, _)| {
         *manager == name && verbs.contains(&verb) && (name != "go" || is_a_download(command))
     });
@@ -363,11 +389,30 @@ fn prepares(command: &Command) -> bool {
                     | "status"
             ) | ("deno", "install")
                 | ("exit", "0")
+                | ("uv", "venv")
         )
+        || (name, verb) == ("uv", "pip")
+            && given
+                .next()
+                .is_some_and(|what| matches!(what, "install" | "sync"))
         || matches!(
             name,
             "autogen.sh" | "autoreconf" | "bootstrap" | "bootstrap.sh" | "config" | "configure"
         )
+}
+
+pub(super) fn step_only_prepares(root: &Path, step: &Step) -> bool {
+    let folder = root.join(step.dir.as_deref().unwrap_or_default());
+    let is_an_installer = |command: &Command| {
+        let [file] = command.words.as_slice() else {
+            return false;
+        };
+        file.contains('/')
+            && command.writes.is_empty()
+            && rasp_write::own_text(&folder.join(file))
+                .is_some_and(|text| risk::is_shell_script(file, &text) && only_prepares(&text))
+    };
+    only_prepares_or_downloads(&step.run) || commands(&step.run).iter().all(is_an_installer)
 }
 
 pub(super) fn split_installs(step: Step) -> (Vec<Install>, Option<Step>) {
@@ -432,7 +477,7 @@ pub(super) fn others_in(script: &str, why: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{install, only_prepares};
+    use super::{Step, install, only_prepares, step_only_prepares};
 
     #[test]
     fn a_command_beside_an_echo_to_the_runner_is_no_preparation() {
@@ -457,6 +502,41 @@ mod tests {
             "printf done",
         ] {
             assert!(!only_prepares(line), "{line}");
+        }
+    }
+
+    #[test]
+    fn an_environment_or_a_script_that_only_installs_is_preparation() {
+        for line in [
+            "python -m venv .venv\n.venv/bin/pip install -e .[test]",
+            "uv venv --allow-existing",
+            "uv pip install -e . --group dev",
+            "virtualenv .venv",
+        ] {
+            assert!(only_prepares(line), "{line}");
+        }
+        for line in ["uv pip check", ".venv/bin/pytest", "uv run pytest"] {
+            assert!(!only_prepares(line), "{line}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| {
+            std::fs::write(dir.path().join(name), format!("#!/bin/sh -e\n{text}\n")).unwrap();
+        };
+        write("install", "set -x\nuv sync --frozen");
+        write("check", "uv sync --frozen\nuv run mypy shop");
+        for (run, is_preparation) in [
+            ("./install", true),
+            ("./check", false),
+            ("./install\n./check", false),
+            ("./missing", false),
+            ("./install --all", false),
+        ] {
+            let step = Step::plain(run);
+            assert_eq!(
+                step_only_prepares(dir.path(), &step),
+                is_preparation,
+                "{run}"
+            );
         }
     }
 

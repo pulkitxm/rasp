@@ -1880,7 +1880,7 @@ fn is_named_as_shell(file: &str) -> bool {
     ending.is_some_and(|ending| SHELLS.contains(&ending))
 }
 
-fn is_shell_script(file: &str, text: &str) -> bool {
+pub(super) fn is_shell_script(file: &str, text: &str) -> bool {
     is_named_as_shell(file)
         || text.lines().next().is_some_and(|line| {
             line.starts_with("#!")
