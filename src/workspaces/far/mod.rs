@@ -486,6 +486,7 @@ struct Memory {
     made: HashMap<PathBuf, Arc<[String]>>,
     packages: HashMap<(PathBuf, PathBuf), PathBuf>,
     members_of_node: HashMap<PathBuf, Arc<[String]>>,
+    expanded: BTreeMap<(PathBuf, String), Arc<[PathBuf]>>,
 }
 
 #[derive(Debug, Default)]
