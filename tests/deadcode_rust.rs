@@ -122,3 +122,16 @@ fn a_dependency_whose_library_is_not_known_is_a_guess_that_fix_keeps() {
     let left = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
     assert!(left.contains("tokio_wasi"), "{left}");
 }
+
+#[test]
+fn a_dependency_of_one_system_is_shown_on_its_line() {
+    let text = "[package]\nname = \"p\"\nversion = \"0.1.0\"\n\n[target.'cfg(unix)'.dependencies]\nlibc = \"0.2\"\nnix = \"1\"\n";
+    let dir = project(&[
+        ("Cargo.toml", text),
+        ("src/main.rs", "fn main() { libc::getpid(); }\n"),
+    ]);
+    assert_eq!(
+        findings(dir.path()),
+        [("Cargo.toml".to_owned(), "nix".to_owned(), 7, true)]
+    );
+}
