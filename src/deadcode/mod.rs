@@ -728,7 +728,16 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 bail!("this rasp build has no Python support");
             }
             Lang::Rust => {
-                let findings = rust::analyze(&target.root, &cwd)?;
+                let analysis = rust::analyze(&target.root, &cwd)?;
+                let findings = analysis.findings;
+                for folder in analysis.without_code {
+                    let manifest = crate::engine::relative(&cwd, &folder.join("Cargo.toml"));
+                    writeln!(
+                        err,
+                        "rasp deadcode: did not check {}, because its folder holds no Rust file",
+                        crate::style::visible(&manifest)
+                    )?;
+                }
                 if args.stats {
                     writeln!(
                         err,
