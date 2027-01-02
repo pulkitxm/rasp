@@ -51,4 +51,7 @@ lint needs 14.5% more instructions, the limit is 3%
 python lint cold needs 31.0% more instructions, the limit is 3%
 ```
 
+Cause: `loads_in_another_order` in crates/rasp-ruff/src/careful.rs calls `moves_a_part`, and that parses every Python file a second time, also when no import has to be sorted (52 of the 56 million more instructions in a project of 300 Python files). The far folders add nothing: a build of this branch has +0.0 % in all three.
+`patches/speed-of-0-1-11.patch` on top of df2431b0a parses only when there is a fix of the imports and a comment that can open or end a part. The result is the same by reasoning: without such a comment there is one part, without a fix the question is not asked. Not built and not measured yet.
+
 Found beside it: with 100 packages that share aliases and that all reach each other, the first run is slow: 7.8 s here, 0.4 s with 0.1.10. The code of 0.1.11 has the same cause: after every finished task the far folders are read again.
