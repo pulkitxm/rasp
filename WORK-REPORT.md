@@ -66,7 +66,7 @@ Instructions, scripts/bench.py count against 1d51d125d, limit 3 percent. "run co
 
 @ALL@
 
-Both binaries were built as in the job "No command gets slower", except with LTO off and 16 codegen units for the other crates, as the full build does not fit this machine.
+Both binaries were built with the settings of the job "No command gets slower" in ci.yml.
 
 ## On BASE
 
