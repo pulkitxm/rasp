@@ -691,6 +691,15 @@ fn an_asterisk_that_belongs_to_the_text_of_a_comment_stays() {
 }
 
 #[test]
+fn a_title_of_an_svg_is_found_on_any_line() {
+    let text = "export const sign = (name) => [\n  <svg><title>Shop</title><path /></svg>,\n  <svg>{name && <title>{name}</title>}</svg>,\n  <svg>{/* a till */}<title>Till</title></svg>,\n  <svg><title></title><path /></svg>,\n];\n";
+    assert_eq!(
+        places("noSvgWithoutTitle", &[("a.jsx", text)])["a.jsx"],
+        ["5:3"]
+    );
+}
+
+#[test]
 fn a_redirect_is_rewritten_to_a_redirect() {
     assert_eq!(
         repaired(
