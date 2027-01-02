@@ -1,5 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use cow_utils::CowUtils;
 use memchr::{memchr, memchr_iter, memmem};
 use oxc_span::VALID_EXTENSIONS;
 
@@ -38,12 +39,16 @@ pub fn read_scripts_of_html() {
 }
 
 pub fn is_partial(ext: &str) -> bool {
-    LINT_PARTIAL_LOADER_EXTENSIONS.contains(&ext) || HTML_EXTENSIONS.contains(&ext)
+    holds(LINT_PARTIAL_LOADER_EXTENSIONS, ext) || holds(HTML_EXTENSIONS, ext)
+}
+
+fn holds(extensions: &[&str], ext: &str) -> bool {
+    extensions.iter().any(|known| known.eq_ignore_ascii_case(ext))
 }
 
 pub fn is_lintable(ext: &str) -> bool {
-    LINTABLE_EXTENSIONS.contains(&ext)
-        || (HTML_EXTENSIONS.contains(&ext) && READS_HTML.load(Ordering::Relaxed))
+    holds(LINTABLE_EXTENSIONS, ext)
+        || (holds(HTML_EXTENSIONS, ext) && READS_HTML.load(Ordering::Relaxed))
 }
 
 pub fn lintable_extensions() -> Vec<&'static str> {
@@ -63,7 +68,7 @@ impl PartialLoader {
     /// Get the [`PartialLoader`] for a file extension.
     /// Returns `None` if `ext` is neither one of [`LINT_PARTIAL_LOADER_EXTENSIONS`] nor of [`HTML_EXTENSIONS`].
     pub fn from_ext(ext: &str) -> Option<Self> {
-        match ext {
+        match &*ext.cow_to_ascii_lowercase() {
             "vue" => Some(Self::Vue),
             "astro" => Some(Self::Astro),
             "svelte" => Some(Self::Svelte),

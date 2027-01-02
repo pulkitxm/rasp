@@ -8,6 +8,7 @@ use std::{
     sync::{Arc, OnceLock, atomic::Ordering, mpsc},
 };
 
+use cow_utils::CowUtils;
 use indexmap::IndexSet;
 use rayon::{
     Scope,
@@ -1472,9 +1473,10 @@ impl Runtime {
         tx_error: Option<&DiagnosticSender>,
     ) -> Option<ProcessedModule<'a>> {
         let ext = match Path::new(path).extension() {
-            Some(ext) => ext.to_str()?,
-            None => paths.contains(path).then_some(SCRIPT_EXTENSION)?,
+            Some(ext) => ext.to_str()?.cow_to_ascii_lowercase(),
+            None => Cow::Borrowed(paths.contains(path).then_some(SCRIPT_EXTENSION)?),
         };
+        let ext = &*ext;
 
         let is_read = LINT_PARTIAL_LOADER_EXTENSIONS.contains(&ext)
             || (HTML_EXTENSIONS.contains(&ext) && paths.contains(path));

@@ -378,7 +378,8 @@ impl<'a> ContextHost<'a> {
         );
 
         let file_path = file_path.as_ref().to_path_buf().into_boxed_path();
-        let file_extension = file_path.extension().map(|ext| ext.to_owned().into_boxed_os_str());
+        let file_extension =
+            file_path.extension().map(|ext| ext.to_ascii_lowercase().into_boxed_os_str());
 
         Self {
             sub_hosts,
