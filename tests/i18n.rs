@@ -1927,3 +1927,36 @@ fn a_named_placeholder_may_occur_once_or_twice() {
         ]
     );
 }
+
+#[test]
+fn a_locale_may_name_a_variant_of_its_language() {
+    let dir = project();
+    let d = dir.path();
+    write(d, "locales/en.json", r#"{"a":"Hello","b":"World"}"#);
+    write(d, "locales/ca-valencia.json", r#"{"a":"Hola"}"#);
+    write(d, "locales/en-messages.json", r#"{"c":"No locale"}"#);
+    let missing = |args: &[&str]| {
+        let found = diagnostics(d, args, 1);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(
+            has(&found, "missing-key", "locales/ca-valencia.json", "`b`"),
+            "{found:#?}"
+        );
+    };
+    missing(&[]);
+    missing(&["--locale", "ca-valencia"]);
+    write(
+        d,
+        "rasp.toml",
+        "[i18n]\npaths = [\"locales/{locale}.json\"]\n",
+    );
+    missing(&[]);
+    write(d, "locales/de-informal.json", r#"{"a":"Hallo","b":"Welt"}"#);
+    write(
+        d,
+        "rasp.toml",
+        "[i18n]\npaths = [\"locales/{locale}.json\"]\nlocales = [\"de-informal\"]\n",
+    );
+    let out = code(d, &["i18n", "check"], 0);
+    assert!(out.contains("de-informal"), "a name of its own: {out}");
+}
