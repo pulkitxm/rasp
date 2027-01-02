@@ -609,6 +609,25 @@ fn a_flake8_config_without_a_width_keeps_the_default_width_of_flake8() {
 }
 
 #[test]
+fn a_second_move_leaves_the_width_of_the_formatter_alone() {
+    let repo = Repo::new(&[
+        ("pyproject.toml", "[tool.black]\nexclude = \"build\"\n"),
+        (
+            ".flake8",
+            "[flake8]\nmax-line-length = 160\nselect = E,F,T4\n",
+        ),
+        ("app.py", "print(1)\n"),
+    ]);
+    let move_it = ["config", "migrate", "--remove-sources"];
+    let out = repo.rasp(&move_it);
+    assert!(out.contains("kept .flake8"), "{out}");
+    let first = repo.read("pyproject.toml");
+    assert!(first.contains("max-line-length = 160"), "{first}");
+    drop(repo.rasp(&move_it));
+    assert_eq!(repo.read("pyproject.toml"), first);
+}
+
+#[test]
 fn per_file_ignores_reach_every_file_that_they_name() {
     let unused = "import os\n";
     let repo = Repo::new(&[
