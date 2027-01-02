@@ -1,0 +1,10 @@
+Let a job of the editor finish when it is working
+
+The editor stopped every job after 30 seconds, or 5 minutes for one that runs
+other tools, even when the job was working on a machine with little time for
+it. Now it stops a job only when that time is over and the job either used as
+much processor time or stood still, as rasp does on the command line. No job
+is stopped earlier than before.
+
+On Linux and macOS the work of a separate program that the job started does
+not count as work of the job, so such a job still ends when its time is over.

@@ -1,0 +1,19 @@
+Tell comments from the text between tags without the parser
+
+no-comments and todo-comments asked the JavaScript parser for every file with
+a tag, as // and /* between two tags are text. The lexer now follows the tags
+itself and says when it is not sure. Only such a file goes to the parser, and
+the lexer stops reading at the first doubt. Both rules share one answer per
+file.
+
+The check that keeps very deep files from the parser reads whole words at a
+time and decides as before.
+
+Text between tags is no comment, and a syntax error elsewhere in the file no
+longer changes that: // b in <p>a // b</p> was reported there and is not now.
+
+The benchmark has a new row for React components with both rules turned on.
+It compares with a build that already leaves text between tags alone. Against
+0.1.9, which reported such text, the row takes 5.3% more instructions, and two
+large projects take 2.3% less and 8.0% more. With the default rules the same
+projects take 9.1% and 0.9% less.

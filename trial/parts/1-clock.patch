@@ -1,0 +1,186 @@
+diff --git a/src/child.rs b/src/child.rs
+index 8513ba100..eaa051d55 100644
+--- a/src/child.rs
++++ b/src/child.rs
+@@ -1699,8 +1699,12 @@ struct Look {
+     listed_at: Instant,
+ }
+ 
++const LONGEST_GAP: Duration = Duration::from_millis(500);
++
+ struct Turn {
+     since: Instant,
++    looked: Instant,
++    observed: Duration,
+     before: Duration,
+     listed_at: Option<Instant>,
+     clock: Clock,
+@@ -1710,6 +1714,8 @@ impl Turn {
+     const fn new(limit: Duration, since: Instant) -> Self {
+         Self {
+             since,
++            looked: since,
++            observed: Duration::ZERO,
+             before: Duration::ZERO,
+             listed_at: None,
+             clock: Clock::new(limit),
+@@ -1717,16 +1723,22 @@ impl Turn {
+     }
+ 
+     fn ran_out(&mut self, since: Instant, look: Look, busy: Duration) -> Option<Reason> {
+-        let wall = look.at.checked_duration_since(since)?;
++        if look.at < since {
++            return None;
++        }
+         let new_list = self.listed_at.replace(look.listed_at) != Some(look.listed_at);
+         if since != self.since {
+             self.since = since;
++            self.observed = Duration::ZERO;
+             self.before = busy;
+             self.clock = Clock::new(self.clock.limit);
+         }
++        let gap = look.at.saturating_duration_since(self.looked.max(since));
++        self.looked = look.at;
++        self.observed += gap.min(LONGEST_GAP);
+         let busy = busy.saturating_sub(self.before);
+         if new_list {
+-            self.clock.ran_out(wall, busy)
++            self.clock.ran_out(self.observed, busy)
+         } else {
+             self.clock.overspent(busy)
+         }
+@@ -2900,7 +2912,18 @@ mod tests {
+         let start = Instant::now();
+         let after = |seconds| start + Duration::from_secs(seconds);
+         let mut turn = Turn::new(Duration::from_secs(3), start);
++        let mut last = (0, 0, 0);
+         let mut look = |since, at, listed_at, busy| {
++            let (seen, listed_before, busy_before) = last;
++            for tenth in seen * 10 + 1..at * 10 {
++                let look = Look {
++                    at: start + Duration::from_millis(tenth * 100),
++                    listed_at: after(listed_before),
++                };
++                let reason = turn.ran_out(after(since), look, Duration::from_secs(busy_before));
++                assert!(reason.is_none(), "{tenth}");
++            }
++            last = (at, listed_at, busy);
+             let (at, listed_at) = (after(at), after(listed_at));
+             turn.ran_out(
+                 after(since),
+@@ -2926,6 +2949,48 @@ mod tests {
+         ));
+     }
+ 
++    fn first_stop(looks: impl Iterator<Item = u64>, busy: Duration) -> Option<(u64, Reason)> {
++        let start = Instant::now();
++        let mut turn = Turn::new(Duration::from_secs(3), start);
++        looks.into_iter().find_map(|millis| {
++            let at = start + Duration::from_millis(millis);
++            let look = Look { at, listed_at: at };
++            Some((millis, turn.ran_out(start, look, busy)?))
++        })
++    }
++
++    #[test]
++    fn a_process_that_hangs_is_stopped_after_the_time_it_was_watched() {
++        for every in [100, 250, 500] {
++            let looks = (1..).map(|look| look * every);
++            assert!(
++                matches!(
++                    first_stop(looks, Duration::ZERO),
++                    Some((3000, Reason::Time(limit))) if limit == Duration::from_secs(3)
++                ),
++                "{every}"
++            );
++        }
++    }
++
++    #[test]
++    fn time_in_which_rasp_itself_stood_still_stops_nobody() {
++        for gap in [3_000, 60_000, 3_600_000] {
++            let before = (1..=10).map(|look| look * 100);
++            let after = (0..).map(|look| 1_000 + gap + look * 100);
++            let stop = first_stop(before.chain(after), Duration::ZERO);
++            assert!(
++                matches!(stop, Some((at, Reason::Time(_))) if at == 1_000 + gap + 1_500),
++                "{gap}"
++            );
++            assert!(first_stop([gap].into_iter(), Duration::ZERO).is_none());
++            assert!(matches!(
++                first_stop([gap].into_iter(), Duration::from_secs(3)),
++                Some((_, Reason::Cpu(_)))
++            ));
++        }
++    }
++
+     #[test]
+     fn the_time_of_processes_that_ended_still_counts() {
+         let mut spent = Busy::default();
+diff --git a/tests/child_limits.rs b/tests/child_limits.rs
+index 482e878ad..76452365b 100644
+--- a/tests/child_limits.rs
++++ b/tests/child_limits.rs
+@@ -110,6 +110,62 @@ fn a_batched_format_past_the_time_limit_fails_its_files() {
+     assert_eq!(output.status.code(), Some(2), "{text}");
+ }
+ 
++#[cfg(unix)]
++#[test]
++fn a_pause_of_rasp_and_its_formatter_does_not_count_as_waiting() {
++    use std::process::Stdio;
++
++    use nix::sys::signal::{Signal, kill};
++    use nix::sys::stat::Mode;
++    use nix::unistd::Pid;
++
++    const LIMIT: Duration = Duration::from_secs(4);
++
++    let dir = project(&format!("[limits]\ntimeout = {}\n", LIMIT.as_secs()));
++    let tools = tempfile::tempdir().unwrap();
++    let [once, began, go] = ["once", "began", "go"].map(|name| tools.path().join(name));
++    nix::unistd::mkfifo(&go, Mode::S_IRWXU).unwrap();
++    let formatter = fake(
++        tools.path(),
++        "formatter",
++        &format!(
++            "case \"$*\" in *--version*) exit ;; esac\nif mkdir '{}' 2>/dev/null; then\n  echo $$ > '{1}.new'\n  mv '{1}.new' '{1}'\n  read go < '{2}'\nfi\necho '====================' >&2\nexec cat",
++            once.display(),
++            began.display(),
++            go.display()
++        ),
++    );
++    let run = rasp(dir.path(), &formatter)
++        .stdout(Stdio::piped())
++        .stderr(Stdio::piped())
++        .spawn()
++        .unwrap();
++    let started = Instant::now();
++    while !began.exists() {
++        assert!(started.elapsed() < Duration::from_mins(2), "never started");
++        std::thread::sleep(Duration::from_millis(5));
++    }
++    let id = |text: &str| Pid::from_raw(text.trim().parse().unwrap());
++    let both = [
++        id(&run.id().to_string()),
++        id(&std::fs::read_to_string(&began).unwrap()),
++    ];
++    for pid in both {
++        kill(pid, Signal::SIGSTOP).unwrap();
++    }
++    std::thread::sleep(LIMIT * 3 / 2);
++    for pid in both {
++        kill(pid, Signal::SIGCONT).unwrap();
++    }
++    std::thread::sleep(LIMIT / 8);
++    let answer = std::thread::spawn(move || std::fs::write(go, "go\n"));
++    let output = run.wait_with_output().unwrap();
++    let text = text(&output);
++    assert_eq!(output.status.code(), Some(0), "{text}");
++    assert!(!text.contains("timed out"), "{text}");
++    answer.join().unwrap().unwrap();
++}
++
+ #[cfg(unix)]
+ #[test]
+ fn a_formatter_past_the_memory_limit_fails_its_file() {

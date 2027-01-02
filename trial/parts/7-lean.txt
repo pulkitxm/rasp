@@ -1,0 +1,8 @@
+Let the build without languages pass the linter
+
+Clippy found 79 faults with --no-default-features, all but one in code that
+keeps the signatures of the whole build: functions that need no self, results
+that cannot fail. The list of lints that only such a build breaks now names
+them. A test helper that is used only with Python is left out without it.
+
+Clippy now checks that build in CI too.

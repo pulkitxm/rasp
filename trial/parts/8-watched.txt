@@ -1,0 +1,12 @@
+Do not count a pause of rasp as time spent on a file
+
+rasp itself formats C, C++, Objective-C, Kotlin and Dart, lints Dart and
+checks the rules of Buf and TFLint, and it stopped a file at the time limit by
+the clock on the wall. Pause rasp for longer than the limit with Ctrl-Z, go on
+with fg, and a healthy file "timed out". All of them now ask one clock in
+rasp-write, in which a gap between two looks counts as half a second at most,
+as it already does for the programs that rasp starts.
+
+A single step that takes longer than half a second, while nothing else in rasp
+looks at the clock, counts as half a second too, so such a file gets more time
+than the limit. Work that never ends still stops at the limit.

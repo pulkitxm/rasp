@@ -1,0 +1,159 @@
+diff --git a/src/child.rs b/src/child.rs
+index eaa051d55..0e1520a8d 100644
+--- a/src/child.rs
++++ b/src/child.rs
+@@ -1745,6 +1745,30 @@ impl Turn {
+     }
+ }
+ 
++pub(crate) struct Patience {
++    started: Instant,
++    turn: Turn,
++    spent: Busy,
++}
++
++impl Patience {
++    pub(crate) fn new(limit: Duration) -> Self {
++        let started = Instant::now();
++        Self {
++            started,
++            turn: Turn::new(limit, started),
++            spent: Busy::default(),
++        }
++    }
++
++    pub(crate) fn is_over(&mut self, child: &ProcessTree) -> bool {
++        let Usage { look, times, .. } = group_usage(child, self.started);
++        let busy = self.spent.add(times);
++        let ran_out = self.turn.ran_out(self.started, look, busy).is_some();
++        ran_out && self.turn.observed >= self.turn.clock.limit
++    }
++}
++
+ struct Usage {
+     look: Look,
+     rss: u64,
+diff --git a/src/lsp/pool.rs b/src/lsp/pool.rs
+index 16e82a2ef..413eac3f7 100644
+--- a/src/lsp/pool.rs
++++ b/src/lsp/pool.rs
+@@ -9,12 +9,13 @@ use std::time::{Duration, Instant};
+ use crossbeam_channel::{Receiver, Sender, TryRecvError, after, bounded, never, select, unbounded};
+ 
+ use super::worker::{Job, Kind, Source};
++use crate::child::Patience;
+ use crate::process_tree::ProcessTree;
+ 
+ const LIMIT: Duration = Duration::from_secs(30);
+ const EXTERNAL_LIMIT: Duration = Duration::from_mins(5);
+ const CLOSING: Duration = Duration::from_secs(3);
+-const GLANCE: Duration = Duration::from_millis(500);
++const GLANCE: Duration = Duration::from_millis(100);
+ const LAST_WORDS: Duration = Duration::from_secs(1);
+ const MOST_EXTERNAL: usize = 2;
+ const REFILL_AFTER: Duration = Duration::from_millis(40);
+@@ -343,7 +344,7 @@ fn follow(
+             return Ended::Failed(refused(&error).to_string());
+         }
+     };
+-    let limit = after(limit);
++    let mut patience = Patience::new(limit);
+     let stopped = |mut child: ProcessTree| {
+         drop(crate::child::end(&mut child));
+         child.kill();
+@@ -356,13 +357,13 @@ fn follow(
+                 stopped(child);
+                 return Ended::Cancelled;
+             }
+-            recv(limit) -> _ => {
+-                stopped(child);
+-                return Ended::TimedOut;
+-            }
+             recv(after(GLANCE)) -> _ => match leaving {
+                 Some(since) if since.elapsed() > LAST_WORDS => child.kill(),
+                 None if matches!(child.try_wait(), Ok(Some(_))) => leaving = Some(Instant::now()),
++                None if patience.is_over(&child) => {
++                    stopped(child);
++                    return Ended::TimedOut;
++                }
+                 _ => {}
+             },
+         }
+@@ -377,3 +378,77 @@ fn follow(
+         Err(error) => Ended::Failed(error.to_string()),
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use std::process::{Command, Stdio};
++    use std::time::{Duration, Instant};
++
++    use crossbeam_channel::bounded;
++
++    use super::{Ended, follow};
++    use crate::process_tree::ProcessTree;
++
++    const PART: &str = "RASP_TEST_EDITOR_PART";
++    const LIMIT: Duration = Duration::from_secs(2);
++
++    fn work(time: Duration) {
++        let started = Instant::now();
++        while started.elapsed() < time {
++            std::hint::spin_loop();
++        }
++    }
++
++    #[test]
++    fn a_part_of_the_tests_below() {
++        let Some(part) = std::env::var_os(PART) else {
++            return;
++        };
++        if part == "works on four threads" {
++            std::thread::scope(|scope| {
++                for _ in 0..4 {
++                    drop(scope.spawn(|| work(LIMIT / 2)));
++                }
++            });
++            return;
++        }
++        let started = Instant::now();
++        while started.elapsed() < LIMIT * 3 {
++            if part == "works" {
++                work(Duration::from_millis(15));
++            }
++            std::thread::sleep(Duration::from_millis(60));
++        }
++    }
++
++    fn followed(part: &str) -> Ended {
++        let mut command = Command::new(std::env::current_exe().unwrap());
++        let child = ProcessTree::spawn(
++            command
++                .args(["--exact", "lsp::pool::tests::a_part_of_the_tests_below"])
++                .env(PART, part)
++                .stdin(Stdio::piped())
++                .stdout(Stdio::piped())
++                .stderr(Stdio::piped()),
++        );
++        let (_cancel, cancelled) = bounded(0);
++        follow(child.unwrap(), Vec::new(), LIMIT, &cancelled)
++    }
++
++    #[test]
++    fn a_process_that_works_is_not_too_long_for_the_editor() {
++        for part in ["works", "works on four threads"] {
++            let ended = followed(part);
++            assert!(
++                matches!(&ended, Ended::Finished(output) if output.code == Some(0)),
++                "{part}: {ended:?}"
++            );
++        }
++    }
++
++    #[test]
++    fn a_process_that_hangs_is_too_long_for_the_editor() {
++        let ended = followed("hangs");
++        assert!(matches!(ended, Ended::TimedOut), "{ended:?}");
++    }
++}

@@ -1,0 +1,13 @@
+Give healthy files more time than the disk of a runner stands still
+
+On the Windows runners the disk stood still for 2 to 6 seconds at a time, 17
+times in 53 minutes under the load of our tests. In 4 of 508 rounds that
+stopped 11 healthy processes for 4.5 to 6.2 seconds, in v0.1.9 as well as now.
+All of them ended by themselves. Two tests that expect healthy files to
+survive beside one that takes too long had limits of 3 and 5 seconds, below
+that. Both now have 10 seconds.
+
+The slow PHP file took 10.9 seconds on Windows, too close to the new limit, so
+it is longer now: 20.9 seconds on Windows and over 31 on Linux. The test still
+fails when a slow file takes the others with it, shown with such a fault put
+in on both systems.

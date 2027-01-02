@@ -31,8 +31,11 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
       fmt rust reads a few of them and also counts the programs that rasp
       starts, so that the built-in formatter is compared with the rustfmt it
       replaced. Its count is now and then 1 percent higher or lower, so the
-      median of 9 runs is taken. lint reads only the Python and TypeScript files, as other
-      linters are separate programs whose work is not counted.
+      median of 9 runs is taken. lint reads only the Python and TypeScript
+      files, as other linters are separate programs whose work is not counted.
+      "check tsx cold" reads React components with no-comments and
+      todo-comments turned on, as both have to tell a comment from the text
+      between two tags.
       Each rasp lints once before anything is counted: the first lint on a
       machine downloads a linter, and a run beside it does not remember its
       result, which takes up to 4 percent fewer instructions.
@@ -65,6 +68,7 @@ COMMANDS = {
     "start": ["--version"],
     "check cold": ["check", "--quiet"],
     "check warm": ["check", "--quiet"],
+    "check tsx cold": ["check", "--quiet"],
     "fmt cold": ["fmt", "--check"],
     "fmt warm": ["fmt", "--check"],
     "fmt rust": ["fmt", "--check"],
@@ -119,8 +123,45 @@ SOURCES = {
     "txt": "Plain words for file {n}.   \nThe second line ends without a newline.",
 }
 
+TSX_PAGE = """import { useState } from "react";
+
+// Shows one page and its links.
+export interface Props<T> {
+  rows: T[];
+  title?: string;
+}
+
+export const Page%N = <T extends { id: number }>({ rows, title }: Props<T>) => {
+  const [open, setOpen] = useState(false);
+  /* The ratio decides which picture is shown. */
+  const ratio = rows.length / 2 / window.devicePixelRatio;
+  return (
+    <section className={`page-%N ${open ? "is-open" : ""}`}>
+      <h1>{title ?? "It's page %N"}</h1>
+      {/* TODO: translate the text */}
+      <p>
+        Don't miss https://example.com/%N and <code>src/*.ts</code>.
+      </p>
+      <button type="button" onClick={() => setOpen(!open)} disabled={ratio < 1}>
+        Show
+      </button>
+      {open && (
+        <ul>
+          {rows.map((row) => (
+            <li key={row.id}>{row.id / 10}</li> // one row
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+};
+"""
+
+TSX_RULES = '[rules]\nno-comments = "warn"\ntodo-comments = "warn"\n'
 
 RUST_FILES = 16
+
+TSX_FILES = 200
 
 PYTHON_CONFIGS = {
     "pyproject.toml": """[project]
@@ -410,6 +451,14 @@ def project(root: Path, files: int, kinds: tuple[str, ...]) -> None:
         (root / "bundle" / "long.js").write_text("debugger;" * 4000, encoding="utf-8")
 
 
+def tsx_project(root: Path) -> None:
+    root.mkdir()
+    (root / "rasp.toml").write_text(TSX_RULES, encoding="utf-8")
+    for number in range(TSX_FILES):
+        text = TSX_PAGE.replace("%N", str(number))
+        (root / f"page{number}.tsx").write_text(text, encoding="utf-8")
+
+
 def environment(cache: Path) -> dict[str, str]:
     kept = {
         key: value for key, value in os.environ.items() if not key.startswith("RASP_")
@@ -560,12 +609,14 @@ def count(options: argparse.Namespace) -> int:
             config = base / "python" / name
             config.parent.mkdir(exist_ok=True)
             config.write_text(text, encoding="utf-8")
+        tsx_project(base / "tsx")
         (base / "app").mkdir()
         app(base / "app")
         (base / "config").mkdir()
         (base / "config" / "rasp.toml").write_text(TABLES, encoding="utf-8")
         roots = {"fmt cold": "plain", "fmt warm": "plain", "fmt rust": "rust"}
         roots["schema tables"] = "config"
+        roots["check tsx cold"] = "tsx"
         roots |= dict.fromkeys(IN_APP, "app")
         for path in [*base.rglob("*"), base]:
             os.utime(path, (1_700_000_000, 1_700_000_000))

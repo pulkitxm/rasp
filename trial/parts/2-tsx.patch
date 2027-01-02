@@ -1,0 +1,1092 @@
+diff --git a/eval/test_bench.py b/eval/test_bench.py
+index 498739e88..e6f4ab9dc 100644
+--- a/eval/test_bench.py
++++ b/eval/test_bench.py
+@@ -71,6 +71,21 @@ class LintTest(unittest.TestCase):
+                 self.assertEqual(len(names), len(set(names)), path.name)
+ 
+ 
++class TsxTest(unittest.TestCase):
++    def test_every_page_holds_comments_and_text_that_looks_like_one(self):
++        with tempfile.TemporaryDirectory() as folder:
++            root = Path(folder) / "tsx"
++            bench.tsx_project(root)
++            files = sorted(root.glob("*.tsx"))
++            self.assertEqual(len(files), bench.TSX_FILES)
++            self.assertEqual(len({path.read_text() for path in files}), len(files))
++            for part in ("{/* TODO", "Don't miss https://", "src/*.ts", "// one row"):
++                self.assertIn(part, files[0].read_text())
++            rules = (root / "rasp.toml").read_text()
++        for rule in ("no-comments", "todo-comments"):
++            self.assertIn(f'{rule} = "warn"', rules)
++
++
+ class LimitTest(unittest.TestCase):
+     def code(self, name, head):
+         def measure(binary, *_):
+diff --git a/scripts/bench.py b/scripts/bench.py
+index 051be3dc4..c1cdefb17 100755
+--- a/scripts/bench.py
++++ b/scripts/bench.py
+@@ -31,8 +31,11 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
+       fmt rust reads a few of them and also counts the programs that rasp
+       starts, so that the built-in formatter is compared with the rustfmt it
+       replaced. Its count is now and then 1 percent higher or lower, so the
+-      median of 9 runs is taken. lint reads only the Python and TypeScript files, as other
+-      linters are separate programs whose work is not counted.
++      median of 9 runs is taken. lint reads only the Python and TypeScript
++      files, as other linters are separate programs whose work is not counted.
++      "check tsx cold" reads React components with no-comments and
++      todo-comments turned on, as both have to tell a comment from the text
++      between two tags.
+       Each rasp lints once before anything is counted: the first lint on a
+       machine downloads a linter, and a run beside it does not remember its
+       result, which takes up to 4 percent fewer instructions.
+@@ -65,6 +68,7 @@ COMMANDS = {
+     "start": ["--version"],
+     "check cold": ["check", "--quiet"],
+     "check warm": ["check", "--quiet"],
++    "check tsx cold": ["check", "--quiet"],
+     "fmt cold": ["fmt", "--check"],
+     "fmt warm": ["fmt", "--check"],
+     "fmt rust": ["fmt", "--check"],
+@@ -119,9 +123,46 @@ SOURCES = {
+     "txt": "Plain words for file {n}.   \nThe second line ends without a newline.",
+ }
+ 
++TSX_PAGE = """import { useState } from "react";
++
++// Shows one page and its links.
++export interface Props<T> {
++  rows: T[];
++  title?: string;
++}
++
++export const Page%N = <T extends { id: number }>({ rows, title }: Props<T>) => {
++  const [open, setOpen] = useState(false);
++  /* The ratio decides which picture is shown. */
++  const ratio = rows.length / 2 / window.devicePixelRatio;
++  return (
++    <section className={`page-%N ${open ? "is-open" : ""}`}>
++      <h1>{title ?? "It's page %N"}</h1>
++      {/* TODO: translate the text */}
++      <p>
++        Don't miss https://example.com/%N and <code>src/*.ts</code>.
++      </p>
++      <button type="button" onClick={() => setOpen(!open)} disabled={ratio < 1}>
++        Show
++      </button>
++      {open && (
++        <ul>
++          {rows.map((row) => (
++            <li key={row.id}>{row.id / 10}</li> // one row
++          ))}
++        </ul>
++      )}
++    </section>
++  );
++};
++"""
++
++TSX_RULES = '[rules]\nno-comments = "warn"\ntodo-comments = "warn"\n'
+ 
+ RUST_FILES = 16
+ 
++TSX_FILES = 200
++
+ PYTHON_CONFIGS = {
+     "pyproject.toml": """[project]
+ name = "sample"
+@@ -410,6 +451,14 @@ def project(root: Path, files: int, kinds: tuple[str, ...]) -> None:
+         (root / "bundle" / "long.js").write_text("debugger;" * 4000, encoding="utf-8")
+ 
+ 
++def tsx_project(root: Path) -> None:
++    root.mkdir()
++    (root / "rasp.toml").write_text(TSX_RULES, encoding="utf-8")
++    for number in range(TSX_FILES):
++        text = TSX_PAGE.replace("%N", str(number))
++        (root / f"page{number}.tsx").write_text(text, encoding="utf-8")
++
++
+ def environment(cache: Path) -> dict[str, str]:
+     kept = {
+         key: value for key, value in os.environ.items() if not key.startswith("RASP_")
+@@ -560,12 +609,14 @@ def count(options: argparse.Namespace) -> int:
+             config = base / "python" / name
+             config.parent.mkdir(exist_ok=True)
+             config.write_text(text, encoding="utf-8")
++        tsx_project(base / "tsx")
+         (base / "app").mkdir()
+         app(base / "app")
+         (base / "config").mkdir()
+         (base / "config" / "rasp.toml").write_text(TABLES, encoding="utf-8")
+         roots = {"fmt cold": "plain", "fmt warm": "plain", "fmt rust": "rust"}
+         roots["schema tables"] = "config"
++        roots["check tsx cold"] = "tsx"
+         roots |= dict.fromkeys(IN_APP, "app")
+         for path in [*base.rglob("*"), base]:
+             os.utime(path, (1_700_000_000, 1_700_000_000))
+diff --git a/src/comments.rs b/src/comments.rs
+index 77efd6824..3e3a7a6f7 100644
+--- a/src/comments.rs
++++ b/src/comments.rs
+@@ -1,5 +1,7 @@
+ pub(crate) mod every;
++mod tags;
+ 
++use self::tags::{Inside, Tags};
+ use crate::lang::{CommentStyle, Lang};
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -66,6 +68,7 @@ struct Syntax {
+     literals: Literals,
+     escapes_outside_strings: bool,
+     javascript: bool,
++    tags: Tags,
+ }
+ 
+ #[derive(Debug, Default, Clone)]
+@@ -136,6 +139,7 @@ const CLIKE: Syntax = Syntax {
+     literals: Literals::Quoted,
+     escapes_outside_strings: true,
+     javascript: false,
++    tags: Tags::Ignored,
+ };
+ 
+ const SCRIPT: Syntax = Syntax {
+@@ -180,6 +184,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
+                 literals: Literals::Python,
+                 escapes_outside_strings: false,
+                 javascript: false,
++                tags: Tags::Ignored,
+             },
+         ),
+         CommentStyle::Markup => Lexed {
+@@ -311,7 +316,8 @@ fn scan(text: &str, syntax: Syntax) -> Lexed {
+             .filter_map(|marker| marker.bytes().next())
+             .chain(syntax.quotes.iter().copied())
+             .chain(openers.iter().copied())
+-            .chain(b"\\\"'`{}".iter().copied()),
++            .chain(b"\\\"'`{}".iter().copied())
++            .chain(syntax.tags.are_read().then_some(b'<')),
+     );
+     let mut lexer = Lexer {
+         marks,
+@@ -321,11 +327,14 @@ fn scan(text: &str, syntax: Syntax) -> Lexed {
+         found: Lexed::default(),
+         last: None,
+         braces: Vec::new(),
++        elements: Vec::new(),
+         unclosed_regex: None,
+     };
+     lexer.code();
+     #[cfg(test)]
+-    before::compare(text, syntax, &lexer.found);
++    if syntax.tags == Tags::Ignored {
++        before::compare(text, syntax, &lexer.found);
++    }
+     lexer.found
+ }
+ 
+@@ -336,7 +345,8 @@ struct Lexer<'a> {
+     syntax: Syntax,
+     found: Lexed,
+     last: Option<usize>,
+-    braces: Vec<usize>,
++    braces: Vec<(Inside, usize)>,
++    elements: Vec<Option<(usize, usize)>>,
+     unclosed_regex: Option<Unclosed>,
+ }
+ 
+@@ -354,6 +364,9 @@ impl Lexer<'_> {
+         loop {
+             i = self.marks.next(bytes, i, &mut self.last);
+             let Some(&byte) = bytes.get(i) else { break };
++            if self.found.is_doubtful && syntax.tags != Tags::Ignored {
++                return;
++            }
+             if syntax.escapes_outside_strings && byte == b'\\' {
+                 self.found.needs_parser = true;
+                 self.last = Some(i);
+@@ -378,13 +391,16 @@ impl Lexer<'_> {
+             }
+             if syntax.javascript && byte == b'/' && starts_regex(bytes, i, self.last) {
+                 self.found.needs_parser = true;
+-                i = self.string(i, skip_regex(bytes, i));
++                let end = skip_regex(bytes, i);
++                self.doubt_regex(i, end);
++                i = self.string(i, end);
+                 continue;
+             }
+             if syntax.javascript
+                 && byte == b'/'
+                 && !self.found.is_doubtful
+                 && may_hide_a_quote(bytes, i)
++                && !self.is_behind_a_value(i)
+             {
+                 self.found.is_doubtful = true;
+             }
+@@ -395,19 +411,26 @@ impl Lexer<'_> {
+                     || (syntax.literals == Literals::Cpp && is_encoding_before(bytes, i))
+                 {
+                     let multiline = byte == b'`' || (byte == b'"' && rust);
+-                    i = self.string(i, skip_quoted(bytes, i, byte, multiline));
++                    let end = skip_quoted(bytes, i, byte, multiline);
++                    self.doubt_string(i, end);
++                    i = self.string(i, end);
+                     continue;
+                 }
+                 self.last = Some(i);
+                 i += 1;
+                 continue;
+             }
+-            if let Some(depth) = self.braces.last_mut() {
++            if let Some(next) = self.element(i) {
++                i = next;
++                continue;
++            }
++            if let Some((inside, depth)) = self.braces.last_mut() {
+                 match byte {
+                     b'{' => *depth += 1,
+                     b'}' if *depth == 0 => {
++                        let inside = *inside;
+                         _ = self.braces.pop();
+-                        i = self.template(i);
++                        i = self.leave_braces(inside, i);
+                         continue;
+                     }
+                     b'}' => *depth -= 1,
+@@ -415,9 +438,7 @@ impl Lexer<'_> {
+                 }
+             }
+             if let Some(end) = self.comment(i) {
+-                self.found.is_doubtful |= self.is_left_open(i, end);
+-                self.found.comments.push(make(self.text, i, end));
+-                i = end;
++                i = self.keep(i, end);
+                 continue;
+             }
+             self.found.needs_parser |= byte == b'/';
+@@ -426,12 +447,21 @@ impl Lexer<'_> {
+             }
+             i += 1;
+         }
++        self.found.is_doubtful |= !self.elements.is_empty()
++            || self.syntax.tags != Tags::Ignored && !self.braces.is_empty();
+         if !self.braces.is_empty() {
+             let end = bytes.len();
+             self.found.strings.push((end.saturating_sub(1), end));
+         }
+     }
+ 
++    fn keep(&mut self, start: usize, end: usize) -> usize {
++        let end = self.line_end(start, end);
++        self.found.is_doubtful |= self.is_left_open(start, end);
++        self.found.comments.push(make(self.text, start, end));
++        end
++    }
++
+     fn string(&mut self, start: usize, end: usize) -> usize {
+         self.found.strings.push((start, end));
+         self.last = end.checked_sub(1);
+@@ -475,7 +505,7 @@ impl Lexer<'_> {
+                 b'\\' => i += 2,
+                 b'`' => return self.string(segment, i + 1),
+                 b'$' if self.bytes.get(i + 1) == Some(&b'{') => {
+-                    self.braces.push(0);
++                    self.braces.push((Inside::Template, 0));
+                     return self.string(segment, i + 2);
+                 }
+                 _ => i += 1,
+diff --git a/src/comments/before.rs b/src/comments/before.rs
+index 6bfdda60e..c1c74d7bf 100644
+--- a/src/comments/before.rs
++++ b/src/comments/before.rs
+@@ -20,6 +20,7 @@ pub(super) fn compare(text: &str, syntax: Syntax, found: &Lexed) {
+             found: Lexed::default(),
+             last: None,
+             braces: Vec::new(),
++            elements: Vec::new(),
+             unclosed_regex: None,
+         },
+         end: 0,
+diff --git a/src/comments/every.rs b/src/comments/every.rs
+index c7fcb3bbf..74826ea56 100644
+--- a/src/comments/every.rs
++++ b/src/comments/every.rs
+@@ -1,4 +1,4 @@
+-use super::{Comment, is_template, lex, make, markup, position};
++use super::{Comment, is_template, lex, make, markup, position, tags};
+ use crate::grammars::{self, Known};
+ use crate::lang::Lang;
+ use crate::rules::FileCtx;
+@@ -50,27 +50,35 @@ pub(crate) fn of_a_file(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment>
+         }
+         Lang::Markdown => document(ctx.text, with_examples),
+         Lang::Text => of_another_language(ctx, with_examples),
+-        _ => of_code(ctx),
++        _ => of_code(ctx).into_iter().cloned().collect(),
+     }
+ }
+ 
+-pub(crate) fn of_code(ctx: &FileCtx<'_>) -> Vec<Comment> {
+-    beside_markup(ctx).unwrap_or_else(|| ctx.lexed().every_comment().cloned().collect())
++pub(crate) fn of_code<'a>(ctx: &'a FileCtx<'_>) -> Vec<&'a Comment> {
++    ctx.comments_beside_markup().map_or_else(
++        || ctx.lexed().every_comment().collect(),
++        |comments| comments.iter().collect(),
++    )
+ }
+ 
+-fn beside_markup(ctx: &FileCtx<'_>) -> Option<Vec<Comment>> {
++pub(crate) fn beside_markup(ctx: &FileCtx<'_>) -> Option<Vec<Comment>> {
+     let holds = |marks: [&str; 2]| marks.iter().any(|mark| ctx.text.contains(mark));
+     let is_script = matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript);
+     if !is_script || !holds(["</", "/>"]) || !holds(["//", "/*"]) {
+         return None;
+     }
+-    let (lexed, _) = ctx.parsed()?;
+-    let comments = lexed.comments.iter();
+-    Some(
+-        comments
+-            .map(|comment| make(ctx.text, comment.start, comment.end))
+-            .collect(),
+-    )
++    let parsed = || {
++        let (lexed, _) = ctx.parsed()?;
++        let comments = lexed.comments.iter();
++        let made = comments.map(|comment| make(ctx.text, comment.start, comment.end));
++        Some(made.collect())
++    };
++    let sure = tags::sure_comments(ctx.path, ctx.text);
++    #[cfg(test)]
++    if let (Some(sure), Some(parsed)) = (&sure, parsed()) {
++        assert_eq!(sure, &parsed, "{}: {}", ctx.path, ctx.text);
++    }
++    sure.or_else(parsed)
+ }
+ 
+ fn of_another_language(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment> {
+@@ -204,6 +212,9 @@ fn tag_end(bytes: &[u8], open: usize) -> Option<usize> {
+ }
+ 
+ fn document(text: &str, with_examples: bool) -> Vec<Comment> {
++    if !with_examples && position(text.as_bytes(), 0, b"<!--").is_none() {
++        return Vec::new();
++    }
+     let fences = crate::prose::fences(text);
+     let mut found = Vec::new();
+     let mut from = 0;
+diff --git a/src/comments/tags.rs b/src/comments/tags.rs
+new file mode 100644
+index 000000000..f76026226
+--- /dev/null
++++ b/src/comments/tags.rs
+@@ -0,0 +1,579 @@
++use std::path::Path;
++
++use super::{Comment, Lexer, SCRIPT, Syntax, is_word, scan, starts_value};
++
++const LONGEST_BRACKETS: usize = 400;
++const HEADS: [&[u8]; 5] = [b"if", b"while", b"for", b"with", b"await"];
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub(super) enum Tags {
++    Ignored,
++    Absent,
++    Read,
++    ReadWithTypes,
++}
++
++impl Tags {
++    pub(super) const fn are_read(self) -> bool {
++        matches!(self, Self::Read | Self::ReadWithTypes)
++    }
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub(super) enum Inside {
++    Template,
++    Tag,
++    Text,
++}
++
++#[derive(Clone, Copy)]
++enum Step {
++    Open(usize),
++    Attributes(usize),
++    Text(usize),
++    Code(usize),
++}
++
++pub(super) fn sure_comments(path: &str, text: &str) -> Option<Vec<Comment>> {
++    let tags = match Path::new(path).extension()?.to_str()? {
++        "ts" | "mts" | "cts" => Tags::Absent,
++        "tsx" => Tags::ReadWithTypes,
++        "jsx" | "js" | "mjs" | "cjs" => Tags::Read,
++        _ => return None,
++    };
++    let lexed = scan(text, Syntax { tags, ..SCRIPT });
++    (!lexed.is_doubtful).then_some(lexed.comments)
++}
++
++const fn starts_name(byte: u8) -> bool {
++    byte.is_ascii_alphabetic() || matches!(byte, b'_' | b'$') || !byte.is_ascii()
++}
++
++const fn is_in_name(byte: u8) -> bool {
++    starts_name(byte) || byte.is_ascii_digit() || matches!(byte, b'.' | b':' | b'-')
++}
++
++impl Lexer<'_> {
++    const fn give_up(&mut self) -> usize {
++        self.found.is_doubtful = true;
++        self.bytes.len()
++    }
++
++    fn rest(&self, from: usize) -> &[u8] {
++        self.bytes.get(from..).unwrap_or(&[])
++    }
++
++    fn name_end(&self, start: usize) -> usize {
++        let name = self
++            .rest(start)
++            .iter()
++            .take_while(|byte| is_in_name(**byte));
++        start + name.count()
++    }
++
++    pub(super) fn element(&mut self, start: usize) -> Option<usize> {
++        let tags = self.syntax.tags;
++        if !tags.are_read() || self.bytes.get(start) != Some(&b'<') {
++            return None;
++        }
++        let has_types = tags == Tags::ReadWithTypes;
++        if has_types && (self.opens_type_parameters(start) || self.are_types_of_a_call(start)) {
++            return None;
++        }
++        let next = self.bytes.get(start + 1).copied().unwrap_or(b' ');
++        let may_open = starts_name(next) || next == b'>';
++        if !starts_value(self.bytes, start, self.last) {
++            let is_apart = self.last.is_none_or(|last| {
++                last + 1 != start || matches!(self.bytes.get(last), Some(b')' | b'}'))
++            });
++            let is_unsure = next == b'/' || may_open && is_apart && self.may_be_a_tag(start);
++            return is_unsure.then(|| self.give_up());
++        }
++        if !may_open {
++            return Some(self.give_up());
++        }
++        self.elements.push(None);
++        Some(self.markup(Step::Open(start)))
++    }
++
++    fn may_be_a_tag(&self, start: usize) -> bool {
++        let end = self.name_end(start + 1);
++        let name = self.bytes.get(start + 1..end).unwrap_or(&[]);
++        let next = self.bytes.get(end + 1);
++        !name.is_ascii()
++            || match self.bytes.get(end) {
++                Some(b'/') => matches!(next, Some(b'>' | b'/' | b'*')),
++                Some(byte) => byte.is_ascii_whitespace() || matches!(byte, b'>' | b'{' | b'<'),
++                None => true,
++            }
++    }
++
++    fn opens_type_parameters(&self, start: usize) -> bool {
++        let rest = self.rest(start + 1).trim_ascii_start();
++        let is_in_word = |byte: &&u8| starts_name(**byte) || byte.is_ascii_digit();
++        let length = rest.iter().take_while(is_in_word).count();
++        let after = rest.get(length..).unwrap_or(&[]).trim_ascii_start();
++        if !rest.first().copied().is_some_and(starts_name) {
++            return false;
++        }
++        let Some(bound) = after.strip_prefix(b"extends") else {
++            return matches!(after.first(), Some(b',' | b'='));
++        };
++        let is_attribute = matches!(
++            bound.trim_ascii_start().first(),
++            None | Some(b'=' | b'>' | b'/')
++        );
++        bound.first().is_some_and(u8::is_ascii_whitespace) && !is_attribute
++    }
++
++    fn are_types_of_a_call(&self, start: usize) -> bool {
++        let name = self.bytes.get(start + 1..self.name_end(start + 1));
++        let is_after_a_call = self
++            .last
++            .is_some_and(|last| last + 1 == start && self.bytes.get(last) == Some(&b')'));
++        is_after_a_call
++            && self.type_arguments(start).is_some_and(|end| {
++                let close = [b"</", name.unwrap_or(&[])].concat();
++                memchr::memmem::find(self.rest(end), &close).is_none()
++            })
++    }
++
++    fn type_arguments(&self, start: usize) -> Option<usize> {
++        let mut depth = 0_usize;
++        let mut i = start;
++        loop {
++            match *self.bytes.get(i)? {
++                b'<' => depth += 1,
++                b'>' if depth <= 1 => return Some(i + 1),
++                b'>' => depth -= 1,
++                quote @ (b'"' | b'\'') => {
++                    let length = memchr::memchr(quote, self.rest(i + 1))?;
++                    let text = self.bytes.get(i + 1..i + 1 + length)?;
++                    if text.iter().any(|byte| matches!(byte, b'\\' | b'\n')) {
++                        return None;
++                    }
++                    i += length + 1;
++                }
++                b',' | b'.' | b'|' | b'&' | b'[' | b']' | b'{' | b'}' | b':' | b';' | b'?' => {}
++                byte if starts_name(byte)
++                    || byte.is_ascii_digit()
++                    || byte.is_ascii_whitespace() => {}
++                _ => return None,
++            }
++            i += 1;
++        }
++    }
++
++    pub(super) fn leave_braces(&mut self, inside: Inside, close: usize) -> usize {
++        match inside {
++            Inside::Template => self.template(close),
++            Inside::Tag => self.markup(Step::Attributes(close + 1)),
++            Inside::Text => self.markup(Step::Text(close + 1)),
++        }
++    }
++
++    fn markup(&mut self, mut step: Step) -> usize {
++        loop {
++            step = match step {
++                Step::Open(start) => self.open(start),
++                Step::Attributes(from) => self.attributes(from),
++                Step::Text(from) => self.text(from),
++                Step::Code(from) => return from,
++            };
++        }
++    }
++
++    fn open(&mut self, start: usize) -> Step {
++        let end = self.name_end(start + 1);
++        let next = self.bytes.get(start + 1).copied();
++        if !next.is_some_and(|byte| starts_name(byte) || byte == b'>') {
++            return Step::Code(self.give_up());
++        }
++        self.elements.push(Some((start + 1, end)));
++        let has_types = self.syntax.tags == Tags::ReadWithTypes;
++        let types = (has_types && self.bytes.get(end) == Some(&b'<'))
++            .then(|| self.type_arguments(end))
++            .flatten();
++        Step::Attributes(types.unwrap_or(end))
++    }
++
++    fn attributes(&mut self, from: usize) -> Step {
++        let mut i = from;
++        while let Some(&byte) = self.bytes.get(i) {
++            let end = match byte {
++                b'>' => return Step::Text(i + 1),
++                b'{' => return self.enter_braces(Inside::Tag, i),
++                b'/' if self.bytes.get(i + 1) == Some(&b'>') => {
++                    _ = self.elements.pop();
++                    return self.closed(i + 2);
++                }
++                b'/' => self.comment(i).map(|end| self.keep(i, end)),
++                b'"' | b'\'' => memchr::memchr(byte, self.rest(i + 1)).map(|length| i + length + 2),
++                b'=' => Some(i + 1),
++                _ if byte.is_ascii_whitespace() || is_in_name(byte) => Some(i + 1),
++                _ => None,
++            };
++            let Some(end) = end else { break };
++            i = end;
++        }
++        Step::Code(self.give_up())
++    }
++
++    fn text(&mut self, from: usize) -> Step {
++        let mut rest = self.rest(from).iter();
++        let Some(length) = rest.position(|byte| matches!(byte, b'{' | b'}' | b'<' | b'>')) else {
++            return Step::Code(self.give_up());
++        };
++        let end = from + length;
++        match (self.bytes.get(end), self.bytes.get(end + 1)) {
++            (Some(b'{'), _) => self.enter_braces(Inside::Text, end),
++            (Some(b'<'), Some(b'/')) => self.close(end + 2),
++            (Some(b'<'), _) => Step::Open(end),
++            _ => Step::Code(self.give_up()),
++        }
++    }
++
++    fn enter_braces(&mut self, inside: Inside, open: usize) -> Step {
++        self.braces.push((inside, 0));
++        self.last = Some(open);
++        Step::Code(open + 1)
++    }
++
++    fn close(&mut self, start: usize) -> Step {
++        let end = self.name_end(start);
++        let after = self.rest(end);
++        let spaces = after.len() - after.trim_ascii_start().len();
++        let ends = after.get(spaces) == Some(&b'>');
++        let opened = self.elements.pop().flatten();
++        let is_same =
++            opened.is_some_and(|(from, to)| self.bytes.get(from..to) == self.bytes.get(start..end));
++        if is_same && ends {
++            self.closed(end + spaces + 1)
++        } else {
++            Step::Code(self.give_up())
++        }
++    }
++
++    fn closed(&mut self, end: usize) -> Step {
++        if self.elements.pop_if(|outer| outer.is_none()).is_none() {
++            return Step::Text(end);
++        }
++        self.last = end.checked_sub(1);
++        Step::Code(end)
++    }
++
++    pub(super) fn is_behind_a_value(&self, slash: usize) -> bool {
++        let before = self.bytes.get(..slash).unwrap_or(&[]).trim_ascii_end();
++        if self.syntax.tags == Tags::Ignored || !before.ends_with(b")") {
++            return false;
++        }
++        let mut depth = 0_usize;
++        for (at, byte) in before.iter().enumerate().rev().take(LONGEST_BRACKETS) {
++            match byte {
++                b'"' | b'\'' | b'`' | b'/' => return false,
++                b')' => depth += 1,
++                b'(' if depth > 1 => depth -= 1,
++                b'(' => {
++                    let head = before.get(..at).unwrap_or(&[]).trim_ascii_end();
++                    let word = head.iter().rposition(|byte| !is_word(*byte));
++                    let word = head.get(word.map_or(0, |at| at + 1)..).unwrap_or(&[]);
++                    return !HEADS.contains(&word);
++                }
++                _ => {}
++            }
++        }
++        false
++    }
++
++    pub(super) fn doubt_regex(&mut self, start: usize, end: usize) {
++        if self.syntax.tags == Tags::Ignored {
++            return;
++        }
++        let byte = |at: usize| self.bytes.get(at);
++        let last = self.last.and_then(byte);
++        let is_arrow = self.last.is_some_and(|last| {
++            byte(last) == Some(&b'>') && last.checked_sub(1).and_then(byte) == Some(&b'=')
++        });
++        let is_unsure = end < start + 2
++            || byte(end - 1) != Some(&b'/')
++            || matches!(byte(end), Some(b'/' | b'*'))
++            || matches!(last, Some(b'}' | b'>')) && !is_arrow;
++        self.found.is_doubtful |= is_unsure;
++    }
++
++    pub(super) fn doubt_string(&mut self, start: usize, end: usize) {
++        if self.syntax.tags != Tags::Ignored {
++            let is_open = end < start + 2 || self.bytes.get(end - 1) != self.bytes.get(start);
++            self.found.is_doubtful |= is_open;
++        }
++    }
++
++    pub(super) fn line_end(&mut self, start: usize, end: usize) -> usize {
++        if self.syntax.tags == Tags::Ignored {
++            return end;
++        }
++        let comment = self.bytes.get(start..end).unwrap_or(&[]);
++        if !comment.starts_with(b"//") {
++            return end;
++        }
++        let line = comment.strip_suffix(b"\r").unwrap_or(comment);
++        let breaks = ["\r", "\u{2028}", "\u{2029}"];
++        let is_split = breaks
++            .iter()
++            .any(|mark| memchr::memmem::find(line, mark.as_bytes()).is_some());
++        self.found.is_doubtful |= is_split;
++        start + line.len()
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::sure_comments;
++    use crate::comments::every::of_code;
++    use crate::generate::Random;
++    use crate::lang::Lang;
++    use crate::rules::FileCtx;
++
++    fn bodies(path: &str, text: &str) -> Option<Vec<String>> {
++        let body = |found: &super::Comment| found.body.clone();
++        let context = FileCtx::new(path, text, Lang::detect(path));
++        let read: Vec<String> = of_code(&context).into_iter().map(body).collect();
++        let sure: Option<Vec<String>> =
++            sure_comments(path, text).map(|sure| sure.iter().map(body).collect());
++        if let Some(sure) = &sure {
++            assert_eq!(sure, &read, "{path}: {text}");
++        }
++        sure
++    }
++
++    #[test]
++    fn comments_beside_tags_are_found_without_the_parser() {
++        for (text, wanted) in [
++            ("const a = <p>b // c</p>; // d\n", &["// d"][..]),
++            ("const a = <p>don't</p>; // d\n", &["// d"]),
++            ("const a = <p>a `b</p>; // d\n", &["// d"]),
++            ("const a = <p>/* b */{/* c */}</p>;\n", &["/* c */"]),
++            (
++                "const a = <p /* b */ c='//' // d\n/>;\n",
++                &["/* b */", "// d"],
++            ),
++            (
++                "const a = <p b=\"it's\\\" c={`${<i>//</i>}//`} />; // d\n",
++                &["// d"],
++            ),
++            ("const a = <><b.c>//</b.c><d-e /></>; // f\n", &["// f"]),
++            (
++                "const a = b => <p {...b}>{b ? <i>'</i> : null}'</p>; // c\n",
++                &["// c"],
++            ),
++            ("const a = <p>{{ b: 1 }.b}//</p >; // c\n", &["// c"]),
++            (
++                "for (let a = 0; a<9; a++) b(a / 2, <i/>); // c\n",
++                &["// c"],
++            ),
++            (
++                "const a = <p>/b</p>, c = /\\/\\/'/.test(d); // e\n",
++                &["// e"],
++            ),
++            (
++                "const a = <p/>; // b\r\n/* c\r\n */\r\n",
++                &["// b", "/* c\r\n */"],
++            ),
++        ] {
++            for path in ["a.tsx", "a.jsx", "a.js"] {
++                let wanted: Vec<String> = wanted.iter().map(ToString::to_string).collect();
++                assert_eq!(bodies(path, text), Some(wanted), "{path}: {text}");
++            }
++        }
++        for (path, text, wanted) in [
++            ("a.tsx", "const a = <T,>(b: T) => <p>//</p>; // c\n", "// c"),
++            (
++                "a.tsx",
++                "const a = <T extends B>(b: T) => <p>//</p>; // c\n",
++                "// c",
++            ),
++            (
++                "a.tsx",
++                "const a: B<C<D>> = f<E>(<p>//</p>); // c\n",
++                "// c",
++            ),
++            ("a.ts", "const a = <B>(c) + '</p>'; // d\n", "// d"),
++            ("a.jsx", "const a = <B extends C>//</B>; // d\n", "// d"),
++            (
++                "a.tsx",
++                "const a = <B<C | 'd>//', { e?: F<G>[] }> h='//'>//</B>; // i\n",
++                "// i",
++            ),
++            (
++                "a.tsx",
++                "const a = <\n  B extends\n  | C,\n  D = E,\n>(b: B) => <p>//</p>; // c\n",
++                "// c",
++            ),
++            (
++                "a.tsx",
++                "const a = async <B,>(b: B) => <p>//</p>; // c\n",
++                "// c",
++            ),
++            ("a.tsx", "type A = <B = C>(b: B) => '</B>'; // c\n", "// c"),
++            ("a.tsx", "const a = <B extends c='//' />; // d\n", "// d"),
++            (
++                "a.tsx",
++                "const a = b(c)<D>({ e: '//' }, <p/>); // f\n",
++                "// f",
++            ),
++            ("a.js", "if (b(c)<d&&e <f) g('</h>'); // i\n", "// i"),
++            ("a.js", "a = b(c)<d/2 || (b)<e.f(); '</h>'; // i\n", "// i"),
++            ("a.js", "a = b(c, (d)) / 2 + '</e>\\'' / 3; // f\n", "// f"),
++            ("a.js", "a = (b + 1)/c('</d>'); // e\n", "// e"),
++        ] {
++            assert_eq!(bodies(path, text), Some(vec![wanted.to_owned()]), "{text}");
++        }
++    }
++
++    #[test]
++    fn a_text_that_may_be_read_in_two_ways_is_left_to_the_parser() {
++        for (path, text) in [
++            ("a.tsx", "type A = <T>(b: T) => '</T>'; // c\n"),
++            ("a.tsx", "const a = <B<(c: C) => D> e='//' />; // f\n"),
++            ("a.tsx", "const a = <B<'\\''> c='//' />; // d\n"),
++            ("a.tsx", "if (a)<B>(c) // d</B>;\n"),
++            ("a.jsx", "const a = <B<C> d='//' />; // e\n"),
++            ("a.jsx", "const a = <p>b // c</i>; // d\n"),
++            ("a.jsx", "const a = <p>b // c; // d </q>\n"),
++            ("a.jsx", "const a = <p>b > c // d</p>;\n"),
++            ("a.jsx", "if (a) <p>b // c</p>;\n"),
++            ("a.jsx", "if (a)<p/>; // c\n"),
++            ("a.js", "if (a) /'/.test('</b>'); // c\n"),
++            ("a.js", "while (a(b))/'/.test('</b>'); // c\n"),
++            ("a.js", "function a(){}<b.c-1; a('</h>'); // i\n"),
++            ("a.js", "a = b('c')/2 + '</d>'; // e\n"),
++            ("a.jsx", "if (a)<p{...b}/>; // c\n"),
++            ("a.jsx", "if (a)<p/* b */>c</p>; // d\n"),
++            ("a.jsx", "if (a)<p\u{a0}b='c'/>; // d\n"),
++            ("a.jsx", "const a = <p/>; {} /b/ / 2 // c\n"),
++            ("a.jsx", "const a = <p/>; // b\u{2028}c()\n"),
++            ("a.jsx", "const a = <p/>; /* b\n"),
++            ("a.jsx", "const a = <p/> + 'b\n'; // c\n"),
++            ("a.ts", "const a = '</p>' + `${b // c\n"),
++            ("a", "const a = <p/>; // b\n"),
++        ] {
++            assert_eq!(bodies(path, text), None, "{path}: {text}");
++        }
++    }
++
++    fn pick<'a>(random: &mut Random, pieces: &[&'a str]) -> &'a str {
++        pieces[random.below(pieces.len())]
++    }
++
++    fn value(random: &mut Random, depth: usize) -> String {
++        if depth == 0 || random.chance(40) {
++            return pick(
++                random,
++                &[
++                    "a",
++                    "a / 2 / b",
++                    "a < b",
++                    "a<b",
++                    "f(a) / 2",
++                    "'it\\'s // no'",
++                    "\"/* no */\"",
++                    "`it's // no`",
++                    "a.replace(/['\"]/g, '')",
++                    "[/\\/\\//, 1]",
++                    "(b) => b // yes\n",
++                    "/* yes, it's */ a",
++                    "(a /* yes */)",
++                    "a++ / 2",
++                ],
++            )
++            .to_owned();
++        }
++        let inner = value(random, depth - 1);
++        match random.below(5) {
++            0 => format!("`'${{{inner}}}//`"),
++            1 => format!("({{ a: {inner}, b() {{ return {inner}; }} }})"),
++            2 => format!("f({inner}, {})", element(random, depth - 1)),
++            _ => element(random, depth - 1),
++        }
++    }
++
++    fn element(random: &mut Random, depth: usize) -> String {
++        let name = pick(random, &["p", "A.B", "my-tag", "a:b"]);
++        let mut tag = format!("<{name}");
++        for _ in 0..random.below(4) {
++            let more = match random.below(3) {
++                0 if depth > 0 => format!(" c={{{}}}", value(random, depth - 1)),
++                1 if depth > 0 => format!(" {{...{}}}", value(random, depth - 1)),
++                _ => pick(
++                    random,
++                    &[
++                        " d",
++                        " e=\"it's // no\"",
++                        " f='<b>/* no */\\'",
++                        " /* yes */",
++                        " // yes\n",
++                    ],
++                )
++                .to_owned(),
++            };
++            tag += &more;
++        }
++        if random.chance(20) {
++            return format!("{tag} />");
++        }
++        let (open, close) = if random.chance(20) {
++            ("<>".to_owned(), "</>".to_owned())
++        } else {
++            (format!("{tag}>"), format!("</{name}>"))
++        };
++        let mut text = open;
++        for _ in 0..random.below(5) {
++            let more = match random.below(4) {
++                0 if depth > 0 => element(random, depth - 1),
++                1 if depth > 0 => format!("{{{}}}", value(random, depth - 1)),
++                _ => pick(
++                    random,
++                    &[
++                        "don't ",
++                        "https://no.no ",
++                        "/* no */",
++                        "\n  ",
++                        "\"",
++                        "`",
++                        "{/* yes */}",
++                        "{\n// yes\n}",
++                        "/ ",
++                        "\\",
++                    ],
++                )
++                .to_owned(),
++            };
++            text += &more;
++        }
++        text + &close
++    }
++
++    #[test]
++    fn the_parser_finds_the_same_comments_in_generated_scripts() {
++        let (mut sure, mut comments) = (0, 0);
++        for seed in 0..4_000 {
++            let random = &mut Random::new(seed);
++            let text = (0..=random.below(3))
++                .map(|at| format!("const v{at} = {}; // yes\n", value(random, 3)))
++                .collect::<Vec<_>>()
++                .concat();
++            for path in ["a.tsx", "a.jsx"] {
++                let found = bodies(path, &text);
++                let context = FileCtx::new(path, &text, Lang::detect(path));
++                let is_read = cfg!(not(feature = "js")) || context.parsed().is_some();
++                assert!(is_read, "{path}: {text}");
++                sure += usize::from(found.is_some());
++                for comment in found.into_iter().flatten() {
++                    assert!(comment.contains("yes"), "{path}: {comment} in {text}");
++                    comments += 1;
++                }
++            }
++        }
++        assert!(sure > 7_500 && comments > 20_000, "{sure} {comments}");
++    }
++}
+diff --git a/src/js_tokens.rs b/src/js_tokens.rs
+index 55323eebe..a3e0baef9 100644
+--- a/src/js_tokens.rs
++++ b/src/js_tokens.rs
+@@ -19,31 +19,47 @@ const fn bounds(span: Span) -> (usize, usize) {
+     (span.start as usize, span.end as usize)
+ }
+ 
++const fn is_in_word(byte: u8) -> bool {
++    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$')
++}
++
+ fn may_recurse_deeply(text: &str) -> bool {
+-    let mut open = vec![0_usize];
+-    let (mut tokens, mut branches) = (0_usize, 0_usize);
+-    let mut last = b' ';
+-    for &byte in text.as_bytes() {
+-        let is_word = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$');
++    let mut around = Vec::with_capacity(DEEPEST);
++    let (mut level, mut tokens, mut branches) = (0_usize, 0_usize, 0_usize);
++    let mut ends_a_branch = false;
++    let mut rest = text.as_bytes();
++    while let Some((&byte, after)) = rest.split_first() {
++        rest = after;
+         match byte {
+-            b'(' | b'[' | b'{' => open.push(0),
+-            b')' | b']' | b'}' if open.len() > 1 => tokens -= open.pop().unwrap_or(0),
+-            b',' | b';' => tokens -= open.last_mut().map_or(0, std::mem::take),
+-            _ if byte.is_ascii_whitespace() || (is_word(byte) && is_word(last)) => {}
++            b' ' | b'\t' | b'\n' | b'\r' | b'\x0C' => continue,
++            b'(' | b'[' | b'{' => {
++                around.push(std::mem::take(&mut level));
++                if around.len() >= DEEPEST {
++                    return true;
++                }
++            }
++            b',' | b';' => tokens -= std::mem::take(&mut level),
++            b')' | b']' | b'}' if !around.is_empty() => {
++                tokens -= level;
++                level = around.pop().unwrap_or(0);
++            }
+             _ => {
+-                branches += usize::from(byte == b'e' && matches!(last, b';' | b'}'));
++                if is_in_word(byte) {
++                    branches += usize::from(byte == b'e' && ends_a_branch);
++                    while let Some((&next, after)) = rest.split_first()
++                        && is_in_word(next)
++                    {
++                        rest = after;
++                    }
++                }
+                 tokens += 1;
+-                if let Some(level) = open.last_mut() {
+-                    *level += 1;
++                level += 1;
++                if tokens > LONGEST_CHAIN || branches > LONGEST_CHAIN {
++                    return true;
+                 }
+             }
+         }
+-        if !byte.is_ascii_whitespace() || is_word(last) {
+-            last = byte;
+-        }
+-        if open.len() > DEEPEST || tokens > LONGEST_CHAIN || branches > LONGEST_CHAIN {
+-            return true;
+-        }
++        ends_a_branch = matches!(byte, b';' | b'}');
+     }
+     false
+ }
+diff --git a/src/rules.rs b/src/rules.rs
+index 5967f2277..8f38c37ab 100644
+--- a/src/rules.rs
++++ b/src/rules.rs
+@@ -36,6 +36,7 @@ pub(crate) struct FileCtx<'a> {
+     pub(crate) glance: Glance,
+     lexed: OnceCell<Arc<Lexed>>,
+     parsed: OnceCell<Option<Script>>,
++    beside_markup: OnceCell<Option<Vec<Comment>>>,
+     reads_comments: OnceCell<bool>,
+     last_comment: Cell<(Option<usize>, bool)>,
+     places: OnceCell<Places<'a>>,
+@@ -52,6 +53,7 @@ impl<'a> FileCtx<'a> {
+             glance: Glance::of(text),
+             lexed: OnceCell::new(),
+             parsed: OnceCell::new(),
++            beside_markup: OnceCell::new(),
+             reads_comments: OnceCell::new(),
+             last_comment: Cell::new((None, false)),
+             places: OnceCell::new(),
+@@ -74,6 +76,12 @@ impl<'a> FileCtx<'a> {
+             .as_ref()
+     }
+ 
++    pub(crate) fn comments_beside_markup(&self) -> Option<&[Comment]> {
++        self.beside_markup
++            .get_or_init(|| comments::every::beside_markup(self))
++            .as_deref()
++    }
++
+     pub(crate) fn places(&self) -> &Places<'a> {
+         self.places.get_or_init(|| Places::new(self))
+     }
+diff --git a/tests/native_rules.rs b/tests/native_rules.rs
+index 96bfd9d50..a594851ce 100644
+--- a/tests/native_rules.rs
++++ b/tests/native_rules.rs
+@@ -687,6 +687,7 @@ fn slashes_and_stars_in_the_text_of_a_tag_are_no_comment() {
+         ("e.jsx", broken),
+         ("f.jsx", "const m = <p>don't {/* TODO */}</p>;\n"),
+         ("g.jsx", "const n = <p>don't {/* TODO */} won't</p>;\n"),
++        ("h.jsx", "const o = <p>a // b</i>; // not the same tag\n"),
+     ]);
+     let comments = |file: &str, more: &[(usize, &str)]| -> Vec<String> {
+         [
+@@ -706,9 +707,10 @@ fn slashes_and_stars_in_the_text_of_a_tag_are_no_comment() {
+         comments("c.js", &[]),
+         vec![
+             "d.ts:1 // in a script".to_owned(),
+-            "e.jsx:1 // b</p>; // not closed".to_owned(),
++            "e.jsx:1 // not closed".to_owned(),
+             "f.jsx:1 /* TODO */".to_owned(),
+             "g.jsx:1 /* TODO */".to_owned(),
++            "h.jsx:1 // b</i>; // not the same tag".to_owned(),
+         ],
+     ]
+     .concat();

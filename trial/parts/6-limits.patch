@@ -1,0 +1,44 @@
+diff --git a/tests/fmt_php.rs b/tests/fmt_php.rs
+index 21f0edb8b..6035a94c3 100644
+--- a/tests/fmt_php.rs
++++ b/tests/fmt_php.rs
+@@ -312,8 +312,8 @@ fn files_too_large_to_read_together_do_not_take_a_small_one_with_them() {
+ #[test]
+ fn a_file_that_takes_too_long_costs_the_others_nothing() {
+     let dir = tempfile::tempdir().unwrap();
+-    write(dir.path(), "rasp.toml", "[limits]\ntimeout = 3\n");
+-    let slow = format!("<?php\n$a = $b{};\n", " . $b".repeat(30_000));
++    write(dir.path(), "rasp.toml", "[limits]\ntimeout = 10\n");
++    let slow = format!("<?php\n$a = $b{};\n", " . $b".repeat(100_000));
+     let names: Vec<String> = (0..60).map(|at| format!("f{at:02}.php")).collect();
+     for name in &names {
+         write(dir.path(), name, MESSY);
+@@ -328,7 +328,7 @@ fn a_file_that_takes_too_long_costs_the_others_nothing() {
+     assert!(read(dir.path(), "f30-slow.php") == slow, "{shown}");
+     assert!(
+         shown.contains(
+-            "failed f30-slow.php  mago's formatter used more than 3s of processor time; raise `[limits]`"
++            "failed f30-slow.php  mago's formatter used more than 10s of processor time; raise `[limits]`"
+         ),
+         "{shown}"
+     );
+diff --git a/tests/sql_crash.rs b/tests/sql_crash.rs
+index 1993a082e..8c1528ada 100644
+--- a/tests/sql_crash.rs
++++ b/tests/sql_crash.rs
+@@ -511,13 +511,13 @@ fn a_file_past_the_time_limit_is_named_and_costs_only_itself() {
+             drop(scope.spawn(move || {
+                 let long = without_end();
+                 let dir = project(&[("a.sql", &long), ("b.sql", UNFORMATTED)]);
+-                limited(dir.path(), "timeout = 5");
++                limited(dir.path(), "timeout = 10");
+                 let output = run(dir.path(), args);
+                 let text = shown(&output);
+                 assert_eq!(output.status.code(), Some(2), "{args:?}: {text}");
+                 assert!(text.contains("a.sql"), "{args:?}: {text}");
+                 assert!(
+-                    text.contains("sqruff timed out after 5s"),
++                    text.contains("sqruff timed out after 10s"),
+                     "{args:?}: {text}"
+                 );
+                 if args[0] == "fmt" {

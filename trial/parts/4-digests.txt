@@ -1,0 +1,4 @@
+Keep the digests of programs at the end of the first run
+
+The first run of a pipeline worked out the digests of the programs it used and
+did not save them, so the second run worked them out again.

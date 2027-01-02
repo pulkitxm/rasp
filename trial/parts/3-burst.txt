@@ -1,0 +1,6 @@
+Gather a large change into one run of watch
+
+When many files change at once, as with a checkout, watch waited 40 ms of
+silence and could start two or three runs for one change. From 32 files on it
+now waits for 350 ms of silence. A few files still start after 40 ms, and one
+gathering still takes at most a second.

@@ -1,0 +1,15 @@
+Let a formatter go on after rasp was paused with Ctrl-Z
+
+Stop rasp with Ctrl-Z for longer than the time limit and go on with fg: the
+formatter that was stopped with it was ended at once and its file reported as
+"timed out", although it had not had its time. 0.1.9 does that, too. The same
+happened when another program paused rasp.
+
+A program that says nothing for the time limit and uses no processor time
+counts as hung, and one look after the limit was enough for that. Now a gap
+between two looks counts as half a second at most, so only the time in which
+rasp was watching counts. A program that really hangs is still stopped after
+the same time, and processor time counts as before.
+
+The new test stops rasp and its formatter for longer than the limit, lets
+both go on and expects the formatted file.

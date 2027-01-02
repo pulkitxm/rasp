@@ -1,0 +1,841 @@
+diff --git a/crates/rasp-cfamily/src/budget.rs b/crates/rasp-cfamily/src/budget.rs
+index 7ae5f99f1..357827d9e 100644
+--- a/crates/rasp-cfamily/src/budget.rs
++++ b/crates/rasp-cfamily/src/budget.rs
+@@ -1,6 +1,8 @@
+ use std::cell::Cell;
+ use std::fmt;
+-use std::time::{Duration, Instant};
++use std::time::Duration;
++
++use rasp_write::watched_time;
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+ pub struct Limits {
+@@ -35,7 +37,7 @@ const SHALLOW: usize = 1 << 20;
+ #[derive(Debug)]
+ struct Budget {
+     limits: Cell<Limits>,
+-    started: Cell<Option<Instant>>,
++    started: Cell<Duration>,
+     ticks: Cell<u32>,
+     bytes: Cell<u64>,
+     bottom: Cell<usize>,
+@@ -48,7 +50,7 @@ thread_local! {
+     static BUDGET: Budget = const {
+         Budget {
+             limits: Cell::new(Limits { time: None, memory: None, stack: None }),
+-            started: Cell::new(None),
++            started: Cell::new(Duration::ZERO),
+             ticks: Cell::new(0),
+             bytes: Cell::new(0),
+             bottom: Cell::new(0),
+@@ -63,7 +65,7 @@ pub fn start(limits: Limits) {
+     let bottom = stack_position();
+     BUDGET.with(|budget| {
+         budget.limits.set(limits);
+-        budget.started.set(Some(Instant::now()));
++        budget.started.set(watched_time());
+         budget.ticks.set(0);
+         budget.bytes.set(0);
+         budget.bottom.set(bottom);
+@@ -101,10 +103,7 @@ fn passed(budget: &Budget) -> bool {
+     let Some(limit) = budget.limits.get().time else {
+         return false;
+     };
+-    let over = budget
+-        .started
+-        .get()
+-        .is_some_and(|started| started.elapsed() > limit);
++    let over = watched_time().saturating_sub(budget.started.get()) > limit;
+     if over {
+         budget.spent.set(Some(Spent::Time(limit)));
+     }
+diff --git a/crates/rasp-cfamily/tests/pause.rs b/crates/rasp-cfamily/tests/pause.rs
+new file mode 100644
+index 000000000..0f37d1bb5
+--- /dev/null
++++ b/crates/rasp-cfamily/tests/pause.rs
+@@ -0,0 +1,18 @@
++use std::time::Duration;
++
++use rasp_cfamily::budget::{Limits, Spent, is_late, spent, start};
++
++#[test]
++fn a_pause_is_not_spent_on_a_file_and_endless_work_stops_at_the_limit() {
++    let limit = Duration::from_secs(1);
++    start(Limits {
++        time: Some(limit),
++        ..Limits::default()
++    });
++    std::thread::sleep(limit * 2);
++    assert!(!is_late());
++    while !is_late() {
++        std::hint::spin_loop();
++    }
++    assert_eq!(spent(), Some(Spent::Time(limit)));
++}
+diff --git a/crates/rasp-dart/examples/compare.rs b/crates/rasp-dart/examples/compare.rs
+index 5220bf297..0f7d11bb3 100644
+--- a/crates/rasp-dart/examples/compare.rs
++++ b/crates/rasp-dart/examples/compare.rs
+@@ -9,6 +9,8 @@ use std::sync::Mutex;
+ use std::sync::atomic::{AtomicUsize, Ordering};
+ use std::time::{Duration, Instant};
+ 
++use rasp_write::watched_time;
++
+ fn collect(path: &Path, files: &mut Vec<PathBuf>) {
+     let mut entries: Vec<_> = std::fs::read_dir(path)
+         .unwrap()
+@@ -34,7 +36,7 @@ const BYTE_ORDER_MARK: char = '\u{feff}';
+ 
+ fn check(source: &str, expected: &str, path: &Path, options: &rasp_dart::Options) -> String {
+     let limited = || rasp_dart::Options {
+-        deadline: Instant::now().checked_add(LIMIT),
++        deadline: watched_time().checked_add(LIMIT),
+         ..options.clone()
+     };
+     let start = Instant::now();
+diff --git a/crates/rasp-dart/examples/dart_format.rs b/crates/rasp-dart/examples/dart_format.rs
+index 3b4453a97..522e7baf6 100644
+--- a/crates/rasp-dart/examples/dart_format.rs
++++ b/crates/rasp-dart/examples/dart_format.rs
+@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
+ use std::time::{Duration, Instant};
+ 
+ use rasp_dart::{Options, TrailingCommas, Version};
++use rasp_write::watched_time;
+ 
+ fn collect(path: &Path, files: &mut Vec<PathBuf>) {
+     if path.is_dir() {
+@@ -56,7 +57,7 @@ fn main() {
+             "--experiment" => options.experiments.push(args.next().unwrap()),
+             "--seconds" => {
+                 let limit = Duration::from_secs(args.next().unwrap().parse().unwrap());
+-                options.deadline = Some(Instant::now() + limit);
++                options.deadline = Some(watched_time() + limit);
+             }
+             "--write" => write = true,
+             "--statement" => statement = true,
+diff --git a/crates/rasp-dart/examples/fuzz.rs b/crates/rasp-dart/examples/fuzz.rs
+index 9eacfcf66..9d9fd879e 100644
+--- a/crates/rasp-dart/examples/fuzz.rs
++++ b/crates/rasp-dart/examples/fuzz.rs
+@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
+ use rasp_dart::config::{ConfigCache, Settings};
+ use rasp_dart::lint::{Libraries, RULES};
+ use rasp_dart::{Error, Options, TrailingCommas, Version};
++use rasp_write::watched_time;
+ 
+ const SLOW: Duration = Duration::from_secs(1);
+ const SLOW_FIX: Duration = Duration::from_secs(5);
+@@ -212,7 +213,7 @@ fn problem(
+     is_accepted: &mut bool,
+ ) -> Option<String> {
+     let with_deadline = || Options {
+-        deadline: Some(Instant::now() + LIMIT),
++        deadline: Some(watched_time() + LIMIT),
+         ..options.clone()
+     };
+     std::fs::write(&project.file, source).unwrap();
+diff --git a/crates/rasp-dart/src/lint/libraries.rs b/crates/rasp-dart/src/lint/libraries.rs
+index 524aa707b..5ef21f1c1 100644
+--- a/crates/rasp-dart/src/lint/libraries.rs
++++ b/crates/rasp-dart/src/lint/libraries.rs
+@@ -1,7 +1,9 @@
+ use std::collections::{BTreeSet, HashMap, HashSet};
+ use std::path::{Path, PathBuf};
+ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+-use std::time::Instant;
++use std::time::Duration;
++
++use rasp_write::watched_time;
+ 
+ use crate::ast::Scanned;
+ use crate::config::{Cached, FLUTTER, Place, Scope, Settings, cached};
+@@ -189,7 +191,7 @@ impl Library {
+ pub(super) struct Source<'a> {
+     pub(super) path: &'a Path,
+     pub(super) settings: &'a Settings,
+-    pub(super) deadline: Option<Instant>,
++    pub(super) deadline: Option<Duration>,
+ }
+ 
+ pub(super) type Prefixes = HashMap<String, HashSet<String>>;
+@@ -896,7 +898,7 @@ impl Libraries {
+         while let Some(path) = open.pop() {
+             if source
+                 .deadline
+-                .is_some_and(|deadline| Instant::now() >= deadline)
++                .is_some_and(|deadline| watched_time() >= deadline)
+             {
+                 return Err(Error::TimedOut);
+             }
+diff --git a/crates/rasp-dart/src/lint/rules.rs b/crates/rasp-dart/src/lint/rules.rs
+index 4d8e7b882..4f657ac13 100644
+--- a/crates/rasp-dart/src/lint/rules.rs
++++ b/crates/rasp-dart/src/lint/rules.rs
+@@ -1,5 +1,6 @@
+ use std::path::PathBuf;
+-use std::time::Instant;
++
++use rasp_write::watched_time;
+ 
+ use super::libraries::Owner;
+ use super::names::{
+@@ -7,6 +8,7 @@ use super::names::{
+ };
+ use super::references::WILDCARDS;
+ use super::{Linter, comments};
++
+ use crate::ast::{Ast, Node, NodeId, NodeList, VariableDeclarationList};
+ use crate::token::{TokenId, TokenKind};
+ use crate::{Error, Result};
+@@ -192,7 +194,7 @@ impl Linter<'_> {
+ 
+     pub(super) fn check_time(&self) -> Result<()> {
+         match self.options.deadline {
+-            Some(deadline) if Instant::now() >= deadline => Err(Error::TimedOut),
++            Some(deadline) if watched_time() >= deadline => Err(Error::TimedOut),
+             _ => Ok(()),
+         }
+     }
+diff --git a/crates/rasp-dart/src/options.rs b/crates/rasp-dart/src/options.rs
+index 568533961..ed97ef066 100644
+--- a/crates/rasp-dart/src/options.rs
++++ b/crates/rasp-dart/src/options.rs
+@@ -1,4 +1,4 @@
+-use std::time::Instant;
++use std::time::Duration;
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+ pub struct Version {
+@@ -29,7 +29,7 @@ pub struct Options {
+     pub indent: usize,
+     pub trailing_commas: TrailingCommas,
+     pub experiments: Vec<String>,
+-    pub deadline: Option<Instant>,
++    pub deadline: Option<Duration>,
+     pub memory_limit: Option<u64>,
+     pub estimated_memory: Option<u64>,
+ }
+diff --git a/crates/rasp-dart/src/parser/mod.rs b/crates/rasp-dart/src/parser/mod.rs
+index 9f90260db..87efe45d7 100644
+--- a/crates/rasp-dart/src/parser/mod.rs
++++ b/crates/rasp-dart/src/parser/mod.rs
+@@ -17,7 +17,9 @@ mod types;
+ use std::cell::{Cell, RefCell};
+ use std::collections::HashMap;
+ use std::hash::{BuildHasherDefault, Hasher};
+-use std::time::Instant;
++use std::time::Duration;
++
++use rasp_write::watched_time;
+ 
+ use kinds::{after_first_angle, is_word};
+ 
+@@ -112,7 +114,7 @@ pub(super) struct Parser {
+     depth: u32,
+     lookahead_depth: Cell<u32>,
+     too_deep: Cell<bool>,
+-    deadline: Option<Instant>,
++    deadline: Option<Duration>,
+     steps: Cell<u64>,
+     wasted: u64,
+     late: Cell<bool>,
+@@ -200,7 +202,7 @@ impl Parser {
+         if steps.is_multiple_of(STEPS_PER_CHECK)
+             && self
+                 .deadline
+-                .is_some_and(|deadline| Instant::now() >= deadline)
++                .is_some_and(|deadline| watched_time() >= deadline)
+         {
+             self.late.set(true);
+         }
+diff --git a/crates/rasp-dart/src/short/arena.rs b/crates/rasp-dart/src/short/arena.rs
+index 07517c8d9..714053852 100644
+--- a/crates/rasp-dart/src/short/arena.rs
++++ b/crates/rasp-dart/src/short/arena.rs
+@@ -1,8 +1,11 @@
+-use std::time::Instant;
++use std::time::Duration;
++
++use rasp_write::watched_time;
+ 
+ use super::rule::{Rule, RuleKind};
+ use super::splitter::Splitter;
+ use super::writer::Layout;
++
+ use crate::{Error, Options, Result};
+ 
+ pub(super) const NONE: u32 = u32::MAX;
+@@ -120,7 +123,7 @@ pub(super) struct SpanLink {
+ #[derive(Debug)]
+ pub(super) struct Arena<'a> {
+     pub(super) page_width: usize,
+-    deadline: Option<Instant>,
++    deadline: Option<Duration>,
+     most_held: usize,
+     pub(super) most_output: usize,
+     pub(super) chunks: Vec<Chunk>,
+@@ -171,7 +174,7 @@ impl<'a> Arena<'a> {
+     }
+ 
+     pub(super) fn check_time(&self) -> Result<()> {
+-        if self.deadline.is_some_and(|end| Instant::now() >= end) {
++        if self.deadline.is_some_and(|end| watched_time() >= end) {
+             return Err(Error::TimedOut);
+         }
+         Ok(())
+diff --git a/crates/rasp-dart/src/tall/solver.rs b/crates/rasp-dart/src/tall/solver.rs
+index 9c4d9812f..96a19cce6 100644
+--- a/crates/rasp-dart/src/tall/solver.rs
++++ b/crates/rasp-dart/src/tall/solver.rs
+@@ -1,11 +1,14 @@
+ use std::cmp::Ordering;
+-use std::time::Instant;
++use std::time::Duration;
++
++use rasp_write::watched_time;
+ 
+ use super::layout::Layout;
+ use super::output::{Measure, Output};
+ use super::piece::{PieceId, Pieces};
+ use super::state::{State, UNSPLIT};
+ use super::style::Style;
++
+ use crate::Error;
+ 
+ const MAX_ATTEMPTS: usize = 10000;
+@@ -166,7 +169,7 @@ pub(super) struct Solver<'a> {
+     stamp: u32,
+     cache: Vec<Option<usize>>,
+     entries: Vec<CacheEntry>,
+-    deadline: Option<Instant>,
++    deadline: Option<Duration>,
+     most_held: usize,
+     held: usize,
+     kept: usize,
+@@ -177,7 +180,7 @@ impl<'a> Solver<'a> {
+     pub fn new(
+         pieces: &'a Pieces,
+         style: Style,
+-        deadline: Option<Instant>,
++        deadline: Option<Duration>,
+         most_held: usize,
+     ) -> Self {
+         Self {
+@@ -333,7 +336,7 @@ impl<'a> Solver<'a> {
+     }
+ 
+     fn must_stop(&mut self) -> bool {
+-        if self.stopped.is_none() && self.deadline.is_some_and(|end| Instant::now() >= end) {
++        if self.stopped.is_none() && self.deadline.is_some_and(|end| watched_time() >= end) {
+             self.stopped = Some(Error::TimedOut);
+         }
+         self.stopped.is_some()
+diff --git a/crates/rasp-dart/tests/names.rs b/crates/rasp-dart/tests/names.rs
+index 50d08700c..f68c55798 100644
+--- a/crates/rasp-dart/tests/names.rs
++++ b/crates/rasp-dart/tests/names.rs
+@@ -2,10 +2,11 @@
+ 
+ use std::collections::BTreeSet;
+ use std::path::Path;
+-use std::time::{Duration, Instant};
++use std::time::Duration;
+ 
+ use rasp_dart::config::ConfigCache;
+ use rasp_dart::lint::{Libraries, lint};
++use rasp_write::watched_time;
+ 
+ const CASES: &str = include_str!("names.txt");
+ 
+@@ -110,7 +111,7 @@ fn count(rules: &str, source: &str) -> usize {
+     let path = root.join("a.dart");
+     let settings = ConfigCache::default().settings(&path).unwrap();
+     let mut options = settings.options.clone();
+-    options.deadline = Instant::now().checked_add(Duration::from_secs(20));
++    options.deadline = watched_time().checked_add(Duration::from_secs(20));
+     let linted = lint(source, &path, &options, &settings, &Libraries::default()).unwrap();
+     linted.findings.len()
+ }
+diff --git a/crates/rasp-dart/tests/parser.rs b/crates/rasp-dart/tests/parser.rs
+index 206230aa3..6e0101836 100644
+--- a/crates/rasp-dart/tests/parser.rs
++++ b/crates/rasp-dart/tests/parser.rs
+@@ -1,6 +1,7 @@
+-use std::time::{Duration, Instant};
++use std::time::Duration;
+ 
+ use rasp_dart::{Error, Options, Version, parse};
++use rasp_write::watched_time;
+ 
+ mod tree;
+ 
+@@ -232,7 +233,7 @@ fn the_deepest_code_is_formatted_or_left_alone() {
+                     let run = |times, limit: Option<Duration>| {
+                         let options = Options {
+                             language_version: version,
+-                            deadline: limit.map(|limit| Instant::now() + limit),
++                            deadline: limit.map(|limit| watched_time() + limit),
+                             ..Options::default()
+                         };
+                         rasp_dart::format(&nested(open, middle, close, times), &options)
+diff --git a/crates/rasp-dart/tests/pause.rs b/crates/rasp-dart/tests/pause.rs
+new file mode 100644
+index 000000000..aace96f14
+--- /dev/null
++++ b/crates/rasp-dart/tests/pause.rs
+@@ -0,0 +1,23 @@
++use std::time::Duration;
++
++use rasp_dart::{Error, Options, format};
++use rasp_write::watched_time;
++
++#[test]
++fn a_pause_is_not_spent_on_a_file_and_endless_work_stops_at_the_limit() {
++    let limit = Duration::from_secs(1);
++    let options = Options {
++        deadline: Some(watched_time() + limit),
++        ..Options::default()
++    };
++    let source = "var  a = 1;\n".repeat(2_000);
++    let run = || format(&source, &options);
++    std::thread::sleep(limit * 2);
++    assert_eq!(run().unwrap(), "var a = 1;\n".repeat(2_000));
++    let end = loop {
++        if let Err(error) = run() {
++            break error;
++        }
++    };
++    assert!(matches!(end, Error::TimedOut), "{end}");
++}
+diff --git a/crates/rasp-infra/src/limit.rs b/crates/rasp-infra/src/limit.rs
+index d7bc1c04f..bbd320e4f 100644
+--- a/crates/rasp-infra/src/limit.rs
++++ b/crates/rasp-infra/src/limit.rs
+@@ -3,7 +3,9 @@ use std::collections::HashMap;
+ use std::fmt;
+ use std::num::NonZero;
+ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+-use std::time::{Duration, Instant};
++use std::time::Duration;
++
++use rasp_write::watched_time;
+ 
+ const STEPS_PER_LOOK: u32 = 256;
+ const BYTES_PER_HELPER: usize = 1_000_000;
+@@ -21,7 +23,7 @@ thread_local! {
+ #[derive(Debug, Clone, Copy)]
+ struct Clock {
+     time: Option<Duration>,
+-    end: Option<Instant>,
++    end: Option<Duration>,
+     steps: u32,
+     over: bool,
+ }
+@@ -37,7 +39,7 @@ impl Clock {
+     fn start(time: Option<Duration>) -> Self {
+         Self {
+             time,
+-            end: time.and_then(|time| Instant::now().checked_add(time)),
++            end: time.and_then(|time| watched_time().checked_add(time)),
+             ..Self::OFF
+         }
+     }
+@@ -105,7 +107,7 @@ pub(crate) fn at(path: &str) {
+             return;
+         }
+         let time = CLOCK.get().time;
+-        let rest = end.saturating_duration_since(Instant::now());
++        let rest = end.saturating_sub(watched_time());
+         let rest = LEFT.with_borrow_mut(|left| {
+             _ = left.insert(std::mem::take(place), rest);
+             left.get(path).copied().or(time)
+@@ -201,7 +203,7 @@ impl<'a, T, R, P: Fn(&'a T) -> &'a str, W: Fn(usize, &'a T) -> R> Spread<'a, T,
+             self.over.store(true, Ordering::Relaxed);
+             share.over = share.over.take().or(Some((index, place)));
+         } else if let Some(end) = CLOCK.get().end {
+-            let rest = end.saturating_duration_since(Instant::now());
++            let rest = end.saturating_sub(watched_time());
+             _ = share.left.insert(place, rest);
+         }
+         output
+@@ -248,7 +250,7 @@ fn spread_over<'a, T: Sync, R: Send>(
+     let own = CLOCK
+         .get()
+         .end
+-        .map(|end| end.saturating_duration_since(Instant::now()));
++        .map(|end| end.saturating_sub(watched_time()));
+     let mut shares = std::thread::scope(|scope| {
+         let hire = |_| {
+             let builder = std::thread::Builder::new();
+@@ -298,10 +300,10 @@ pub(crate) fn discard<T: Send>(bytes: usize, mut items: Vec<T>) {
+ }
+ 
+ pub(crate) fn wait<T>(work: impl FnOnce() -> T) -> T {
+-    let start = Instant::now();
++    let start = watched_time();
+     let output = work();
+     let mut clock = CLOCK.get();
+-    let later = |end: Instant| end.checked_add(start.elapsed());
++    let later = |end: Duration| end.checked_add(watched_time().saturating_sub(start));
+     clock.end = clock.end.and_then(later);
+     CLOCK.set(clock);
+     output
+@@ -333,7 +335,7 @@ pub(crate) fn step() -> bool {
+     clock.steps += 1;
+     if clock.steps >= STEPS_PER_LOOK {
+         clock.steps = 0;
+-        clock.over = Instant::now() >= end;
++        clock.over = watched_time() >= end;
+     }
+     CLOCK.set(clock);
+     clock.over
+@@ -343,7 +345,7 @@ pub(crate) fn look() -> bool {
+     let mut clock = CLOCK.get();
+     if let Some(end) = clock.end.filter(|_| !clock.over) {
+         clock.steps = 0;
+-        clock.over = Instant::now() >= end;
++        clock.over = watched_time() >= end;
+         CLOCK.set(clock);
+     }
+     clock.over
+@@ -353,6 +355,13 @@ pub(crate) fn look() -> bool {
+ mod tests {
+     use super::*;
+ 
++    fn spend(time: Duration) {
++        let end = watched_time() + time;
++        while watched_time() < end {
++            std::thread::sleep(Duration::from_millis(1));
++        }
++    }
++
+     fn at_some_pace<T: PartialEq + fmt::Debug>(expected: &T, run: impl Fn(u64) -> T) {
+         let mut results = Vec::new();
+         for pace in [1, 4, 16, 64] {
+@@ -395,10 +404,10 @@ mod tests {
+             let result = within(Some(Duration::from_millis(400 * pace)), || {
+                 for (early, path) in early.iter_mut().zip(["a.tf", "b.tf", "c.tf"]) {
+                     at(path);
+-                    std::thread::sleep(Duration::from_millis(200 * pace));
++                    spend(Duration::from_millis(200 * pace));
+                     *early = look();
+                 }
+-                std::thread::sleep(Duration::from_millis(400 * pace));
++                spend(Duration::from_millis(400 * pace));
+                 at("d.tf");
+             });
+             (early, result)
+@@ -411,7 +420,7 @@ mod tests {
+         let result = within(Some(Duration::from_millis(300)), || {
+             while turns < 100 && !look() {
+                 at(["a.tf", "b.tf"][turns % 2]);
+-                std::thread::sleep(Duration::from_millis(50));
++                spend(Duration::from_millis(50));
+                 turns += 1;
+             }
+         });
+@@ -474,7 +483,7 @@ mod tests {
+             at_some_pace(&over(""), |pace| {
+                 within(Some(Duration::from_millis(200 * pace)), || {
+                     spread_over(helpers, files.split_at(before).0, |path| path, |_, _| ());
+-                    std::thread::sleep(Duration::from_millis(300 * pace));
++                    spend(Duration::from_millis(300 * pace));
+                     at("innocent.proto");
+                     spread_over(helpers, &files, |path| path, |_, _| ());
+                 })
+@@ -504,12 +513,12 @@ mod tests {
+             let part = Duration::from_millis(250 * pace);
+             let slow = |index, _: &String| {
+                 if index == 3 {
+-                    std::thread::sleep(part);
++                    spend(part);
+                 }
+             };
+             within(Some(Duration::from_millis(400 * pace)), || {
+                 at("3.proto");
+-                std::thread::sleep(part);
++                spend(part);
+                 spread_over(3, &files, |path| path, slow);
+             })
+         });
+@@ -520,7 +529,7 @@ mod tests {
+         let files = numbers();
+         let all_over = Cell::new(false);
+         let result = within(Some(Duration::from_millis(100)), || {
+-            std::thread::sleep(Duration::from_millis(150));
++            spend(Duration::from_millis(150));
+             let over = spread_over(3, &files, |path| path, |_, _| look());
+             all_over.set(!over.contains(&false));
+         });
+@@ -537,18 +546,18 @@ mod tests {
+     fn spread_work_does_not_use_the_time_around_it() {
+         let files = numbers();
+         at_some_pace(&Ok(false), |pace| {
+-            let slow = |_, _: &String| std::thread::sleep(Duration::from_millis(pace));
++            let slow = |_, _: &String| spend(Duration::from_millis(pace));
+             within(Some(Duration::from_millis(400 * pace)), || {
+-                std::thread::sleep(Duration::from_millis(250 * pace));
++                spend(Duration::from_millis(250 * pace));
+                 spread_over(3, &files, |path| path, slow);
+                 look()
+             })
+         });
+         at_some_pace(&over::<bool>(""), |pace| {
+             within(Some(Duration::from_millis(400 * pace)), || {
+-                std::thread::sleep(Duration::from_millis(250 * pace));
++                spend(Duration::from_millis(250 * pace));
+                 spread_over(3, &files, |path| path, |_, _| ());
+-                std::thread::sleep(Duration::from_millis(250 * pace));
++                spend(Duration::from_millis(250 * pace));
+                 look()
+             })
+         });
+@@ -593,7 +602,7 @@ mod tests {
+         at_some_pace(&(over("3.proto"), true), |pace| {
+             let slow = |index, _: &String| {
+                 if index == 3 {
+-                    std::thread::sleep(Duration::from_millis(300 * pace));
++                    spend(Duration::from_millis(300 * pace));
+                 }
+             };
+             let mut rounds = 0;
+diff --git a/crates/rasp-infra/tests/pause.rs b/crates/rasp-infra/tests/pause.rs
+new file mode 100644
+index 000000000..c5e769a3c
+--- /dev/null
++++ b/crates/rasp-infra/tests/pause.rs
+@@ -0,0 +1,28 @@
++use std::path::{Path, PathBuf};
++use std::time::Duration;
++
++use rasp_infra::limit::within;
++use rasp_infra::{buf, tflint};
++
++const LIMIT: Duration = Duration::from_secs(1);
++
++#[test]
++fn a_pause_is_not_spent_on_a_file() -> std::io::Result<()> {
++    let mut files = buf::Memory::default();
++    files.add("buf.yaml", "version: v2\n");
++    files.add("a.proto", "syntax = \"proto3\";\npackage a;\n");
++    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pause");
++    std::fs::create_dir_all(&root)?;
++    std::fs::write(root.join("main.tf"), "variable \"a\" {}\n")?;
++    let buf = || buf::lint(&files, ".").map(|report| report.files).ok();
++    let terraform = || tflint::lint(&root, &[PathBuf::new()], None).is_ok();
++    let paused = |work: &dyn Fn()| {
++        within(Some(LIMIT), || {
++            std::thread::sleep(LIMIT * 2);
++            work();
++        })
++    };
++    assert_eq!(paused(&|| assert_eq!(buf(), Some(1))), Ok(()));
++    assert_eq!(paused(&|| assert!(terraform())), Ok(()));
++    Ok(())
++}
+diff --git a/crates/rasp-kotlin/src/budget.rs b/crates/rasp-kotlin/src/budget.rs
+index 08891be1f..afe3af386 100644
+--- a/crates/rasp-kotlin/src/budget.rs
++++ b/crates/rasp-kotlin/src/budget.rs
+@@ -1,4 +1,6 @@
+-use std::time::{Duration, Instant};
++use std::time::Duration;
++
++use rasp_write::watched_time;
+ 
+ const CHECK_EVERY: u32 = 1024;
+ const LEAST_MEMORY_PER_BYTE: usize = 16;
+@@ -18,7 +20,7 @@ pub enum Limit {
+ 
+ #[derive(Debug, Clone, Copy, Default)]
+ pub struct Budget {
+-    deadline: Option<Instant>,
++    deadline: Option<Duration>,
+     memory: Option<usize>,
+     held: usize,
+     steps: u32,
+@@ -30,7 +32,7 @@ impl Budget {
+         Self {
+             deadline: limits
+                 .time
+-                .and_then(|time| Instant::now().checked_add(time)),
++                .and_then(|time| watched_time().checked_add(time)),
+             memory: limits.memory,
+             ..Self::default()
+         }
+@@ -53,7 +55,7 @@ impl Budget {
+             return Some(Limit::Memory);
+         }
+         self.deadline
+-            .filter(|deadline| Instant::now() >= *deadline)
++            .filter(|deadline| watched_time() >= *deadline)
+             .map(|_| Limit::Time)
+     }
+ 
+@@ -86,3 +88,44 @@ impl Budget {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use std::process::Command;
++    use std::time::Duration;
++
++    use super::{Budget, Limit, Limits};
++
++    const ALONE: &str = "RASP_TEST_KOTLIN_PAUSE";
++    const NAME: &str =
++        "budget::tests::a_pause_is_not_spent_on_a_file_and_endless_work_stops_at_the_limit";
++
++    #[test]
++    fn a_pause_is_not_spent_on_a_file_and_endless_work_stops_at_the_limit() {
++        if std::env::var_os(ALONE).is_none() {
++            let mut alone = Command::new(std::env::current_exe().unwrap());
++            let run = alone.args(["--exact", NAME]).env(ALONE, "1").output();
++            let run = run.unwrap();
++            let shown = String::from_utf8_lossy(&run.stdout);
++            assert!(shown.contains("1 passed"), "{shown}");
++            return;
++        }
++        let limit = Duration::from_secs(1);
++        let mut budget = Budget::new(Limits {
++            time: Some(limit),
++            memory: None,
++        });
++        std::thread::sleep(limit * 2);
++        assert_eq!(budget.check(0), Ok(()));
++        while budget.check(0).is_ok() {
++            std::hint::spin_loop();
++        }
++        assert_eq!(budget.check(0), Err(Limit::Time));
++        std::thread::sleep(limit);
++        let mut after_idle_time = Budget::new(Limits {
++            time: Some(limit / 4),
++            memory: None,
++        });
++        assert_eq!(after_idle_time.check(0), Ok(()));
++    }
++}
+diff --git a/crates/rasp-write/src/lib.rs b/crates/rasp-write/src/lib.rs
+index 7d874a20e..71d0278c3 100644
+--- a/crates/rasp-write/src/lib.rs
++++ b/crates/rasp-write/src/lib.rs
+@@ -21,6 +21,7 @@ mod swap;
+ mod tally;
+ mod turns;
+ mod unread;
++mod watched;
+ mod workers;
+ mod writers;
+ 
+@@ -88,6 +89,7 @@ pub use crate::unread::{
+     canonicalize, folder_if_allowed, is_absent, is_closed, is_file, is_there, list, may_exist,
+     metadata, name, named, on_unread, own_file, own_folder, own_text, own_utf8,
+ };
++pub use crate::watched::watched_time;
+ pub use crate::workers::{has_workers, other_threads_have_workers, start_workers};
+ pub use crate::writers::{Unsaved, Writers, has_too_many_open_files};
+ 
+diff --git a/crates/rasp-write/src/watched.rs b/crates/rasp-write/src/watched.rs
+new file mode 100644
+index 000000000..525b3b280
+--- /dev/null
++++ b/crates/rasp-write/src/watched.rs
+@@ -0,0 +1,69 @@
++use std::sync::atomic::{AtomicU64, Ordering};
++use std::sync::{LazyLock, Mutex, PoisonError};
++use std::time::{Duration, Instant};
++
++const LONGEST_GAP: Duration = Duration::from_millis(500);
++
++static START: LazyLock<Instant> = LazyLock::new(Instant::now);
++static LAST: AtomicU64 = AtomicU64::new(0);
++static SKIPPED: AtomicU64 = AtomicU64::new(0);
++static GAP: Mutex<()> = Mutex::new(());
++
++#[must_use]
++pub fn watched_time() -> Duration {
++    let now = nanoseconds(START.elapsed());
++    if too_long_before(now) > 0 {
++        skip(now);
++    }
++    LAST.fetch_max(now, Ordering::AcqRel);
++    Duration::from_nanos(now.saturating_sub(SKIPPED.load(Ordering::Acquire)))
++}
++
++fn nanoseconds(time: Duration) -> u64 {
++    u64::try_from(time.as_nanos()).unwrap_or(u64::MAX)
++}
++
++fn too_long_before(now: u64) -> u64 {
++    now.saturating_sub(LAST.load(Ordering::Acquire))
++        .saturating_sub(nanoseconds(LONGEST_GAP))
++}
++
++#[cold]
++fn skip(now: u64) {
++    let _one_at_a_time = GAP.lock().unwrap_or_else(PoisonError::into_inner);
++    SKIPPED.fetch_add(too_long_before(now), Ordering::AcqRel);
++    LAST.fetch_max(now, Ordering::AcqRel);
++}
++
++#[cfg(test)]
++mod tests {
++    use std::time::Instant;
++
++    use super::{LONGEST_GAP, watched_time};
++
++    #[test]
++    fn a_pause_counts_as_a_short_gap_and_work_in_full() {
++        let before = watched_time();
++        std::thread::sleep(LONGEST_GAP * 3);
++        assert_eq!(watched_time() - before, LONGEST_GAP);
++        let (began, before) = (Instant::now(), watched_time());
++        while watched_time() - before < LONGEST_GAP * 2 {
++            std::hint::spin_loop();
++        }
++        assert!(began.elapsed() >= LONGEST_GAP * 2);
++        threads_that_look_together_after_a_pause_count_it_once();
++    }
++
++    fn threads_that_look_together_after_a_pause_count_it_once() {
++        for _ in 0..3 {
++            let before = watched_time();
++            std::thread::sleep(LONGEST_GAP * 2);
++            let began = Instant::now();
++            let latest = std::thread::scope(|scope| {
++                let looks: Vec<_> = (0..16).map(|_| scope.spawn(watched_time)).collect();
++                looks.into_iter().map(|look| look.join().unwrap()).max()
++            });
++            assert!(latest.unwrap() - before <= LONGEST_GAP + began.elapsed());
++        }
++    }
++}
+diff --git a/src/tools/dart.rs b/src/tools/dart.rs
+index 2894e3a43..baeb822af 100644
+--- a/src/tools/dart.rs
++++ b/src/tools/dart.rs
+@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+ use std::path::{Path, PathBuf};
+ use std::process::{Command, Output};
+ use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
+-use std::time::{Duration, Instant};
++use std::time::Duration;
+ 
+ use anyhow::{Context as _, Result, bail};
+ use rasp_dart::config::{ConfigCache, Exclusion, Note, Settings};
+@@ -260,7 +260,7 @@ fn admitted(text: &str, options: &Options, work: Work) -> Result<Admitted, Error
+     };
+     let memory = crate::child::hold_memory(needed.div_ceil(share).saturating_add(work.search()));
+     let time = limits.duration();
+-    options.deadline = time.and_then(|time| Instant::now().checked_add(time));
++    options.deadline = time.and_then(|time| rasp_write::watched_time().checked_add(time));
+     options.estimated_memory = Some(needed);
+     Ok(Admitted {
+         options,
