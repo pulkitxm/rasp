@@ -7,9 +7,48 @@ import basketPage from "../../../../tests/fixtures/docs/i18n-scope/files/bakery/
 import type { Section } from "../markup";
 import { runs } from "./recorded";
 
-export const sections = (started: string, scoped: string): Section[] => {
+export const sections = (
+  started: string,
+  scoped: string,
+  moved: string,
+): Section[] => {
   const [generated, stale] = runs(started);
+  const [, written, checked, current] = runs(moved);
   return [
+    {
+      title: "What rasp does",
+      blocks: [
+        "Your texts stay in JSON or YAML files that you own. rasp reads them and your code, and does the rest:",
+        {
+          table: {
+            head: ["Command", "What it does"],
+            rows: [
+              [
+                "`rasp i18n generate`",
+                "Writes the code that shows the texts: `t()`, links, and the choice of the language, with a type for each text",
+              ],
+              [
+                "`rasp i18n check`",
+                "Finds texts that a language lacks, broken texts, and texts that no page uses",
+              ],
+              [
+                "`rasp i18n extract`",
+                "Moves text out of your components into the files",
+              ],
+              [
+                "`rasp i18n translate`",
+                "Has a coding agent translate what is missing",
+              ],
+              [
+                "`rasp i18n migrate`",
+                "Moves an app from next-intl to all of this",
+              ],
+            ],
+          },
+        },
+        "There are two ways in: [an app without translations](#your-first-translated-page), and [an app that uses next-intl](#from-next-intl).",
+      ],
+    },
     {
       title: "Before you start",
       blocks: [
@@ -38,6 +77,16 @@ export const sections = (started: string, scoped: string): Section[] => {
         "rasp found both files, wrote a typed module into the app and connected it. The first line counts the texts that go to the browser: two of four, because only the basket runs there.",
         { h3: "5. Open the site" },
         "Start the app as always, with `npx next dev`. A visitor whose browser asks for German is sent from `/` to `/de`. Everybody else goes to `/en`.",
+      ],
+    },
+    {
+      title: "From next-intl",
+      blocks: [
+        "The same bakery, written with next-intl, moves with one command. Without an option it only shows what it would change; `--write` does it:",
+        { code: written },
+        "The locale files, the keys and the components stay as they are. The settings are in `rasp.toml` now, and the written module is the one of the first part of this page. Both checks pass right after the move:",
+        { code: `${checked}\n${current}` },
+        "When something cannot be moved without changing what visitors see, rasp names the file, the line and the reason, and writes nothing at all. [Move from next-intl](/docs/i18n/next-intl/) explains each step, every such line, and how 22 public projects behave before and after.",
       ],
     },
     {

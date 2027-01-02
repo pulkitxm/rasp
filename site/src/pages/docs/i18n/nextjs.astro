@@ -4,6 +4,7 @@ import Sections from "../../../components/Sections.astro";
 import Docs from "../../../layouts/Docs.astro";
 import { sections } from "../../../data/translations/nextjs";
 import scoped from "../../../../../tests/fixtures/docs/i18n-scope/output.txt?raw";
+import moved from "../../../../../tests/fixtures/docs/i18n-move/output.txt?raw";
 import started from "../../../../../tests/fixtures/docs/i18n-start/output.txt?raw";
 
 const steps = [
@@ -31,11 +32,11 @@ const steps = [
     <code>rasp i18n generate</code> turns the locale files of a Next.js app into
     a small typed module: the texts, the <code>t()</code> function, links that
     keep the language, and the choice of the language for each visitor. The app
-    needs no translation package. This page takes you from two JSON files to a
-    page in two languages.
+    needs no translation package. This page explains all of it, from an app
+    without translations and from one that uses next-intl.
   </p>
   <Flow label="From a locale file to a page" steps={steps} />
-  <Sections sections={sections(started, scoped)} />
+  <Sections sections={sections(started, scoped, moved)} />
   <h2 id="related">Related</h2>
   <ul>
     <li>

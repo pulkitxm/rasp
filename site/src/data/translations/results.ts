@@ -1,11 +1,19 @@
+import compared from "./projects.json";
+
 export type Project = {
   project: string;
+  folder: string;
   commit: string;
+  kind: string;
+  result: string;
   pages: number;
   languages: number;
+  browser: number;
   equal: number;
+  addresses: number;
+  equalAddresses: number;
   why: string;
-  scripts: { before: number; after: number };
+  scripts?: { before: number; after: number };
 };
 
 export type Formats = {
@@ -16,7 +24,7 @@ export type Formats = {
 };
 
 export const app = { pages: 25, languages: 2, texts: 91, links: 4 };
-export const projects: Project[] = [];
+export const projects: Project[] = compared;
 export const formats: Formats | undefined = {
   languages: 86,
   compared: 1_781_724,
