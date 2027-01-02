@@ -312,12 +312,16 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
     } else {
         "--format"
     };
+    let mut looks = vec![command, format, "json"];
+    if command == "lint" {
+        looks.extend(crate::cli::ONLY_LOOKS);
+    }
     let mut diff = None;
     let mut previewed = None;
     let report = if dry_run {
         let unusable = |error| ToolError(format!("cannot keep the diff: {error}"));
         let _reading = turns::wait(Use::Reads, cancelled)?;
-        let report = runner.json(&[command, format, "json"], false)?;
+        let report = runner.json(&looks, false)?;
         let folder = child::private_temp_folder().map_err(unusable)?;
         let file = folder.path().join("fixes.diff");
         runner.preview = Some(file.clone());
@@ -330,7 +334,7 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
         runner.json(&[command, "--fix", format, "json"], true)?
     } else {
         let _reading = turns::wait(Use::Reads, cancelled)?;
-        runner.json(&[command, format, "json"], false)?
+        runner.json(&looks, false)?
     };
     let fixes = previewed.as_ref().unwrap_or(&report);
     let count = |report: &Value, pointer: &str| {
