@@ -1893,10 +1893,15 @@ fn cached(
     } else {
         String::new()
     };
+    let included = resolver.included(path).unwrap_or_default();
     let key = format!(
         "{rel}\n{:032x}",
         twox_hash::XxHash3_128::oneshot(
-            format!("{kind:?}{}{blocks}", described(&settings.options)).as_bytes()
+            format!(
+                "{kind:?}{included:?}{}{blocks}",
+                described(&settings.options)
+            )
+            .as_bytes()
         )
     );
     let is_enough = |verdict: &Verdict| {
@@ -1916,7 +1921,7 @@ fn cached(
         return Some((FileOutcome::unread(path, rel), trace));
     };
     let outcome = native(
-        (path, resolver.included(path).unwrap_or_default()),
+        (path, included),
         rel,
         kind,
         &text,

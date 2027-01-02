@@ -147,3 +147,21 @@ fn minified_text_from_an_editor_is_left_as_it_is() {
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     assert_eq!(before.first().unwrap().as_bytes(), output.stdout);
 }
+
+#[test]
+fn a_check_forgets_what_it_found_while_minified_files_were_asked_for() {
+    let dir = built();
+    let config = dir.path().join("rasp.toml");
+    std::fs::write(&config, "[fix]\ninclude = [\"minified\"]\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let code = || {
+        let output = rasp(dir.path(), &["fmt", "--check"]);
+        (output.status.code(), said(&output))
+    };
+    let (found, shown) = code();
+    assert_eq!(found, Some(1), "{shown}");
+    std::fs::write(&config, "").unwrap();
+    let (found, shown) = code();
+    assert_eq!(found, Some(0), "{shown}");
+    assert!(shown.contains("lib/a.js is a minified file"), "{shown}");
+}
