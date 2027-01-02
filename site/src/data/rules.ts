@@ -54,7 +54,8 @@ export const ruleDocs: Record<string, RuleDoc> = {
           "TypeScript directives such as `@ts-expect-error` and `/// <reference ... />`.",
           "Python and other tool pragmas: `noqa`, `type: ignore`, `pyright:`, `mypy:`, `ruff:`, `fmt: off`, `isort:`, `pylint:`, `pragma:`, `nosec`.",
           "Go and Rust directives such as `go:generate`, `nolint`, `rustfmt::skip` and `clippy::`.",
-          "Tool markers like `shellcheck`, `yaml-language-server:`, `swiftlint:`, `hadolint`, `tflint-ignore`, `region` and `endregion`.",
+          "Tool markers like `shellcheck`, `yaml-language-server:`, `swiftlint:`, `hadolint`, `tflint-ignore`, `rtl:ignore`, `region` and `endregion`.",
+          "The lines of task files that mise reads (`#MISE`, `#USAGE`) and the conditions of templates and server-side includes (`<!--#if -->`, `<!--#include -->`, `//#if`).",
           "Generated-file banners such as `Code generated ... DO NOT EDIT.`",
           "Markers of other languages: `--!strict`, `luacheck:`, `stylua:` and `selene:` in Lua, `ignore:` in Dart, `scalafmt:`, `credo:`, `cmake-format:` and `clang-format`.",
         ],
@@ -290,7 +291,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     flags: [
       'A key that stands twice in one object, also deep inside the file. JSON readers do not agree on what that means: most keep the last value and drop the others without a word. Every repeated key is reported with the line of the first one. Two spellings of one key, such as `"\\u0061"` and `"a"`, are the same key.',
       "All JSON files are read: `package.json`, `tsconfig.json`, `.jsonc`, `.json5` and the files that `json-syntax` leaves alone because they may hold comments. A file that does not parse is left to `json-syntax`, and JSON Lines files (`.jsonl`) are skipped.",
-      'The key `"//"` may repeat, because `package.json` files use it for notes.',
+      'The key `"//"` may repeat, because `package.json` files use it for notes. So may `"comment"`, `"_comment"`, `"__comment"` and `"$comment"` when their value is text.',
     ],
     example: {
       path: "package.json",
