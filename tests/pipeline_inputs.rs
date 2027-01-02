@@ -673,6 +673,94 @@ fn a_dependent_task_runs_again_when_a_variable_changes_what_it_needs() {
     assert!(black.contains("1 failed"), "{black}");
 }
 
+#[test]
+fn a_task_runs_again_when_a_script_that_its_command_calls_changes() {
+    for (command, file, first, second) in [
+        ("sh tools/go.sh", "tools/go.sh", "echo 1\n", "echo 2\n"),
+        (
+            "echo make tea",
+            "Makefile",
+            "tea:\n\t@echo 1\n",
+            "tea:\n\t@echo 2\n",
+        ),
+        (
+            "cd shop && echo make tea",
+            "shop/Makefile",
+            "tea:\n\t@echo 1\n",
+            "tea:\n\t@echo 2\n",
+        ),
+        (
+            "echo make -C shop -f tea.mk",
+            "shop/tea.mk",
+            "tea:\n\t@echo 1\n",
+            "tea:\n\t@echo 2\n",
+        ),
+        (
+            "echo npm run tea",
+            "package.json",
+            "{ \"scripts\": { \"tea\": \"echo 1\" } }\n",
+            "{ \"scripts\": { \"tea\": \"echo 2\" } }\n",
+        ),
+    ] {
+        let dir = repo();
+        write(dir.path(), "src/a.txt", "tea\n");
+        write(dir.path(), file, first);
+        write(
+            dir.path(),
+            "rasp.toml",
+            &format!("[tasks.unit]\nrun = \"{command}\"\ninputs = [\"src/**\"]\n"),
+        );
+        let args = ["run", "unit"];
+        assert!(!is_cached(&run(dir.path(), &args), "unit"), "{file}");
+        assert!(is_cached(&run(dir.path(), &args), "unit"), "{file}");
+        write(dir.path(), "README.md", "not called\n");
+        assert!(is_cached(&run(dir.path(), &args), "unit"), "{file}");
+        write(dir.path(), file, second);
+        assert!(!is_cached(&run(dir.path(), &args), "unit"), "{file}");
+    }
+}
+
+#[test]
+fn a_script_that_a_task_writes_does_not_make_it_run_again() {
+    let dir = repo();
+    write(dir.path(), "src/a.txt", "tea\n");
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"echo 1 > made.sh\"\ninputs = [\"src/**\"]\n",
+    );
+    let args = ["run", "unit"];
+    assert!(!is_cached(&run(dir.path(), &args), "unit"));
+    assert!(is_cached(&run(dir.path(), &args), "unit"));
+}
+
+#[test]
+fn a_task_that_asks_git_about_the_history_runs_again_after_a_commit() {
+    for (command, asks) in [
+        ("git rev-parse HEAD", true),
+        ("git describe --always --tags", true),
+        ("git rev-parse --show-toplevel", false),
+    ] {
+        let dir = repo();
+        write(dir.path(), "src/a.txt", "tea\n");
+        write(
+            dir.path(),
+            "rasp.toml",
+            &format!("[tasks.unit]\nrun = \"{command}\"\ninputs = [\"src/**\"]\n"),
+        );
+        git(dir.path(), &["add", "-A"]);
+        git(dir.path(), &["commit", "-q", "-m", "tea"]);
+        let args = ["run", "unit"];
+        assert!(!is_cached(&run(dir.path(), &args), "unit"), "{command}");
+        assert!(is_cached(&run(dir.path(), &args), "unit"), "{command}");
+        write(dir.path(), "other.txt", "tea\n");
+        git(dir.path(), &["add", "-A"]);
+        git(dir.path(), &["commit", "-q", "-m", "tea"]);
+        let after = run(dir.path(), &args);
+        assert_eq!(is_cached(&after, "unit"), !asks, "{command}: {after}");
+    }
+}
+
 #[cfg(unix)]
 fn program(dir: &Path, name: &str, text: &str) {
     use std::os::unix::fs::PermissionsExt as _;
@@ -1038,6 +1126,54 @@ fn a_task_runs_again_with_another_program_that_only_a_script_starts() {
         assert!(is_cached(&with(&same), "unit"), "{program}");
         let said = with(&other);
         assert!(!is_cached(&said, "unit"), "{program}: {said}");
+    }
+}
+
+#[test]
+fn a_task_runs_again_with_another_program_that_a_called_file_starts() {
+    for (program, command, file, text) in [
+        ("7tea", "echo a | 7tea", "a.txt", "tea\n"),
+        (
+            "teahouse",
+            "sh go.sh",
+            "go.sh",
+            "set -e\nA=1 teahouse hot\n",
+        ),
+        (
+            "teahouse",
+            "echo make tea",
+            "Makefile",
+            "tea:\n\t@teahouse hot\n",
+        ),
+        (
+            "teahouse",
+            "echo npm run tea",
+            "package.json",
+            "{ \"scripts\": { \"tea\": \"teahouse hot\" } }\n",
+        ),
+    ] {
+        let dir = repo();
+        write(dir.path(), "src/a.txt", "tea\n");
+        write(dir.path(), file, text);
+        write(
+            dir.path(),
+            "rasp.toml",
+            &format!("[tasks.unit]\nrun = \"{command}\"\ninputs = [\"src/**\"]\n"),
+        );
+        let homes = tempfile::tempdir().unwrap();
+        let [one, same, other] = ["one", "same", "other"].map(|name| homes.path().join(name));
+        for (folder, version) in [(&one, "1"), (&same, "1"), (&other, "2")] {
+            saying(folder, program, version);
+        }
+        let with = |folder: &Path| {
+            let path = path_with(folder);
+            run_env(dir.path(), &["run", "unit"], &[("PATH", path.as_str())])
+        };
+        let said = with(&one);
+        assert!(said.contains("1 passed"), "{command}: {said}");
+        assert!(is_cached(&with(&same), "unit"), "{command}");
+        let said = with(&other);
+        assert!(!is_cached(&said, "unit"), "{command}: {said}");
     }
 }
 
