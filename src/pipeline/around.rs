@@ -19,18 +19,64 @@ pub(super) type Kind = &'static [&'static str];
 const DIGESTS: &str = "digests";
 const TOOLS: &str = concat!("tools-", env!("CARGO_PKG_VERSION"));
 
-const READ_TOGETHER: [Kind; 4] = [
-    &[".tf", ".tofu", ".tf.json", ".tofu.json", ".tfvars", ".hcl"],
-    &[".proto", "buf.yaml", "buf.mod", "buf.work.yaml"],
-    &[".sh", ".bash", ".ksh", ".dash", ".bats"],
-    &[
-        ".c", ".h", ".cc", ".hh", ".cpp", ".hpp", ".cxx", ".hxx", ".c++", ".h++", ".inl", ".ipp",
-        ".tpp",
-    ],
+const TERRAFORM: Kind = &[".tf", ".tofu", ".tf.json", ".tofu.json", ".tfvars", ".hcl"];
+const PROTO: Kind = &[".proto", "buf.yaml", "buf.mod", "buf.work.yaml"];
+const SHELL: Kind = &[".sh", ".bash", ".ksh", ".dash", ".bats"];
+const C: Kind = &[
+    ".c", ".h", ".cc", ".hh", ".cpp", ".hpp", ".cxx", ".hxx", ".c++", ".h++", ".inl", ".ipp",
+    ".tpp",
+];
+const SCRIPTS: Kind = &[
+    ".js", ".cjs", ".mjs", ".jsx", ".ts", ".cts", ".mts", ".tsx", ".vue", ".svelte", ".astro",
+];
+const JVM: Kind = &[".java", ".kt", ".kts"];
+const PYTHON: Kind = &[".py", ".pyi", ".ipynb"];
+const PAGES: Kind = &[".md", ".mdx", ".markdown", ".html", ".htm"];
+const SETTINGS_OF_PYTHON: Kind = &[".toml"];
+
+const READ_TOGETHER: [(Kind, &[Kind]); 14] = [
+    (TERRAFORM, &[TERRAFORM]),
+    (PROTO, &[PROTO]),
+    (SHELL, &[SHELL]),
+    (C, &[C]),
+    (
+        &[".rs"],
+        &[&[".rs", "Cargo.toml", "Cargo.lock", "clippy.toml"]],
+    ),
+    (&[".go"], &[&[".go", "go.mod", "go.sum", "go.work"]]),
+    (SCRIPTS, &[SCRIPTS, &[".json", ".jsonc"]]),
+    (JVM, &[JVM, &[".gradle", ".xml", ".properties", ".toml"]]),
+    (&[".rb", ".rake", ".gemspec"], &[&[".yml", ".yaml"]]),
+    (&[".php"], &[&[".php", ".toml", "composer.json"]]),
+    (&[".dart"], &[&[".dart", ".yaml"]]),
+    (&[".swift"], &[&[".yml", ".yaml"]]),
+    (PYTHON, &[SETTINGS_OF_PYTHON]),
+    (PAGES, &[PAGES, NAMES_OF_ALL]),
 ];
 
 const CHECKED_ONE_BY_ONE: [&str; 4] = [".py", ".pyi", ".ipynb", ".json"];
 const NAMES_OF_PYTHON: Kind = &[".py", ".pyi"];
+const NAMES_OF_ALL: Kind = &[""];
+const ONLY_NAMES: [Kind; 2] = [NAMES_OF_PYTHON, NAMES_OF_ALL];
+const SETTINGS_OF_PRETTIER: Kind = &[
+    ".json",
+    ".json5",
+    ".yaml",
+    ".yml",
+    ".toml",
+    "prettierrc",
+    "index.js",
+    "index.cjs",
+    "index.mjs",
+    "prettier.js",
+    "prettier.cjs",
+    "prettier.mjs",
+    "config.js",
+    "config.cjs",
+    "config.mjs",
+    "config.ts",
+];
+pub(super) const SCHEMAS: Kind = &[".json", ".yaml", ".yml"];
 
 const SCRIPTS_AND_PAGES: [&str; 11] = [
     "js", "cjs", "mjs", "jsx", "ts", "cts", "mts", "tsx", "md", "mdx", "markdown",
@@ -229,10 +275,10 @@ impl Around {
 
     pub(super) fn beside(&self, kinds: &[Kind], hashes: &mut super::Hashes) -> Result<Vec<String>> {
         let mut parts = Vec::new();
-        if kinds.contains(&NAMES_OF_PYTHON) {
+        for kind in kinds.iter().filter(|kind| ONLY_NAMES.contains(kind)) {
             let files = self.files()?;
             let names = files.files.iter().map(|(name, _)| name);
-            let names = names.filter(|name| is_of(name, NAMES_OF_PYTHON));
+            let names = names.filter(|name| is_of(name, kind));
             parts.push(names.fold(String::new(), |all, name| all + name + "\n"));
         }
         let Some((wanted, kinds)) = self.wanted(kinds) else {
@@ -255,7 +301,7 @@ impl Around {
         let kinds: Vec<Kind> = kinds
             .iter()
             .copied()
-            .filter(|kind| *kind != NAMES_OF_PYTHON)
+            .filter(|kind| !ONLY_NAMES.contains(kind))
             .collect();
         (!kinds.is_empty()).then(|| (self.hashed(&kinds), kinds))
     }
@@ -323,25 +369,50 @@ pub(super) fn reads_settings_alone(step: Step, files: &[String]) -> bool {
 }
 
 pub(super) fn kinds_beside(files: &[String]) -> Option<Vec<Kind>> {
-    let [terraform, proto, ..] = READ_TOGETHER;
-    let known = [terraform, proto, &CHECKED_ONE_BY_ONE];
+    let known = [TERRAFORM, PROTO, &CHECKED_ONE_BY_ONE];
     if !files
         .iter()
         .all(|file| known.iter().any(|kind| is_of(file, kind)))
     {
         return None;
     }
-    let kinds = [terraform, proto, NAMES_OF_PYTHON].into_iter();
+    let kinds = [
+        (TERRAFORM, TERRAFORM),
+        (PROTO, PROTO),
+        (NAMES_OF_PYTHON, NAMES_OF_PYTHON),
+        (PYTHON, SETTINGS_OF_PYTHON),
+    ];
+    let has_any = |(kind, _): &(Kind, Kind)| files.iter().any(|file| is_of(file, kind));
     Some(
         kinds
-            .filter(|kind| files.iter().any(|file| is_of(file, kind)))
+            .into_iter()
+            .filter(has_any)
+            .map(|(_, read)| read)
             .collect(),
     )
 }
 
+pub(super) fn settings_of_formatters(files: &[String]) -> Vec<Kind> {
+    let has_any = |kind: Kind| files.iter().any(|file| is_of(file, kind));
+    let mut kinds = Vec::new();
+    if has_any(PYTHON) {
+        kinds.push(SETTINGS_OF_PYTHON);
+    }
+    if has_any(SCRIPTS) || has_any(&["package.json"]) {
+        kinds.push(SETTINGS_OF_PRETTIER);
+    }
+    kinds
+}
+
 pub(super) fn kinds_read_together(files: &[String]) -> Vec<Kind> {
-    let mut kinds = READ_TOGETHER.to_vec();
-    kinds.retain(|kind| files.iter().any(|file| is_of(file, kind)));
+    let mut kinds: Vec<Kind> = READ_TOGETHER
+        .iter()
+        .filter(|(kind, _)| files.iter().any(|file| is_of(file, kind)))
+        .flat_map(|(_, read)| *read)
+        .copied()
+        .collect();
+    kinds.sort_unstable();
+    kinds.dedup();
     kinds
 }
 
@@ -380,7 +451,7 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use super::{Around, READ_TOGETHER, hash_of};
+    use super::{Around, C, PROTO, SHELL, TERRAFORM, hash_of};
     use crate::cache::{FileState, ResultCache};
 
     fn around(folder: &Path, store: &Path) -> Around {
@@ -401,7 +472,7 @@ mod tests {
     }
 
     fn hash(around: &Around) -> String {
-        around.together(READ_TOGETHER.to_vec()).unwrap()
+        around.together(vec![TERRAFORM, PROTO, SHELL, C]).unwrap()
     }
 
     #[test]
@@ -473,7 +544,7 @@ mod tests {
         write("ruff.toml");
         let around = around(folder.path(), store.path());
         let settings = around.settings_in(folder.path()).unwrap();
-        let [terraform, _, shell, _] = READ_TOGETHER;
+        let (terraform, shell) = (TERRAFORM, SHELL);
         let first = around.together(vec![shell]).unwrap();
         write("b.sh");
         write("b.tf");
@@ -483,7 +554,11 @@ mod tests {
             let files = around.files().unwrap();
             let names = files.files.iter().map(|(name, _)| name.clone());
             names
-                .filter(|name| READ_TOGETHER.iter().any(|kind| super::is_of(name, kind)))
+                .filter(|name| {
+                    [TERRAFORM, SHELL]
+                        .iter()
+                        .any(|kind| super::is_of(name, kind))
+                })
                 .collect::<Vec<_>>()
         };
         assert_eq!(names(&around), a);
