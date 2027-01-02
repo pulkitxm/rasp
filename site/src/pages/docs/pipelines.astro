@@ -739,8 +739,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     </li>
     <li>the path and contents of every input file;</li>
     <li>
-      for a task with <code>workspaces</code>, the same for every package it
-      depends on, directly or through others: the files that the task's{" "}
+      for a task with <code>workspaces</code>, or with <code>cwd</code> in a
+      workspace package, the same for every package it depends on, directly or through others: the files that the task's{" "}
       <code>inputs</code> choose there, or all of them without{" "}
       <code>inputs</code>;
     </li>
@@ -757,7 +757,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       the directory or outside of the repository;
     </li>
     <li>
-      for a task with <code>workspaces</code>, the directory of the package and
+      for a task with <code>workspaces</code>, or with <code>cwd</code> in a
+      workspace package, the directory of the package and
       the <a href="/docs/monorepos/">workspace-wide files</a> at the root, such
       as the lockfile;
     </li>

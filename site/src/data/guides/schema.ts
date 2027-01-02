@@ -154,7 +154,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "The exit code is `0` without errors, `1` with errors (or warnings with `--deny-warnings`), and `2` when the run cannot start, for example when `--offline` is set and the catalog is not cached.",
+        "The exit code is `0` without errors, `1` with errors (or warnings with `--deny-warnings`), and `2` when a file cannot be read or the run cannot start, for example when `--offline` is set and the catalog is not cached.",
       ],
     },
     {
