@@ -608,7 +608,7 @@ fn deep_and_large_files_end_with_an_answer() {
     assert!(
         skipped.iter().any(|file| {
             let reason = file["reason"].as_str().unwrap();
-            file["path"] == "deep.yaml" && reason.contains("500 levels deep")
+            file["path"] == "deep.yaml" && reason.contains("250 levels deep")
         }),
         "{skipped:?}"
     );
@@ -618,4 +618,29 @@ fn deep_and_large_files_end_with_an_answer() {
 fn lock_files_are_left_alone() {
     let shop = Project::new(&[("pnpm-lock.yaml", "a: 1\na: 2\n"), ("a.yaml", "a: 1\n")]);
     assert_eq!(shop.lint(&[]).found, [""; 0]);
+}
+
+#[test]
+fn every_shape_of_nested_yaml_ends_with_a_reason() {
+    let shapes = [
+        ("[", "]"),
+        ("{a: ", "}"),
+        ("[a: ", "]"),
+        ("- ", ""),
+        ("? ", ""),
+        (": ", ""),
+    ];
+    for (open, close) in shapes {
+        for levels in [120, 240, 260, 2_000, 100_000] {
+            let text = format!("{}a{}\n", open.repeat(levels), close.repeat(levels));
+            let report = Project::new(&[("a.yaml", &text)]).lint(&[]);
+            assert_eq!(report.code, Some(0), "{open:?} {levels}: {}", report.err);
+            let is_skipped = report.all["skipped"].as_array().unwrap().len() == 1;
+            if levels > 250 {
+                assert!(is_skipped, "{open:?} {levels}: {}", report.err);
+            } else if levels <= 120 {
+                assert!(!is_skipped, "{open:?} {levels}: {}", report.err);
+            }
+        }
+    }
 }

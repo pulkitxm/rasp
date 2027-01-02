@@ -18,7 +18,7 @@ use super::template;
 use super::tokens::tokens;
 use crate::diagnostic::{LineIndex, Severity};
 
-const DEEPEST: usize = 500;
+const DEEPEST: usize = 250;
 const SPACING: [&str; 5] = [
     "yaml/braces",
     "yaml/brackets",
