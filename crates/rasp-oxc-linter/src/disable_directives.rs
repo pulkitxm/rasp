@@ -348,7 +348,8 @@ impl BiomeIgnore {
         let is_covered = if self.ignore.reach == Reach::NextLine {
             (self.start..self.stop).contains(&span.start)
         } else {
-            self.start <= span.start && span.end <= self.stop
+            let range = self.start..=self.stop;
+            range.contains(&span.start) && range.contains(&span.end)
         };
         is_covered
             && match &self.ignore.silenced {
@@ -582,18 +583,18 @@ impl DisableDirectivesBuilder {
 
     #[expect(clippy::cast_possible_truncation)]
     fn read_comments_for_biome(&mut self, source_text: &str, comments: &[Comment]) {
-        let mut code_starts_after =
-            source_text.strip_prefix("#!").and_then(|line| line.find('\n')).map_or(0, |end| end + 2);
+        let mut code_starts_after = source_text
+            .strip_prefix("#!")
+            .and_then(|line| line.find('\n'))
+            .map_or(0, |end| end + 2);
         let mut is_before_code = true;
         let mut same_target = 0;
         for comment in comments {
             let (start, end) = (comment.span.start as usize, comment.span.end as usize);
             is_before_code = is_before_code
-                && source_text
-                    .get(code_starts_after..start)
-                    .is_some_and(|between| {
-                        between.chars().all(|c| c.is_whitespace() || c == '\u{feff}')
-                    });
+                && source_text.get(code_starts_after..start).is_some_and(|between| {
+                    between.chars().all(|c| c.is_whitespace() || c == '\u{feff}')
+                });
             code_starts_after = end;
             for ignore in ignores(comment.span.source_text(source_text)) {
                 let (start, stop) = match ignore.reach {

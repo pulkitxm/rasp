@@ -15,7 +15,7 @@ use serde_json::value::RawValue;
 
 use super::place::{self, Place};
 use super::wire::{self, Ask, Job, Reply, Shadow, Status};
-use super::world::{self, Refusal, World};
+use super::world::{self, Behind, Refusal, World};
 
 const MAX_ANSWERS: usize = 8;
 const MAX_CHANGED: usize = 1_000;
@@ -53,6 +53,7 @@ struct Base {
     members: Vec<u64>,
     outcome: Box<RawValue>,
     left_out: Vec<PathBuf>,
+    behind: Behind,
 }
 
 impl Base {
@@ -270,7 +271,7 @@ impl Server {
         let (Some(world), Some(known)) = (world, known.iter_mut().find(|known| held(known))) else {
             return Ok(None);
         };
-        let Kept::Answer(base) = &known.kept else {
+        let Kept::Answer(base) = &mut known.kept else {
             return Ok(None);
         };
         known.used = arrived;
@@ -290,6 +291,7 @@ impl Server {
             outcome: &base.outcome,
             changed,
             left_out: base.left_out.clone(),
+            behind: base.behind.files(),
         };
         let mut line = serde_json::to_vec(&reply)?;
         line.push(b'\n');
@@ -597,6 +599,7 @@ fn base(shadow: Shadow<Box<RawValue>>, world: &World, version: u64) -> Option<Ba
         members,
         outcome: shadow.outcome,
         left_out: shadow.left_out,
+        behind: Behind::read(shadow.unseen),
     })
 }
 

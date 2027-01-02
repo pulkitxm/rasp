@@ -317,7 +317,7 @@ pub(super) fn unread_by_lint(root: &Path, files: &[PathBuf], java: &JavaLint) ->
         .collect()
 }
 
-const OXLINT: &[&str] = &[
+pub(crate) const OXLINT: &[&str] = &[
     ".oxlintrc.json",
     ".oxlintrc.jsonc",
     "oxlint.config.ts",

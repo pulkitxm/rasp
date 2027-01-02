@@ -88,7 +88,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   secrets: {
     flags: [
-      "Strings that look like live credentials: AWS access keys (`AKIA` and `ASIA`), GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` and `github_pat_`), GitLab `glpat-` tokens, Slack `xox` tokens, Stripe live keys, Google API keys, npm tokens, PEM private keys and several other hosted API key formats.",
+      "Strings that look like live credentials: AWS access keys (`AKIA` and `ASIA`), GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` and `github_pat_`), GitLab `glpat-` tokens, Slack `xox` tokens, Stripe live keys, Google API keys, npm tokens, Cloudflare keys and tokens, signed JSON Web Tokens, PEM private keys and several other hosted API key formats.",
     ],
     example: {
       path: "deploy.env",
@@ -104,6 +104,8 @@ export const ruleDocs: Record<string, RuleDoc> = {
       "Test fixtures that need a key-shaped string can use a `rasp-ignore secrets` comment on the line, or an `[[overrides]]` entry for the fixtures folder.",
       `A PEM block is reported on its \`${keyHeader}\` line. So is a key with short lines, or one that code joins from several strings. A key that stands apart from its header, as in a constant that code puts between the two markers later, is reported on its own line when the header is in the same file and the text starts like an RSA, EC, Ed25519, PKCS#8, OpenSSH or PGP key or follows a \`DEK-Info\` field, on one line or cut into lines of the same length. A PEM block written in base64, as in a Kubernetes Secret, is reported where the base64 starts. The header alone, as in the placeholder of a form or in a sentence, is no secret and is not reported.`,
       "Documented examples and placeholders are no secrets and are not reported: an AWS key that ends in `EXAMPLE`, the example tokens of the GitHub documentation, a token of words only such as `xoxb-your-bot-token`, and a token filled up with one character. Every output still masks them.",
+      "The rule also reads files that Git tracks although rasp leaves them out elsewhere, because they are pushed with the rest: a key added with `git add -f` that `.gitignore` or `.git/info/exclude` matches, and a committed bundle in an output folder such as `dist`, `build` or `.next`. Every other rule, `rasp fmt` and `rasp lint` leave those files alone. The rule does not read a file there that Git does not track, anything that `[files] exclude`, `.raspignore` or `.ignore` leaves out, or folders of foreign packages such as `node_modules`, `vendor` and `.venv`.",
+      "An older Cloudflare key has no prefix, so it is found by the name in front of it, such as `CLOUDFLARE_API_TOKEN` or `CF_API_KEY`. A JSON Web Token is reported when its header and claims can be read and it carries a signature. The sample token of jwt.io, the keys of a local Supabase and a Supabase key with the role `anon`, which every visitor of the site can read anyway, are not reported.",
       "The rule matches fixed patterns. It does not measure entropy, so a random password with no known prefix is not found.",
     ],
   },

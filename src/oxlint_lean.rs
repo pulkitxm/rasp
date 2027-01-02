@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -151,6 +152,13 @@ pub(crate) fn capture(_: &Path, _: &[OsString]) -> Result<Vec<u8>> {
     clippy::unnecessary_wraps,
     reason = "matches the signature of the oxlint-enabled check"
 )]
+pub(crate) fn rules_of(
+    _: &BTreeSet<&str>,
+    _: impl Fn(&str) -> bool,
+) -> impl Iterator<Item = String> {
+    std::iter::empty()
+}
+
 pub(crate) fn check_own<'n>(
     _: &serde_json::Value,
     _: impl Iterator<Item = &'n String>,

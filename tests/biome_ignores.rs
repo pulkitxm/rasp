@@ -231,8 +231,14 @@ fn a_migrated_project_keeps_what_its_comments_for_biome_silenced() {
         ("src/till.ts", "export const till = 1;\n"),
     ];
     let dir = project(&files);
-    let _ = rasp(&dir, &["config", "migrate", "--remove-sources"]);
-    assert!(!dir.path().join("biome.json").exists());
+    let status = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir.path())
+        .status();
+    assert!(status.unwrap().success());
+    let said = rasp(&dir, &["config", "migrate"]);
+    let moved = std::fs::read_to_string(dir.path().join("rasp.toml")).unwrap_or_default();
+    assert!(moved.contains("[lint.javascript"), "{said}");
     assert_eq!(
         found_in(&dir),
         [

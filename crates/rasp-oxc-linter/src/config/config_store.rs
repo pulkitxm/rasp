@@ -14,7 +14,7 @@ use crate::{
 use super::{
     ConfigFileMetadata, GlobSet, LintConfig, LintPlugins, OxlintEnv, OxlintGlobals,
     OxlintOverrides, OxlintRules, Oxlintrc, RuleConfig, categories::OxlintCategories,
-    external_plugins::ExternalPluginEntry, overrides::OxlintOverride,
+    external_plugins::ExternalPluginEntry, overrides::OxlintOverride, packages::Packages,
 };
 
 // TODO: support `categories` et. al. in overrides.
@@ -46,6 +46,7 @@ impl ResolvedOxlintOverrides {
 
 #[derive(Debug, Clone)]
 pub struct ResolvedOxlintOverride {
+    pub packages: Vec<String>,
     pub files: GlobSet,
     pub exclude_files: GlobSet,
     pub env: Option<OxlintEnv>,
@@ -78,6 +79,8 @@ pub struct Config {
 
     /// An optional set of overrides to apply to the base state depending on the file being linted.
     pub(crate) overrides: ResolvedOxlintOverrides,
+
+    pub(crate) packages: Arc<Packages>,
 }
 
 impl Config {
@@ -136,6 +139,7 @@ impl Config {
             base_rules: rules,
             categories,
             overrides,
+            packages: Arc::default(),
         }
     }
 
@@ -169,6 +173,7 @@ impl Config {
         let ConfigFileMetadata { schema, ignore_patterns } = metadata.as_ref();
         let mut overrides = OxlintOverrides::default();
         overrides.extend(self.overrides.iter().map(|override_config| OxlintOverride {
+            packages: override_config.packages.clone(),
             files: override_config.files.clone(),
             exclude_files: override_config.exclude_files.clone(),
             env: override_config.env.clone(),
@@ -219,12 +224,16 @@ impl Config {
             })
             .unwrap_or(path);
 
+        let folder = path.parent().unwrap_or(path);
         let path = relative_path.to_string_lossy();
         let path = path.as_ref();
         let overrides_to_apply = self
             .overrides
             .iter()
-            .filter(|config| config.files.is_match(path) && !config.exclude_files.is_match(path));
+            .filter(|config| config.files.is_match(path) && !config.exclude_files.is_match(path))
+            .filter(|config| {
+                config.packages.is_empty() || self.packages.uses(folder, &config.packages)
+            });
 
         let mut overrides_to_apply = overrides_to_apply.peekable();
 
@@ -592,6 +601,7 @@ mod test {
     fn test_no_rules() {
         let base_rules = vec![no_explicit_any()];
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+            packages: Vec::new(),
             external_plugins: None,
             env: None,
             files: GlobSet::new(vec!["*.test.{ts,tsx}"]),
@@ -625,6 +635,7 @@ mod test {
     fn test_no_rules_and_new_plugins() {
         let base_rules = vec![no_explicit_any()];
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+            packages: Vec::new(),
             external_plugins: None,
             env: None,
             files: GlobSet::new(vec!["*.test.{ts,tsx}"]),
@@ -663,6 +674,7 @@ mod test {
     fn test_remove_rule() {
         let base_rules = vec![no_explicit_any()];
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+            packages: Vec::new(),
             external_plugins: None,
             env: None,
             files: GlobSet::new(vec!["*.test.{ts,tsx}"]),
@@ -702,6 +714,7 @@ mod test {
     fn test_add_rule() {
         let base_rules = vec![no_explicit_any()];
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+            packages: Vec::new(),
             external_plugins: None,
             env: None,
             files: GlobSet::new(vec!["src/**/*.{ts,tsx}"]),
@@ -740,6 +753,7 @@ mod test {
     #[test]
     fn test_number_of_rules_override_only() {
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+            packages: Vec::new(),
             external_plugins: None,
             env: None,
             files: GlobSet::new(vec!["src/**/*.{ts,tsx}"]),
@@ -784,6 +798,7 @@ mod test {
     fn test_number_of_rules_dedupes_same_rule_across_overrides() {
         let overrides = ResolvedOxlintOverrides::new(vec![
             ResolvedOxlintOverride {
+                packages: Vec::new(),
                 external_plugins: None,
                 env: None,
                 files: GlobSet::new(vec!["*.ts"]),
@@ -805,6 +820,7 @@ mod test {
                 exclude_files: GlobSet::default(),
             },
             ResolvedOxlintOverride {
+                packages: Vec::new(),
                 external_plugins: None,
                 env: None,
                 files: GlobSet::new(vec!["*.tsx"]),
@@ -839,6 +855,7 @@ mod test {
     #[test]
     fn test_number_of_rules_dedupes_root_and_override_same_rule() {
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+            packages: Vec::new(),
             external_plugins: None,
             env: None,
             files: GlobSet::new(vec!["*.ts"]),
@@ -874,6 +891,7 @@ mod test {
     fn test_change_rule_severity() {
         let base_rules = vec![no_explicit_any()];
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+            packages: Vec::new(),
             external_plugins: None,
             env: None,
             files: GlobSet::new(vec!["src/**/*.{ts,tsx}"]),
@@ -916,6 +934,7 @@ mod test {
         let base_config = LintConfig { plugins: LintPlugins::IMPORT, ..Default::default() };
         let overrides = ResolvedOxlintOverrides::new(vec![
             ResolvedOxlintOverride {
+                packages: Vec::new(),
                 external_plugins: None,
                 env: None,
                 files: GlobSet::new(vec!["*.jsx", "*.tsx"]),
@@ -928,6 +947,7 @@ mod test {
                 },
             },
             ResolvedOxlintOverride {
+                packages: Vec::new(),
                 external_plugins: None,
                 env: None,
                 files: GlobSet::new(vec!["*.ts", "*.tsx"]),
@@ -966,6 +986,7 @@ mod test {
     fn test_add_env() {
         let base_config = LintConfig { plugins: LintPlugins::ESLINT, ..Default::default() };
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+            packages: Vec::new(),
             external_plugins: None,
             env: Some(OxlintEnv::from_iter(["es2024".to_string()])),
             files: GlobSet::new(vec!["*.tsx"]),
@@ -991,6 +1012,7 @@ mod test {
         let base_config =
             LintConfig { env: OxlintEnv::from_iter(["es2024".into()]), ..Default::default() };
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+            packages: Vec::new(),
             external_plugins: None,
             files: GlobSet::new(vec!["*.tsx"]),
             exclude_files: GlobSet::default(),
@@ -1016,6 +1038,7 @@ mod test {
         let base_config = LintConfig { plugins: LintPlugins::ESLINT, ..Default::default() };
 
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+            packages: Vec::new(),
             external_plugins: None,
             files: GlobSet::new(vec!["*.tsx"]),
             exclude_files: GlobSet::default(),
@@ -1056,6 +1079,7 @@ mod test {
         let rule_id = external_plugin_store.lookup_rule_id("custom", "no-debugger").unwrap();
 
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+            packages: Vec::new(),
             external_plugins: None,
             files: GlobSet::new(vec!["*.ts"]),
             exclude_files: GlobSet::default(),
@@ -1095,6 +1119,7 @@ mod test {
         };
 
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+            packages: Vec::new(),
             external_plugins: None,
             files: GlobSet::new(vec!["*.tsx"]),
             exclude_files: GlobSet::default(),
@@ -1143,6 +1168,7 @@ mod test {
         let overrides = ResolvedOxlintOverrides::new(vec![
             // First override: typescript plugin for *.{ts,tsx,mts}
             ResolvedOxlintOverride {
+                packages: Vec::new(),
                 external_plugins: None,
                 env: None,
                 files: GlobSet::new(vec!["*.{ts,tsx,mts}"]),
@@ -1156,6 +1182,7 @@ mod test {
             },
             // Second override: react plugin for *.{ts,tsx} with jsx-filename-extension turned off
             ResolvedOxlintOverride {
+                packages: Vec::new(),
                 external_plugins: None,
                 env: None,
                 files: GlobSet::new(vec!["*.{ts,tsx}"]),
@@ -1172,6 +1199,7 @@ mod test {
             },
             // Third override: unicorn plugin for *.{ts,tsx,mts}
             ResolvedOxlintOverride {
+                packages: Vec::new(),
                 external_plugins: None,
                 env: None,
                 files: GlobSet::new(vec!["*.{ts,tsx,mts}"]),
@@ -1237,6 +1265,7 @@ mod test {
 
         // Override adds react plugin (new plugin not in root)
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+            packages: Vec::new(),
             external_plugins: None,
             env: None,
             files: GlobSet::new(vec!["*.tsx"]),
@@ -1272,6 +1301,7 @@ mod test {
             EslintNoUnusedVars::from_configuration(Value::from_str(r#"["local"]"#).unwrap())
                 .unwrap();
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+            packages: Vec::new(),
             external_plugins: None,
             env: None,
             files: GlobSet::new(vec!["*.tsx"]),
@@ -1355,6 +1385,7 @@ mod test {
 
         // Override adds typescript plugin
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+            packages: Vec::new(),
             external_plugins: None,
             env: None,
             files: GlobSet::new(vec!["*.tsx"]),
@@ -1476,6 +1507,7 @@ mod test {
             OxlintCategories::default(),
             LintConfig::default(),
             ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+                packages: Vec::new(),
                 external_plugins: None,
                 files: GlobSet::new(vec!["*.js"]),
                 exclude_files: GlobSet::default(),
@@ -1974,6 +2006,7 @@ mod test {
         )];
 
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
+            packages: Vec::new(),
             external_plugins: None,
             env: None,
             files: GlobSet::new(vec!["**/*.ts"]),

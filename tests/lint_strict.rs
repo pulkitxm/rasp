@@ -1,0 +1,185 @@
+use std::process::Command;
+
+const NOTHING: [&str; 0] = [];
+const STRICT: &str = "preset = \"strict\"\n";
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, text) in files {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    dir
+}
+
+fn run(dir: &tempfile::TempDir, args: &[&str]) -> (Option<i32>, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("GITHUB_STEP_SUMMARY")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    (output.status.code(), said.into_owned())
+}
+
+fn found(dir: &tempfile::TempDir) -> Vec<String> {
+    let (_, said) = run(dir, &["lint", "--output-format", "unix"]);
+    let mut found: Vec<String> = said
+        .lines()
+        .filter_map(|line| {
+            let (place, rest) = line.split_once(" [oxlint/")?;
+            let (rule, _) = rest.split_once(']')?;
+            let mut place = place.split(':');
+            let (file, line) = (place.next()?.replace('\\', "/"), place.next()?);
+            Some(format!("{file}:{line} {}", rule.rsplit('/').next()?))
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+const TYPED: (&str, &str) = (
+    "src/a.ts",
+    "export function read(value: any) {\n  return value == 1;\n}\n",
+);
+const HOOK: &str = "import { useState } from \"react\";\n\nexport function useName(on: boolean) {\n  if (on) {\n    return useState(1);\n  }\n  return null;\n}\n";
+
+#[test]
+fn strict_reports_as_errors_what_biome_reports_by_default() {
+    let dir = project(&[("rasp.toml", ""), TYPED]);
+    assert_eq!(found(&dir), NOTHING);
+    std::fs::write(dir.path().join("rasp.toml"), STRICT).unwrap();
+    assert_eq!(
+        found(&dir),
+        ["src/a.ts:1 no-explicit-any", "src/a.ts:2 eqeqeq"]
+    );
+    let (code, said) = run(&dir, &["lint"]);
+    assert_eq!(code, Some(1), "{said}");
+}
+
+#[test]
+fn a_rule_that_the_project_names_wins() {
+    let rules = "\n[lint.javascript.rules]\neqeqeq = \"off\"\n\"@typescript-eslint/no-explicit-any\" = \"warn\"\n";
+    let dir = project(&[("rasp.toml", &[STRICT, rules].concat()), TYPED]);
+    let (code, said) = run(&dir, &["lint"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(found(&dir), ["src/a.ts:1 no-explicit-any"]);
+
+    let rules =
+        "\n[[lint.javascript.overrides]]\nfiles = [\"src/**\"]\nrules = { eqeqeq = \"off\" }\n";
+    std::fs::write(dir.path().join("rasp.toml"), [STRICT, rules].concat()).unwrap();
+    assert_eq!(found(&dir), ["src/a.ts:1 no-explicit-any"]);
+}
+
+#[test]
+fn rules_for_react_need_react() {
+    let dir = project(&[
+        ("rasp.toml", STRICT),
+        (
+            "package.json",
+            "{ \"devDependencies\": { \"vite\": \"8\" } }",
+        ),
+        (
+            "web/package.json",
+            "{ \"dependencies\": { \"react\": \"19\" } }",
+        ),
+        ("web/src/hook.ts", HOOK),
+        ("server/src/hook.ts", HOOK),
+    ]);
+    assert_eq!(found(&dir), ["web/src/hook.ts:5 rules-of-hooks"]);
+    let named = "\n[lint.javascript]\nplugins = [\"react\"]\n\n[lint.javascript.rules]\n\"react/rules-of-hooks\" = \"error\"\n";
+    std::fs::write(dir.path().join("rasp.toml"), [STRICT, named].concat()).unwrap();
+    assert_eq!(
+        found(&dir),
+        [
+            "server/src/hook.ts:5 rules-of-hooks",
+            "web/src/hook.ts:5 rules-of-hooks"
+        ]
+    );
+}
+
+#[test]
+fn rules_for_tests_read_only_tests() {
+    let focused = "import { it } from \"vitest\";\n\nit.only(\"adds\", () => {});\n";
+    let dir = project(&[
+        ("rasp.toml", STRICT),
+        (
+            "package.json",
+            "{ \"devDependencies\": { \"vitest\": \"4\" } }",
+        ),
+        ("src/a.test.ts", focused),
+        ("src/a.ts", focused),
+    ]);
+    assert_eq!(found(&dir), ["src/a.test.ts:3 no-focused-tests"]);
+}
+
+#[test]
+fn one_mistake_is_reported_once() {
+    let dir = project(&[
+        ("rasp.toml", STRICT),
+        (
+            "package.json",
+            "{ \"dependencies\": { \"react\": \"19\" } }",
+        ),
+        (
+            "src/a.tsx",
+            "export function Names({ names }: { names: string[] }) {\n  return names.map((name) => <b>{name}</b>);\n}\n",
+        ),
+        (
+            "src/b.ts",
+            "export function last(next: () => number) {\n  let value = 0;\n  if ((value = next())) {\n    return value;\n  }\n  return new Symbol();\n}\n",
+        ),
+        ("src/c.ts", "export type Name = { name: String };\n"),
+    ]);
+    assert_eq!(
+        found(&dir),
+        [
+            "src/a.tsx:2 use-jsx-key-in-iterable",
+            "src/b.ts:3 no-assign-in-expressions",
+            "src/b.ts:6 new-for-builtins",
+            "src/c.ts:1 ban-types",
+        ]
+    );
+}
+
+#[test]
+fn a_config_for_oxlint_beside_it_keeps_deciding() {
+    let dir = project(&[
+        ("rasp.toml", STRICT),
+        (".oxlintrc.json", "{ \"rules\": { \"no-var\": \"error\" } }"),
+        TYPED,
+        ("src/b.ts", "export var b = 1;\n"),
+    ]);
+    assert_eq!(found(&dir), ["src/b.ts:1 no-var"]);
+}
+
+#[test]
+fn strict_checks_css_like_biome() {
+    let dir = project(&[
+        ("rasp.toml", ""),
+        (
+            "a.css",
+            "a {\n  colr: red;\n  color: #fff;\n  color: #fff;\n}\n",
+        ),
+    ]);
+    let (code, said) = run(&dir, &["check", "--format", "compact"]);
+    assert_eq!(code, Some(0), "{said}");
+    std::fs::write(dir.path().join("rasp.toml"), STRICT).unwrap();
+    let (code, said) = run(&dir, &["check", "--format", "compact"]);
+    assert_eq!(code, Some(1), "{said}");
+    for rule in ["css-unknown-property", "css-duplicate-properties"] {
+        assert!(said.contains(rule), "{rule}: {said}");
+    }
+    std::fs::write(
+        dir.path().join("rasp.toml"),
+        [STRICT, "\n[rules]\ncss-unknown-property = \"off\"\n"].concat(),
+    )
+    .unwrap();
+    let (_, said) = run(&dir, &["check", "--format", "compact"]);
+    assert!(!said.contains("css-unknown-property"), "{said}");
+}
