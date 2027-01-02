@@ -954,3 +954,10 @@ version = "0.24.2"
 license = "MIT"
 paths = ["crates/rasp-links"]
 files = ["crates/rasp-links/LICENSE-MIT-lychee"]
+
+name = "CLDR"
+url = "https://github.com/unicode-org/cldr"
+version = "release-49-1"
+license = "Unicode-3.0"
+paths = ["src/i18n/generate/templates"]
+files = ["packaging/licenses/cldr.txt"]

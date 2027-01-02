@@ -658,3 +658,43 @@ fn a_pot_template_is_the_source_of_the_catalogs_beside_it() {
         );
     }
 }
+
+#[test]
+fn keys_used_in_a_source_folder_named_build_are_used() {
+    let card = "import { useTranslations } from 'next-intl';\nexport const Card = () => { const t = useTranslations('Card'); return t('KEY'); };\n";
+    let of_key = |key: &str| card.replace("KEY", key);
+    let folder = project(&[
+        ("package.json", NEXT),
+        (
+            "messages/en.json",
+            "{\n  \"Card\": {\n    \"title\": \"Title\",\n    \"text\": \"Text\",\n    \"old\": \"Old\"\n  }\n}\n",
+        ),
+        ("components/build/card.tsx", &of_key("title")),
+        ("src/ui/dist/card.tsx", &of_key("text")),
+        ("src/ui/dist/wrong.tsx", &of_key("wrong")),
+        (
+            "dist/messages/en.json",
+            "{ \"Card\": { \"copy\": \"Copy\" } }\n",
+        ),
+        ("dist/card.js", &of_key("old")),
+    ]);
+    std::fs::remove_dir(folder.path().join(".git")).unwrap();
+    for arguments in [&["init", "-q"][..], &["add", "components", "src"]] {
+        let git = Command::new("git")
+            .args(arguments)
+            .current_dir(folder.path())
+            .status();
+        assert!(git.unwrap().success());
+    }
+    let found = check(folder.path());
+    assert_eq!(
+        of(&found, "unused-key"),
+        ["messages/en.json:5 `Card.old` is not used in code"],
+        "{found:?}"
+    );
+    assert_eq!(
+        of(&found, "undefined-key"),
+        ["src/ui/dist/wrong.tsx:2 `Card.wrong` is used here but not defined in any source locale"],
+        "{found:?}"
+    );
+}

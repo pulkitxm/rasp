@@ -657,6 +657,12 @@
       "url": "https://github.com/lycheeverse/lychee",
       "version": "0.24.2",
       "license": "MIT"
+    },
+    {
+      "name": "CLDR",
+      "url": "https://github.com/unicode-org/cldr",
+      "version": "release-49-1",
+      "license": "Unicode-3.0"
     }
   ],
   "crates": [
