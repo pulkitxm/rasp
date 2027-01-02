@@ -316,10 +316,6 @@ impl Places {
         self.takes_all && self.steps.is_empty()
     }
 
-    pub(super) const fn takes_all(&self) -> bool {
-        self.takes_all
-    }
-
     pub(super) fn only_leaves_out(&self) -> bool {
         self.takes_all && self.steps.iter().all(|step| !step.takes)
     }

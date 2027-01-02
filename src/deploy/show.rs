@@ -297,6 +297,17 @@ fn prepare(loaded: &Loaded, target: &Target<'_>, place: &super::Place) -> Plan {
     }
 }
 
+fn variables(deployment: &Deployment) -> Option<String> {
+    let names = deployment.needs_env.join(", ");
+    let files = deployment.env_file.join(", ");
+    match (names.is_empty(), files.is_empty()) {
+        (true, true) => None,
+        (false, true) => Some(names),
+        (true, false) => Some(format!("every name in {files}")),
+        (false, false) => Some(format!("{names}, from {files}")),
+    }
+}
+
 pub(super) fn plan(loaded: &Loaded, repo: &Repo, name: &str, as_json: bool) -> Result<ExitCode> {
     let target = Target::new(loaded, repo, name)?;
     let deployment = target.deployment;
@@ -374,14 +385,7 @@ pub(super) fn plan(loaded: &Loaded, repo: &Repo, name: &str, as_json: bool) -> R
     if let Some(cwd) = &deployment.cwd {
         writeln!(out, "  in         {}", visible(cwd))?;
     }
-    if !deployment.needs_env.is_empty() || !deployment.env_file.is_empty() {
-        let names = deployment.needs_env.join(", ");
-        let files = deployment.env_file.join(", ");
-        let shown = match (names.is_empty(), files.is_empty()) {
-            (false, false) => format!("{names}, from {files}"),
-            (true, false) => format!("every name in {files}"),
-            _ => names,
-        };
+    if let Some(shown) = variables(deployment) {
         writeln!(out, "  with       {}", visible(&shown))?;
     }
     if let Some(check) = wanted {

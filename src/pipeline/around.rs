@@ -115,7 +115,7 @@ struct Seen {
     files: Option<Arc<Found>>,
     together: HashMap<Vec<Kind>, String>,
     folders: HashMap<PathBuf, String>,
-    elsewhere: Option<Arc<Vec<(String, PathBuf)>>>,
+    elsewhere: Option<Arc<[(String, PathBuf)]>>,
 }
 
 fn digest_in_pieces(path: &Path) -> std::io::Result<String> {
@@ -183,11 +183,11 @@ impl Around {
         self.seen(|seen| *seen = Seen::default());
     }
 
-    pub(super) fn elsewhere(&self) -> Arc<Vec<(String, PathBuf)>> {
+    pub(super) fn elsewhere(&self) -> Arc<[(String, PathBuf)]> {
         self.seen(|seen| {
             let found = seen
                 .elsewhere
-                .get_or_insert_with(|| Arc::new(super::elsewhere::settings(&self.top)));
+                .get_or_insert_with(|| super::elsewhere::settings(&self.top).into());
             Arc::clone(found)
         })
     }

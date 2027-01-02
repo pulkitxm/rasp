@@ -955,6 +955,24 @@ fn file_ignores(writer: &mut Writer, source: &mut Source, raw: &Raw, shown: Stri
     }
 }
 
+fn leave_out(writer: &mut Writer, source: &mut Source, listed: &[String], shown: String) {
+    let listed: Vec<String> = listed.iter().map(|it| star_as_in_flake8(it)).collect();
+    let (shared, own): (Vec<&String>, Vec<&String>) = listed
+        .iter()
+        .partition(|glob| writer.leaves_out_with_black(glob));
+    let shared: Vec<String> = shared.into_iter().filter_map(|it| everywhere(it)).collect();
+    let globs: Vec<String> = own.iter().flat_map(|glob| of_flake8(glob)).collect();
+    if !shared.is_empty() {
+        writer.extend(source, &[], "extend-exclude", &shared);
+    }
+    if !globs.is_empty() || shared.is_empty() {
+        writer.extend(source, &["lint"], "exclude", &globs);
+    }
+    if listed.iter().any(|glob| bare(glob).is_empty()) {
+        source.lost(shown, "leaves out the whole project");
+    }
+}
+
 fn flake8_setting(
     writer: &mut Writer,
     source: &mut Source,
@@ -1023,22 +1041,7 @@ fn flake8_setting(
         "ignore" | "extend-ignore" => ignored.extend(codes(source, key, raw, true)),
         "per-file-ignores" => file_ignores(writer, source, raw, shown),
         "exclude" | "extend-exclude" => {
-            let listed = raw.list().unwrap_or_default();
-            let listed: Vec<String> = listed.iter().map(|it| star_as_in_flake8(it)).collect();
-            let (shared, own): (Vec<&String>, Vec<&String>) = listed
-                .iter()
-                .partition(|glob| writer.leaves_out_with_black(glob));
-            let shared: Vec<String> = shared.into_iter().filter_map(|it| everywhere(it)).collect();
-            let globs: Vec<String> = own.iter().flat_map(|glob| of_flake8(glob)).collect();
-            if !shared.is_empty() {
-                writer.extend(source, &[], "extend-exclude", &shared);
-            }
-            if !globs.is_empty() || shared.is_empty() {
-                writer.extend(source, lint, "exclude", &globs);
-            }
-            if listed.iter().any(|glob| bare(glob).is_empty()) {
-                source.lost(shown, "leaves out the whole project");
-            }
+            leave_out(writer, source, &raw.list().unwrap_or_default(), shown);
         }
         "max-complexity" if raw.int().is_some_and(|value| value < 0) => {
             source.dropped(shown, "turned off");

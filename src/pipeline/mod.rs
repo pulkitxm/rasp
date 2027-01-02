@@ -2185,11 +2185,8 @@ pub(crate) fn execute(
             scheduler.complete_all(&mut out, finished.collect())?;
         }
     })?;
-    let has_failed = scheduler
-        .outcomes
-        .iter()
-        .flatten()
-        .any(|outcome| outcome.status == Status::Failed);
+    let mut outcomes = scheduler.outcomes.iter().flatten();
+    let has_failed = outcomes.any(|outcome| outcome.status == Status::Failed);
     for said in servers.end(has_failed) {
         writeln!(out, "{}", secrets.mask(&said))?;
     }

@@ -738,31 +738,8 @@ impl Reader<'_> {
                 built.unchecked = Some(format!("another job looks at the result of `{id}`"));
             }
         }
-        let unset: Vec<&str> = env
-            .missing
-            .iter()
-            .filter(|(_, why)| why.contains("secret"))
-            .map(|(name, _)| name.as_str())
-            .collect();
-        if !unset.is_empty() && !built.steps.is_empty() {
-            self.found.note(format!(
-                "{shown} gets {} from a secret on hosted CI; here it is only set when your own environment sets it",
-                unset.join(", ")
-            ));
-        }
-        let computed: Vec<&str> = env
-            .missing
-            .iter()
-            .filter(|(_, why)| !why.contains("secret"))
-            .map(|(name, _)| name.as_str())
-            .collect();
-        if !computed.is_empty() && !built.steps.is_empty() {
-            _ = self
-                .found
-                .computed
-                .entry(computed.join(", "))
-                .or_default()
-                .insert(shown.to_owned());
+        if !built.steps.is_empty() {
+            self.name_what_is_not_set(shown, &env);
         }
         for version in std::mem::take(&mut built.versions) {
             if !built.steps.is_empty() {
@@ -822,6 +799,25 @@ impl Reader<'_> {
             outside: built.unchecked,
             ..Job::default()
         })
+    }
+
+    fn name_what_is_not_set(&mut self, shown: &str, env: &Environment) {
+        let named = |is_secret: bool| {
+            let missing = env.missing.iter();
+            let names = missing.filter(|(_, why)| why.contains("secret") == is_secret);
+            names.map(|(name, _)| name.as_str()).collect::<Vec<_>>()
+        };
+        let (unset, computed) = (named(true), named(false));
+        if !unset.is_empty() {
+            self.found.note(format!(
+                "{shown} gets {} from a secret on hosted CI; here it is only set when your own environment sets it",
+                unset.join(", ")
+            ));
+        }
+        if !computed.is_empty() {
+            let jobs = self.found.computed.entry(computed.join(", "));
+            _ = jobs.or_default().insert(shown.to_owned());
+        }
     }
 
     fn without_powershell(&mut self, shown: &str, steps: &mut Vec<Step>) {

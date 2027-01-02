@@ -511,6 +511,12 @@ fn finds_something_else(before: Option<&Setting>, now: &Setting) -> bool {
         || now.level != "off" && before.is_some_and(|before| before.options != now.options)
 }
 
+const OFF: Setting = Setting {
+    level: "off",
+    options: Json::Null,
+    is_explicit: false,
+};
+
 fn table(config: &Json, project: &Project, places: &Where, source: &mut Source) -> (Table, Table) {
     let none = json!({});
     let base = config.pointer("/linter/rules").unwrap_or(&none);
@@ -574,12 +580,7 @@ fn table(config: &Json, project: &Project, places: &Where, source: &mut Source) 
         let in_force = if is_off { &nothing } else { &after };
         let added = after.keys().filter(|name| !settings.contains_key(*name));
         for name in settings.keys().chain(added) {
-            let off = Setting {
-                level: "off",
-                options: Json::Null,
-                is_explicit: false,
-            };
-            let now = in_force.get(name).unwrap_or(&off);
+            let now = in_force.get(name).unwrap_or(&OFF);
             let differs = finds_something_else(settings.get(name), now)
                 || *name == VARIABLES && takes_parameters(&settings) != takes_parameters(in_force);
             if differs || again(name) {
@@ -599,13 +600,13 @@ fn table(config: &Json, project: &Project, places: &Where, source: &mut Source) 
         if rules.rules.is_empty() && globals.is_empty() {
             continue;
         }
-        for block in &blocks {
+        overrides.extend(blocks.iter().map(|block| {
             let mut place = scope(block, rules.rules.clone());
             if let Value::Table(fields) = &mut place {
                 put(fields, "globals", Value::Table(globals.clone()));
             }
-            overrides.push(place);
-        }
+            place
+        }));
     }
     match &reach {
         Ok((_, exclude)) => natives.nowhere(exclude),

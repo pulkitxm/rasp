@@ -729,7 +729,7 @@ fn a_missing_file_beside_the_project_or_in_its_repository_is_named() {
         ("projects/shop/README.md", "# Shop\n\n[a](../gone.md)\n"),
     ]);
     let shop = root.join("projects/shop");
-    std::fs::create_dir(shop.join(".git")).unwrap();
+    std::fs::create_dir_all(shop.join(".git")).unwrap();
     let files = |from: &Path| -> Vec<String> {
         listed(from)
             .into_iter()

@@ -2530,7 +2530,7 @@ fn lost_settings<'e, 'a>(
             missed: &missed,
             values: HashMap::new(),
         };
-        _ = to_json(value, &scope, 1);
+        drop(to_json(value, &scope, 1));
         !missed.borrow().is_empty()
     };
     let lost = object

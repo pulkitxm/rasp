@@ -2282,6 +2282,14 @@ const COMPOSER_UPDATE_HOOKS: &[&str] = &[
     "post-autoload-dump",
 ];
 
+fn composer_command(rest: &[String]) -> Option<&str> {
+    let mut given = plain(rest).map(String::as_str);
+    let verb = given
+        .next()
+        .filter(|verb| !matches!(*verb, "run" | "run-script"));
+    verb.or_else(|| given.next())
+}
+
 fn composer_hooks(script: &str, rest: &[String]) -> &'static [&'static str] {
     match script {
         _ if rest.iter().any(|word| word == "--no-scripts") => &[],
@@ -2794,11 +2802,7 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
             return targets::risk_of_call(name, rest, project);
         }
         "composer" => {
-            let mut given = plain(rest).map(String::as_str);
-            let verb = given
-                .next()
-                .filter(|verb| !matches!(*verb, "run" | "run-script"));
-            let script = verb.or_else(|| given.next())?;
+            let script = composer_command(rest)?;
             if let Some(judged) = project.composer_script(script) {
                 return judged.err();
             }
