@@ -153,8 +153,14 @@ macro_rules! rules_for {
                 .actions(biome_analyze::ActionFilter::rule_fix())
                 .find(|action| action.applicability == biome_diagnostics::Applicability::Always)
                 .and_then(|action| {
-                    let before = action.mutation.root().tree_top();
-                    crate::change_between(text, &before, &action.mutation.commit(), false)
+                    let part = action.mutation.root().clone();
+                    let start: usize = part.text_range_with_trivia().start().into();
+                    let text = text.get(start..)?;
+                    let after = action.mutation.commit();
+                    let mut change = crate::change_between(text, &part.detach(), &after, false)?;
+                    change.start += start;
+                    change.end += start;
+                    Some(change)
                 });
             Some(crate::native::Found {
                 rule: NAMES.iter().copied().find(|name| *name == rule)?,

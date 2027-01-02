@@ -2,7 +2,7 @@ use biome_analyze::{Ast, FixKind, Rule, RuleDiagnostic, context::RuleContext, de
 use biome_console::markup;
 use biome_css_syntax::{CssString, CssSyntaxToken};
 use biome_diagnostics::Severity;
-use biome_rowan::{BatchMutationExt, TextRange};
+use biome_rowan::{AstNodeExt, BatchMutationExt, TextRange};
 use biome_rule_options::no_useless_escape_in_string::NoUselessEscapeInStringOptions;
 
 use crate::css::CssRuleAction;
@@ -98,8 +98,10 @@ impl Rule for NoUselessEscapeInString {
             new_text.remove(from);
         }
         let new_token = CssSyntaxToken::new_detached(token.kind(), &new_text, [], []);
-        let mut mutation = ctx.root().begin();
-        mutation.replace_token_transfer_trivia(token.clone(), new_token);
+        let node = ctx.query();
+        let mut mutation = node.clone().begin();
+        let token = node.clone().detach().value_token().ok()?;
+        mutation.replace_token_transfer_trivia(token, new_token);
         Some(CssRuleAction::new(
             ctx.metadata().action_category(ctx.category(), ctx.group()),
             ctx.metadata().applicability(),
