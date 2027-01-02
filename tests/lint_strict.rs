@@ -107,6 +107,30 @@ fn an_underscore_in_front_of_a_name_says_that_it_is_unused_on_purpose() {
 }
 
 #[test]
+fn a_reactive_statement_of_svelte_is_no_label() {
+    let dir = project(&[
+        ("rasp.toml", STRICT),
+        (
+            "a.svelte",
+            "<script>\nexport let n = 1;\n$: twice = n * 2;\n$: if (n > 2) {\n  n = 2;\n}\nexport function back() {\n  $: n = 3;\n}\nother: n = 4;\n</script>\n\n<p>{twice}</p>\n",
+        ),
+        ("a.js", "let n = 1;\n$: n = n + 1;\n"),
+    ]);
+    let labels: Vec<String> = found(&dir)
+        .into_iter()
+        .filter(|found| found.contains("no-labels"))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "a.js:2 no-labels",
+            "a.svelte:10 no-labels",
+            "a.svelte:8 no-labels"
+        ]
+    );
+}
+
+#[test]
 fn rules_for_react_need_react() {
     let dir = project(&[
         ("rasp.toml", STRICT),
