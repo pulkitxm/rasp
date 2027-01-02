@@ -1333,6 +1333,14 @@ fn edits_in_place(name: &str, words: &[String]) -> bool {
         })
 }
 
+fn installs_nearby(rest: &[String]) -> bool {
+    given_to(rest, &["--prefix"]).is_some_and(|prefix| {
+        let goes_up = prefix.split('/').any(|part| part == "..");
+        let is_scratch = SCRATCH.iter().any(|scratch| prefix.starts_with(scratch));
+        !prefix.is_empty() && !goes_up && (is_scratch || !is_absolute(prefix))
+    })
+}
+
 fn risk_to_the_machine(command: &Command) -> Option<&'static str> {
     let (first, rest) = command.words.split_first()?;
     let has = |wanted: &[&str]| rest.iter().any(|word| wanted.contains(&word.as_str()));
@@ -1348,7 +1356,7 @@ fn risk_to_the_machine(command: &Command) -> Option<&'static str> {
         "uv" if has(&["tool"]) && has(&["install"]) => Some(TOOL),
         "pnpm" if has(&["store"]) && has(&["prune"]) => Some(CLEANS),
         "npm" if has(&["--location=global"]) => Some(SYSTEM),
-        "cmake" if has(&["--install"]) => Some(SYSTEM),
+        "cmake" if has(&["--install"]) && !installs_nearby(rest) => Some(SYSTEM),
         _ => None,
     }
 }

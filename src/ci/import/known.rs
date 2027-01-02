@@ -1396,7 +1396,9 @@ fn rewrites(word: &str) -> bool {
 }
 
 fn runs_known_goals(name: &str, words: &[&str]) -> Option<String> {
+    let has_a_prefix = words.iter().any(|word| word.starts_with("--prefix"));
     let is_fine = |word: &&str| match name {
+        "cmake" if *word == "--install" => has_a_prefix,
         "mvn" => word
             .rsplit_once(':')
             .is_none_or(|(_, goal)| GOALS.contains(&goal)),
