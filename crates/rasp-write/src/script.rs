@@ -74,7 +74,11 @@ impl ScriptKind {
     }
 
     fn run_by(command: &str) -> Option<Self> {
-        match Self::program(command)?.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.') {
+        let program = Self::program(command)?;
+        if program.starts_with("python2") || program == "deno" && asks_for_typescript(command) {
+            return None;
+        }
+        match program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.') {
             "sh" | "bash" | "dash" | "ash" | "ksh" | "mksh" | "bats" => Some(Self::Shell),
             "python" | "pypy" | "uv" => Some(Self::Python),
             "node" | "nodejs" | "deno" => Some(Self::JavaScript),
@@ -95,6 +99,12 @@ fn ends_with_an_extension(path: &Path) -> bool {
         && before
             .next()
             .is_some_and(|byte| !matches!(byte, b'/' | b'\\' | b':'))
+}
+
+fn asks_for_typescript(command: &str) -> bool {
+    let kind = command.split_once("--ext").map_or("", |(_, kind)| kind);
+    let kind = kind.split([' ', '\t', '=']).find(|word| !word.is_empty());
+    kind.is_some_and(|kind| ["ts", "tsx", "mts", "cts"].contains(&kind))
 }
 
 fn words(command: &str) -> impl Iterator<Item = &str> {
@@ -146,6 +156,10 @@ mod tests {
             "#!/usr/bin/env",
             "#!/usr/bin/env zsh",
             "#!/usr/bin/perl",
+            "#!/usr/bin/env python2",
+            "#!/usr/bin/python2.7",
+            "#!/usr/bin/env -S deno run --ext=ts",
+            "#!/usr/bin/env -S deno run --ext tsx --allow-net",
             "# /bin/sh",
             " #!/bin/sh",
         ] {
