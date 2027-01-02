@@ -145,7 +145,12 @@ mod checker {
                     break;
                 }
                 passed.push(ancestor);
-                let read = || typos_cli::config::Config::from_dir(ancestor);
+                let read = || {
+                    for name in typos_cli::config::SUPPORTED_FILE_NAMES {
+                        rasp_write::refuse_a_pipe(&ancestor.join(name))?;
+                    }
+                    typos_cli::config::Config::from_dir(ancestor)
+                };
                 if ancestor.parent().is_none() || with_configs(ancestor, read)?.is_some() {
                     self.all.push(Place::new(ancestor)?);
                     found = Some(self.all.len() - 1);
