@@ -244,7 +244,6 @@ fn exclude_glob(regex: &str) -> Option<String> {
     const JOINTS: [char; 2] = ['_', '-'];
     let body = regex.strip_prefix('^').unwrap_or(regex);
     let is_at_the_top = body.len() < regex.len();
-    let top = if is_at_the_top { "./" } else { "" };
     let end = body.strip_suffix('$').unwrap_or(body);
     let plain = end
         .trim_matches('/')
@@ -257,6 +256,11 @@ fn exclude_glob(regex: &str) -> Option<String> {
     {
         return None;
     }
+    let top = match (is_at_the_top, plain.contains('/')) {
+        (true, _) => "./",
+        (false, true) => "**/",
+        (false, false) => "",
+    };
     let is_open_before = !is_at_the_top && !body.starts_with('/');
     let is_open_after = end.len() == body.len() && !end.ends_with('/');
     let goes_on = is_open_after && plain.ends_with(JOINTS);
@@ -267,13 +271,13 @@ fn exclude_glob(regex: &str) -> Option<String> {
     if !is_a_part && !regex.contains(['\\', '$']) {
         return Some(format!("{top}{plain}"));
     }
-    let before = if is_open_before { "*" } else { top };
+    let before = if is_open_before { "*" } else { "" };
     let after = if is_open_after && !is_at_the_top {
         "*"
     } else {
         ""
     };
-    Some(format!("{before}{plain}{after}"))
+    Some(format!("{top}{before}{plain}{after}"))
 }
 
 fn black(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>) -> Result<()> {
@@ -580,13 +584,15 @@ fn the_one_in_use(
     removal: Removal,
     tool: &str,
 ) -> Result<Source> {
-    let (places, names): ([&str; 3], &[&str]) = if tool == "isort" {
-        (
-            [".isort.cfg", "setup.cfg", "tox.ini"],
-            &["settings", "isort", "tool:isort"],
-        )
+    let of_isort: &[&str] = &["isort", "tool:isort"];
+    let places: [(&str, &[&str]); 3] = if tool == "isort" {
+        [
+            (".isort.cfg", &["settings", "isort"]),
+            ("setup.cfg", of_isort),
+            ("tox.ini", of_isort),
+        ]
     } else {
-        (["setup.cfg", "tox.ini", ".flake8"], &["flake8"])
+        ["setup.cfg", "tox.ini", ".flake8"].map(|file| (file, ["flake8"].as_slice()))
     };
     let why =
         format!("{tool} reads only the first config it finds, {name}, so delete this one by hand");
@@ -596,7 +602,7 @@ fn the_one_in_use(
     };
     let mut source = Source::new(name, writer.name.clone());
     source.removal = Some(removal);
-    for file in places {
+    for (file, names) in places {
         for name in names {
             if let Some((name, _)) = ini_file(files, file, &[name])?
                 && in_use != Some((files.path(file), name.clone()))
@@ -948,7 +954,7 @@ mod tests {
         assert_eq!(
             exclude_globs("/(\n  \\.eggs  # eggs\n  | build\n  | migrations/generated\n)/\n")
                 .unwrap(),
-            [".eggs", "build", "migrations/generated"]
+            [".eggs", "build", "**/migrations/generated"]
         );
         assert_eq!(exclude_globs("^/docs/").unwrap(), ["./docs"]);
         assert!(exclude_globs(".*_pb2\\.py").is_none());

@@ -908,6 +908,25 @@ fn a_second_run_keeps_the_width_that_the_first_one_wrote() {
 }
 
 #[test]
+fn a_list_of_flake8_with_an_indented_bracket_stays() {
+    let text = "[flake8]\nexclude =\n    [a-c]\n    build\nmax-line-length = 100\n";
+    let repo = Repo::new(&[("setup.cfg", text)]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(repo.read("setup.cfg"), text, "{out}");
+}
+
+#[test]
+fn the_settings_of_another_tool_do_not_keep_a_config_of_isort() {
+    let repo = Repo::new(&[
+        ("pyproject.toml", "[tool.isort]\nprofile = \"black\"\n"),
+        ("setup.cfg", "[settings]\ncolor = red\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(out.contains("removed [tool.isort]"), "{out}");
+    assert_eq!(repo.read("setup.cfg"), "[settings]\ncolor = red\n", "{out}");
+}
+
+#[test]
 fn a_config_of_flake8_that_flake8_never_read_is_named_and_kept() {
     let repo = Repo::new(&[
         ("setup.cfg", "[flake8]\nmax-line-length = 99\n"),
@@ -1001,6 +1020,7 @@ fn a_black_exclude_of_a_part_of_a_name_still_leaves_the_files_out() {
         ("gen_", "app/gen_shop/cart.py", "app/shop/cart.py"),
         (r"\.pyi$", "shop.pyi", "shop.py"),
         (r"/build/|_pb2\.py$", "app/shop_pb2.py", "app/shop.py"),
+        ("/made/by/", "app/made/by/shop.py", "app/made/shop.py"),
     ] {
         for key in ["extend-exclude", "exclude"] {
             let config = format!("[tool.black]\n{key} = '{regex}'\n");
