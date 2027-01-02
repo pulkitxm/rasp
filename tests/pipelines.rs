@@ -499,6 +499,7 @@ fn a_config_in_a_folder_below_counts_beside_the_named_one() {
 #[test]
 fn a_step_with_a_named_config_does_what_it_does_with_that_text_in_rasp_toml() {
     const REFUSES_ALL: &str = "[rules]\ndebug-leftovers = \"error\"\n\n[fmt]\nsemi = false\n\n[lint.javascript.rules]\nno-debugger = \"error\"\n";
+    type Files = &'static [(&'static str, &'static str)];
     const QUIET: &str =
         "[rules]\ndebug-leftovers = \"off\"\n\n[lint.javascript.rules]\nno-debugger = \"off\"\n";
     let steps = ["check", "fmt", "lint", "spell"];
@@ -508,7 +509,7 @@ fn a_step_with_a_named_config_does_what_it_does_with_that_text_in_rasp_toml() {
             .concat()
     };
     let excluding = format!("[files]\nexclude = [\"pkg/**\"]\n\n{REFUSES_ALL}");
-    let places: [(&str, &str, &str, &[(&str, &str)]); 7] = [
+    let places: [(&str, &str, &str, Files); 7] = [
         (
             "conf",
             "sub",

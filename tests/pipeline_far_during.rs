@@ -168,11 +168,11 @@ fn with_many_folders(root: &Path, count: usize) {
     for name in &names {
         write(root, &format!("{name}/src/a.ts"), "export {};\n");
     }
-    let named = names.join("\", \"");
+    let listed = names.join("\", \"");
     write(
         root,
         "app/settings.gradle",
-        &format!("includeFlat \"{named}\"\n"),
+        &format!("includeFlat \"{listed}\"\n"),
     );
 }
 
@@ -390,7 +390,7 @@ deps = ["gate"]
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         for folder in [".git", "flags"] {
-            std::fs::create_dir(root.join(folder)).unwrap();
+            std::fs::create_dir_all(root.join(folder)).unwrap();
         }
         write(root, "rasp.toml", CONFIG);
         write(root, "wait.sh", WAIT);

@@ -651,7 +651,8 @@ mod tests {
             hashes.insert(of_a_step.clone(), Arc::default());
             let found = hashes.of(of_a_task, false).unwrap();
             assert!(!found.manifests.is_empty(), "{listing:?}");
-            assert!(hashes.fresh(&of_a_step).unwrap().manifests.is_empty());
+            let of_the_step = &hashes.fresh(&of_a_step).unwrap().manifests;
+            assert_eq!(*of_the_step, Vec::<std::path::PathBuf>::new());
         }
     }
 
