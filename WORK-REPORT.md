@@ -15,9 +15,14 @@ In work. Everything below was found with earlier states, against the released 0.
 | 8 text that names `<style>` or `<textarea>` hides a script | reports `debugger` in 3 of 3 files | reports it in 1 of 3, **still there**. `<svg><title>` is repaired |
 | 9 third script of a Svelte file, `lang="TS"`, Astro fence `debugger; ---` | silent | silent, old gap |
 | 10 `rasp plan` in an Nx repository, 100 / 200 / 500 libraries | 0.10 s / 0.14 s / 0.34 s | 1.95 s / 18.3 s / not ended after 25 s, **still there** |
+| 10 the same in a tidy Nx repository (domains of 25 libraries in layers, each library imports 4), 200 / 500 / 1,000 libraries | 0.36 s / 0.36 s / 0.62 s | 2.3 s / 8.3 s / not ended after 15 s, **still there** |
+| `rasp run` of ONE task in a repository of 200 tangled libraries | 0.01 s CPU | 1.7 s CPU |
 | 19 react-native, `/tmp` in settings.gradle.kts | cached, 0.4 s | never cached, 3.9 s |
 | 132 real packages of npm, pub, crates.io, PyPI and others, second run | 132 cached | 130 cached: all but react-native and react-native-skia |
 | time of that second run, mean | 267 ms | 409 ms (other work ran beside it) |
+
+Cause of point 10, seen in samples of the stack and in strace: (a) `follow_aliases` in src/workspaces/far/mod.rs asks the disk for the real path of every alias target, for every reached folder, before it asks whether the alias is used at all; (b) `use_alias` lists the folders above each target again each time; (c) `Beyond::of` in src/pipeline/mod.rs compares each place as a path in a sorted set. I have a repair (resolve only used aliases, and each target once) and prove it now. It comes as a patch in `patches/` of this branch.
+
 
 
 ## Findings
