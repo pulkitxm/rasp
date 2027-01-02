@@ -163,6 +163,133 @@ fn a_lint_step_of_a_project_in_a_repository_sees_the_files_outside_of_the_projec
 }
 
 #[test]
+fn a_step_of_a_project_runs_again_when_a_file_beside_the_project_breaks_it() {
+    let lint = "[tasks.lint]\nstep = \"lint\"\n";
+    let fmt = "[tasks.lint]\nstep = \"fmt\"\n";
+    let project = project(&[
+        ("py/rasp.toml", lint),
+        ("py/ruff.toml", "extend = \"../far/ruff.toml\"\n"),
+        ("py/a.py", "import os\n"),
+        ("js/rasp.toml", lint),
+        (
+            "js/.oxlintrc.json",
+            "{ \"plugins\": [\"import\"], \"rules\": { \"import/named\": \"error\" } }\n",
+        ),
+        ("js/a.js", "import { x } from \"../far/x.js\";\nx();\n"),
+        ("md/rasp.toml", lint),
+        ("md/a.md", "# A\n\n[b](../far/b.md)\n"),
+        ("data/rasp.toml", "[tasks.lint]\nstep = \"schema\"\n"),
+        (
+            "data/a.json",
+            "{ \"$schema\": \"../far/a.json\", \"a\": 1 }\n",
+        ),
+        (
+            "in/rasp.toml",
+            "[tasks.lint]\nstep = \"lint\"\ncwd = \"py\"\n",
+        ),
+        ("in/ruff.toml", "extend = \"../far/ruff.toml\"\n"),
+        ("in/py/a.py", "import os\n"),
+        ("fp/rasp.toml", fmt),
+        ("fp/ruff.toml", "extend = \"../far/ruff.toml\"\n"),
+        (
+            "fp/a.py",
+            "a = call(\"aaaaaaaaaaaaaaa\", \"bbbbbbbbbbbbbbb\")\n",
+        ),
+        ("fj/rasp.toml", fmt),
+        (
+            "fj/package.json",
+            "{\n  \"prettier\": \"../far/p.json\"\n}\n",
+        ),
+        ("fj/a.js", "a();\n"),
+        ("far/p.json", "{ \"semi\": true }\n"),
+        ("far/ruff.toml", "[lint]\nselect = [\"E\"]\n"),
+        ("far/x.js", "export function x() {}\n"),
+        ("far/b.md", "# B\n"),
+        (
+            "far/a.json",
+            "{ \"properties\": { \"a\": { \"type\": \"number\" } } }\n",
+        ),
+        ("far/other.txt", "one\n"),
+    ]);
+    let folders =
+        ["py", "js", "md", "data", "in", "fp", "fj"].map(|name| project.path().join(name));
+    for folder in &folders {
+        passes(folder, "lint", false);
+        passes(folder, "lint", true);
+    }
+    write(project.path(), "far/other.txt", "two\n");
+    for folder in &folders {
+        passes(folder, "lint", true);
+    }
+    write(
+        project.path(),
+        "far/ruff.toml",
+        "line-length = 30\n[lint]\nselect = [\"F\"]\n",
+    );
+    write(project.path(), "far/p.json", "{ \"semi\": false }\n");
+    write(project.path(), "far/x.js", "export function y() {}\n");
+    write(
+        project.path(),
+        "far/a.json",
+        "{ \"properties\": { \"a\": { \"type\": \"string\" } } }\n",
+    );
+    std::fs::remove_file(project.path().join("far/b.md")).unwrap_or_else(|error| panic!("{error}"));
+    for folder in &folders {
+        let (code, shown) = run(folder, "lint");
+        assert_eq!(code, Some(1), "{}: {shown}", folder.display());
+    }
+}
+
+fn key(root: &Path) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["plan", "lint", "--json"])
+        .current_dir(root)
+        .env_remove("RASP_CACHE_DIR")
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let plan: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|error| panic!("{error}: {output:?}"));
+    plan["nodes"][0]["key"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{plan}"))
+        .to_owned()
+}
+
+#[test]
+fn a_lint_step_counts_what_each_language_reads_beside_the_project() {
+    for (own, far) in [
+        ("a.rs", "lib/src/lib.rs"),
+        ("a.rs", "lib/Cargo.toml"),
+        ("a.go", "lib/l.go"),
+        ("a.go", "lib/go.mod"),
+        ("a.ts", "lib/l.tsx"),
+        ("a.js", "lib/oxlint.json"),
+        ("a.vue", "lib/tsconfig.json"),
+        ("a.py", "lib/ruff.toml"),
+        ("a.rb", "lib/rubocop.yml"),
+        ("A.java", "lib/checkstyle.xml"),
+        ("a.kt", "lib/B.java"),
+        ("a.php", "lib/b.php"),
+        ("a.dart", "lib/options.yaml"),
+        ("a.swift", "lib/swiftlint.yml"),
+        ("a.md", "lib/b.md"),
+    ] {
+        let project = project(&[
+            ("app/rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
+            (&format!("app/{own}"), ""),
+            (far, "1\n"),
+            ("lib/other.txt", "1\n"),
+        ]);
+        let app = project.path().join("app");
+        let before = key(&app);
+        write(project.path(), "lib/other.txt", "2\n");
+        assert_eq!(key(&app), before, "{own} {far}");
+        write(project.path(), far, "2\n");
+        assert_ne!(key(&app), before, "{own} {far}");
+    }
+}
+
+#[test]
 fn a_lint_step_over_scripts_sees_every_file_of_the_project() {
     let project = project(&[
         ("rasp.toml", TASKS),
