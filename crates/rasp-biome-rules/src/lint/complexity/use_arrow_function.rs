@@ -5,9 +5,11 @@ use biome_analyze::{
 use biome_console::markup;
 use biome_diagnostics::Severity;
 use biome_js_factory::make;
-use biome_js_semantic::BindingExtensions;
+use biome_js_semantic::{BindingExtensions, ReferencesExtensions, SemanticModel};
 use biome_js_syntax::{
-    AnyJsExpression, AnyJsFunctionBody, AnyJsStatement, JsConstructorClassMember, JsFunctionBody,
+    AnyJsExpression, AnyJsFunctionBody, AnyJsRoot, AnyJsStatement, JsAssignmentExpression,
+    JsAssignmentOperator, JsConstructorClassMember, JsFunctionBody, JsIdentifierBinding,
+    JsSyntaxNode, JsVariableDeclarator,
     JsFunctionDeclaration, JsFunctionExportDefaultDeclaration, JsFunctionExpression,
     JsGetterClassMember, JsGetterObjectMember, JsMethodClassMember, JsMethodObjectMember, JsModule,
     JsNewTargetExpression, JsReferenceIdentifier, JsScript, JsSetterClassMember,
@@ -20,6 +22,8 @@ use biome_rowan::{
     declare_node_union,
 };
 use biome_rule_options::use_arrow_function::UseArrowFunctionOptions;
+use rustc_hash::FxHashSet;
+use std::cell::RefCell;
 
 declare_lint_rule! {
     /// Use arrow functions over function expressions.
@@ -149,6 +153,9 @@ impl Rule for UseArrowFunction {
             // Ignore cases where a prototype is required
             return None;
         }
+        if is_used_as_a_class(function_expression, model, &ctx.root()) {
+            return None;
+        }
 
         while let Some(event) = preorder.next() {
             match event {
@@ -213,6 +220,9 @@ impl Rule for UseArrowFunction {
         let AnyThisScope::JsFunctionExpression(function_expression) = scope else {
             return None;
         };
+        if has_duplicate_parameters(function_expression) {
+            return None;
+        }
         let mut arrow_function_builder = make::js_arrow_function_expression(
             function_expression.parameters().ok()?.into(),
             make::token(T![=>]).with_trailing_space(),
@@ -262,6 +272,112 @@ impl Rule for UseArrowFunction {
             markup! { "Use an "<Emphasis>"arrow function"</Emphasis>" instead." }.to_owned(),
             mutation,
         ))
+    }
+}
+
+fn has_duplicate_parameters(function: &JsFunctionExpression) -> bool {
+    let Ok(parameters) = function.parameters() else {
+        return false;
+    };
+    let mut names = FxHashSet::default();
+    !parameters
+        .syntax()
+        .descendants()
+        .filter_map(JsIdentifierBinding::cast)
+        .filter_map(|binding| binding.name_token().ok())
+        .all(|name| names.insert(name.token_text_trimmed()))
+}
+
+fn is_used_as_a_class(
+    function: &JsFunctionExpression,
+    model: &SemanticModel,
+    root: &AnyJsRoot,
+) -> bool {
+    let Some(holder) = function
+        .syntax()
+        .ancestors()
+        .skip(1)
+        .find(|ancestor| ancestor.kind() != JsSyntaxKind::JS_PARENTHESIZED_EXPRESSION)
+    else {
+        return false;
+    };
+    if let Some(declarator) = holder.parent().and_then(JsVariableDeclarator::cast) {
+        return declarator
+            .id()
+            .ok()
+            .and_then(|id| id.as_any_js_binding()?.as_js_identifier_binding().cloned())
+            .is_some_and(|binding| {
+                binding
+                    .all_references(model)
+                    .any(|reference| names_a_class(&reference.syntax()))
+            });
+    }
+    let Some(target) = JsAssignmentExpression::cast(holder)
+        .filter(|assignment| {
+            assignment.operator() == Ok(JsAssignmentOperator::Assign)
+                && assignment
+                    .right()
+                    .is_ok_and(|right| right.range().contains_range(function.range()))
+        })
+        .and_then(|assignment| assignment.left().ok())
+    else {
+        return false;
+    };
+    CLASSES.with_borrow_mut(|classes| {
+        if classes.as_ref().is_none_or(|(known, _)| known != root) {
+            *classes = Some((root.clone(), classes_of(root)));
+        }
+        classes
+            .as_ref()
+            .is_some_and(|(_, names)| names.contains(target.to_trimmed_text().text()))
+    })
+}
+
+thread_local! {
+    static CLASSES: RefCell<Option<(AnyJsRoot, FxHashSet<Box<str>>)>> = const { RefCell::new(None) };
+}
+
+fn classes_of(root: &AnyJsRoot) -> FxHashSet<Box<str>> {
+    root.syntax()
+        .descendants()
+        .filter(|node| {
+            matches!(
+                node.kind(),
+                JsSyntaxKind::JS_IDENTIFIER_EXPRESSION | JsSyntaxKind::JS_STATIC_MEMBER_EXPRESSION
+            )
+        })
+        .filter(needs_a_class)
+        .map(|node| node.text_trimmed().to_string().into_boxed_str())
+        .collect()
+}
+
+fn names_a_class(reference: &JsSyntaxNode) -> bool {
+    reference.parent().is_some_and(|name| needs_a_class(&name))
+}
+
+fn needs_a_class(name: &JsSyntaxNode) -> bool {
+    let mut name = name.clone();
+    while let Some(parent) = name.parent() {
+        if parent.kind() != JsSyntaxKind::JS_PARENTHESIZED_EXPRESSION {
+            break;
+        }
+        name = parent;
+    }
+    let Some(user) = name.parent() else {
+        return false;
+    };
+    let is_first = user.first_child().as_ref() == Some(&name);
+    match user.kind() {
+        JsSyntaxKind::JS_NEW_EXPRESSION => is_first,
+        JsSyntaxKind::JS_EXTENDS_CLAUSE => true,
+        JsSyntaxKind::JS_INSTANCEOF_EXPRESSION => !is_first,
+        JsSyntaxKind::JS_STATIC_MEMBER_EXPRESSION | JsSyntaxKind::JS_STATIC_MEMBER_ASSIGNMENT => {
+            is_first
+                && user
+                    .last_child()
+                    .is_some_and(|member| member.text_trimmed() == "prototype")
+        }
+        _ => false,
     }
 }
 
@@ -329,6 +445,9 @@ fn to_arrow_body(body: JsFunctionBody) -> AnyJsFunctionBody {
     if !directives.is_empty() {
         // The function body has at least one directive.
         // e.g. `function() { "directive"; return 0; }`
+        return early_result;
+    }
+    if body_statements.len() != 1 {
         return early_result;
     }
     let Some(AnyJsStatement::JsReturnStatement(return_statement)) = body_statements.iter().next()

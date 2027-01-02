@@ -198,8 +198,8 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "useArrowFunction",
             "a.js",
-            "const Shop = function () {};\nexport const shop = new Shop();\n",
-            "const Shop = () => {};\nexport const shop = new Shop();\n",
+            "export const shop = function () {};\n",
+            "export const shop = () => {};\n",
         ),
         (
             "useExportType",
@@ -471,6 +471,26 @@ fn a_js_file_of_node_without_an_import_is_a_script() {
             "{rule}"
         );
     }
+}
+
+#[test]
+fn a_function_that_makes_objects_stays_a_function() {
+    let text = "const Shop = function () {};\nexport const shop = new Shop();\nconst Till = function () {};\nTill.prototype.open = 1;\nlib.Desk = function () {};\nlib.Desk.prototype.open = 1;\nclass Small extends lib.Lamp {}\nlib.Lamp = function () {};\nexport { Small };\n";
+    assert_eq!(places("useArrowFunction", &[("a.js", text)]), Places::new());
+}
+
+#[test]
+fn an_arrow_function_keeps_every_statement() {
+    assert_eq!(
+        repaired(
+            "useArrowFunction",
+            "a.js",
+            "export const open = function () {\n  return till();\n  function till() {}\n};\n"
+        ),
+        "export const open = () => {\n  return till();\n  function till() {}\n};\n"
+    );
+    let twice = "exports.add = function (a, a) { return a; };\n";
+    assert_eq!(repaired("useArrowFunction", "a.cjs", twice), twice);
 }
 
 #[test]
