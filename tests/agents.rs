@@ -683,6 +683,26 @@ fn mcp_server_serves_resources_and_prompts_over_stdio() {
 }
 
 #[test]
+fn the_prompt_for_findings_names_what_it_looked_at() {
+    let asked = |dir: &Path, arguments: Value| {
+        std::fs::write(dir.join("a.py"), "import os\n").unwrap();
+        let request = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "prompts/get",
+            "params": { "name": "fix-findings", "arguments": arguments }
+        });
+        talk(dir, &[request])[0]["result"]["messages"][0]["content"]["text"].to_string()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    assert!(asked(dir.path(), json!({})).contains("no errors in the project."));
+    let named = asked(dir.path(), json!({ "paths": "a.py" }));
+    assert!(named.contains("no errors in the named paths."), "{named}");
+    let repository = git_repo();
+    let told = asked(repository.path(), json!({}));
+    assert!(told.contains("changed since HEAD"), "{told}");
+    assert!(told.contains("It does not lint"), "{told}");
+}
+
+#[test]
 fn init_agents_writes_files_rasp_fmt_leaves_alone() {
     let repo = git_repo();
     std::fs::write(repo.path().join(".prettierrc"), "{ \"useTabs\": true }\n").unwrap();
