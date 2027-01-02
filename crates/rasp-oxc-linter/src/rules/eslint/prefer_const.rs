@@ -481,6 +481,9 @@ impl PreferConst {
         is_for_in_of: bool,
         ctx: &LintContext<'_>,
     ) -> bool {
+        if ctx.may_be_written_beside_its_script(symbol_id) {
+            return false;
+        }
         let symbol_table = ctx.scoping();
 
         // Get all references to this symbol

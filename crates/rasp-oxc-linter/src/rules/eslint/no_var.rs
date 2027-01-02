@@ -68,7 +68,12 @@ impl Rule for NoVar {
                 return;
             }
 
-            let is_written_to = dec.declarations.iter().any(|v| is_written_to(&v.id, ctx));
+            let is_written_to = dec.declarations.iter().any(|v| {
+                is_written_to(&v.id, ctx)
+                    || v.id.any_binding_identifiers(&mut |ident| {
+                        ctx.may_be_written_beside_its_script(ident.symbol_id())
+                    })
+            });
             let var_offset =
                 ctx.find_next_token_within(dec.span.start, dec.span.end, "var").unwrap();
             let var_start = dec.span.start + var_offset;
