@@ -182,3 +182,108 @@ fn packages_outside_the_workspace_are_named() {
     let shown = said(&deadcode(dir.path(), &["fuzz"]));
     assert!(!shown.contains("did not look at"), "{shown}");
 }
+
+fn names(root: &Path) -> Vec<String> {
+    let found = findings(root).into_iter().map(|found| found.1);
+    found.collect()
+}
+
+const OUTSIDE: &str = r#"[package]
+name = "app"
+version = "0.1.0"
+build = "../shared/build.rs"
+
+[lib]
+path = "../shared/lib.rs"
+
+[[bench]]
+name = "speed"
+path = "../shared/benches/speed.rs"
+
+[dependencies]
+in-lib = "1"
+in-module = "1"
+in-folder = "1"
+in-windows = "1"
+in-inline = "1"
+in-include = "1"
+in-package = "1"
+only-beside = "1"
+nowhere = "1"
+
+[dev-dependencies]
+in-readme = "1"
+in-bench = "1"
+
+[build-dependencies]
+in-build = "1"
+"#;
+
+const MAIN: &str = r#"#[path = "../../shared/other.rs"]
+mod other;
+#[cfg_attr(windows, path = "../../shared/windows.rs")]
+mod system;
+include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../shared/table.in"));
+fn main() {}
+"#;
+
+const LIBRARY: &str = r#"#![doc = include_str!("../app/README.md")]
+mod deep;
+mod within {
+    mod leaf;
+}
+pub fn x() { in_lib::getpid(); }
+"#;
+
+#[test]
+fn code_outside_of_the_folder_of_its_package_uses_dependencies() {
+    let mut files: Vec<(&str, &str)> = vec![
+        ("Cargo.toml", "[workspace]\nmembers = [\"app\"]\n"),
+        ("app/Cargo.toml", OUTSIDE),
+        ("app/README.md", "```\nin_readme::tempdir();\n```\n"),
+        ("app/src/main.rs", MAIN),
+        ("shared/lib.rs", LIBRARY),
+        ("shared/deep/mod.rs", "pub mod deeper;\nuse in_module::A;\n"),
+        ("shared/deep/deeper.rs", "use in_folder::A;\n"),
+        ("shared/within/leaf.rs", "use in_inline::A;\n"),
+        ("shared/windows.rs", "use in_windows::A;\n"),
+        ("shared/build.rs", "fn main() { in_build::Build::new(); }\n"),
+        ("shared/other.rs", "use in_package::A;\n"),
+        ("shared/table.in", "const A: u8 = in_include::A;\n"),
+        ("shared/benches/speed.rs", "use in_bench::A;\n"),
+        ("shared/beside.rs", "use only_beside::A;\n"),
+    ];
+    let vendored: Vec<(String, String)> = OUTSIDE
+        .lines()
+        .filter_map(|line| line.strip_suffix(" = \"1\""))
+        .map(|name| {
+            let text = a_crate(name, &name.replace('-', "_"));
+            (format!("vendor/{name}/Cargo.toml"), text)
+        })
+        .collect();
+    files.extend(vendored.iter().map(|(name, text)| (&**name, &**text)));
+    let dir = project(&files);
+    assert_eq!(names(dir.path()), ["nowhere", "only-beside"]);
+    drop(deadcode(dir.path(), &["--lang", "rust", "--fix"]));
+    let left = std::fs::read_to_string(dir.path().join("app/Cargo.toml")).unwrap();
+    let wanted = OUTSIDE.replace("only-beside = \"1\"\nnowhere = \"1\"\n", "");
+    assert_eq!(left, wanted);
+}
+
+#[test]
+fn modules_that_a_macro_names_outside_of_the_package_use_dependencies() {
+    let package =
+        manifest("used = \"1\"\nunused = \"1\"\n") + "\n[lib]\npath = \"../shared/lib.rs\"\n";
+    let dir = project(&[
+        ("Cargo.toml", "[workspace]\nmembers = [\"app\"]\n"),
+        ("app/Cargo.toml", &package),
+        (
+            "shared/lib.rs",
+            "macro_rules! all { ($($name:ident)*) => { $(mod $name;)* } }\nall!(one two);\n",
+        ),
+        ("shared/two.rs", "use used::A;\n"),
+        ("shared/other/Cargo.toml", &manifest("")),
+        ("shared/other/src/lib.rs", "use unused::A;\n"),
+    ]);
+    assert_eq!(names(dir.path()), ["unused"]);
+}

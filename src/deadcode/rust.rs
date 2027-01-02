@@ -1,3 +1,5 @@
+mod sources;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -5,6 +7,7 @@ use std::sync::LazyLock;
 use anyhow::{Context as _, Result};
 use regex::Regex;
 
+use self::sources::Sources;
 use super::report::Finding;
 
 pub(super) const NOT_DOWNLOADED: &str = " (a guess, its crate is not downloaded)";
@@ -320,34 +323,6 @@ fn lib_name(key: &str) -> String {
     key.replace('-', "_")
 }
 
-fn sources(dir: &Path, nested: &[PathBuf], manifests: &mut Vec<PathBuf>) -> String {
-    let mut text = String::new();
-    let mut walk = rasp_grep::ignore::WalkBuilder::new(dir);
-    _ = walk
-        .hidden(false)
-        .filter_entry(|e| e.file_name() != "target" && e.file_name() != ".git");
-    for entry in crate::skipped::walked(&walk) {
-        let path = entry.path();
-        if super::elsewhere::lang_of(path).is_some() {
-            manifests.push(path.to_path_buf());
-        }
-        if nested
-            .iter()
-            .any(|n| n != dir && n.starts_with(dir) && path.starts_with(n))
-        {
-            continue;
-        }
-        if path.extension().is_some_and(|e| e == "rs")
-            && !crate::engine::is_special(&entry)
-            && let Some(content) = crate::skipped::text(path)
-        {
-            text.push_str(&content);
-            text.push('\n');
-        }
-    }
-    text
-}
-
 fn path_use(names: &str) -> String {
     format!(r"(?:^|[^A-Za-z0-9_:$]|(?:^|[^A-Za-z0-9_>:]|->):: *)({names})\s*(?:::|(?-u:\b)as\s)")
 }
@@ -413,7 +388,7 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Analysis> {
             continue;
         }
         let skip = ignored(&text);
-        let code = sources(dir, &packages, &mut manifests);
+        let code = Sources::of(dir, &text, &packages, &mut manifests);
         walked.push(dir.clone());
         if code.is_empty() && crate::skipped::unread_so_far().is_empty() {
             without_code.push(dir.clone());

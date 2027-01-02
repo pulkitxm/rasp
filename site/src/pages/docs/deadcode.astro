@@ -174,7 +174,10 @@ ignore = ["src/legacy.ts"]`}</code></pre>
     </li>
     <li>
       Rust reports dependencies in each <code>Cargo.toml</code> that no source
-      file of that crate uses. <code>--fix</code> removes them.
+      file of that crate uses. Files outside its folder count too when its{" "}
+      <code>Cargo.toml</code>, a <code>#[path]</code> or an{" "}
+      <code>include!</code> names them. <code>--fix</code> removes the
+      dependencies.
     </li>
   </ul>
   <p>
