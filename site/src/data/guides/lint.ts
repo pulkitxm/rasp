@@ -403,6 +403,7 @@ const guide: CommandGuide = {
             "The rules for CSS that Biome reports by default are part of [`rasp check`](/docs/rules/), and strict turns them into errors there.",
           ],
         },
+        "Strict runs many more rules, so it takes longer: without a cache, `rasp lint` took 0.6 s instead of 0.2 s on hono and 6.5 s instead of 1.8 s on cal.diy, one of the largest projects we measured.",
       ],
     },
     {
