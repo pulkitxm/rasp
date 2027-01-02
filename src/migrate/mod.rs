@@ -18,7 +18,7 @@ mod toml_doc;
 mod typos;
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -127,7 +127,7 @@ pub(crate) struct Files {
 }
 
 impl Files {
-    fn new(top: &Path) -> Self {
+    pub(crate) fn new(top: &Path) -> Self {
         Self {
             top: top.to_path_buf(),
             changed: BTreeMap::new(),
@@ -162,10 +162,50 @@ impl Files {
         Ok(found)
     }
 
-    fn save(&self) -> Result<()> {
+    pub(crate) fn changes(&self) -> Result<Vec<String>> {
+        let mut names = Vec::new();
+        for (path, text) in &self.changed {
+            let before = on_disk(path)?.map(|text| text.replace("\r\n", "\n"));
+            if before != *text {
+                names.push(self.shown(path));
+            }
+        }
+        Ok(names)
+    }
+
+    pub(crate) fn save(&self) -> Result<()> {
+        let kept = self.originals()?;
+        let new_folders = self.new_folders();
+        let Err(error) = self.put() else {
+            return Ok(());
+        };
+        let restored = kept.restore();
+        for folder in new_folders.iter().rev() {
+            drop(std::fs::remove_dir(folder));
+        }
+        match restored {
+            Ok(()) => Err(error.context("nothing was changed")),
+            Err(left) => Err(error.context(format!("{left:#}"))),
+        }
+    }
+
+    fn new_folders(&self) -> BTreeSet<PathBuf> {
+        let written = self.changed.iter().filter(|(_, text)| text.is_some());
+        let folders = written.flat_map(|(path, _)| {
+            let above = path.ancestors().skip(1);
+            above.take_while(|folder| !folder.exists())
+        });
+        folders.map(Path::to_path_buf).collect()
+    }
+
+    fn put(&self) -> Result<()> {
         let found = |path: &Path| self.found.borrow().get(path).cloned().flatten();
         for (path, text) in &self.changed {
             if let Some(text) = text {
+                if let Some(folder) = path.parent() {
+                    std::fs::create_dir_all(folder)
+                        .with_context(|| format!("cannot create {}", self.shown(folder)))?;
+                }
                 crate::write::amend(path, found(path).as_deref(), text)
                     .with_context(|| format!("cannot write {}", self.shown(path)))?;
             }
@@ -193,7 +233,7 @@ impl Files {
         drop(self.changed.insert(path, Some(text)));
     }
 
-    fn remove(&mut self, path: PathBuf) {
+    pub(crate) fn remove(&mut self, path: PathBuf) {
         drop(self.changed.insert(path, None));
     }
 
@@ -255,20 +295,28 @@ struct Originals(Vec<(PathBuf, Option<String>)>);
 
 impl Originals {
     fn restore(&self) -> Result<()> {
+        let mut first = Ok(());
         for (path, before) in &self.0 {
-            let now = on_disk(path)?;
-            if now == *before {
-                continue;
+            let done = put_back(path, before.as_deref());
+            if first.is_ok() {
+                first = done;
             }
-            match (before, &now) {
-                (Some(before), now) => crate::write::amend(path, now.as_deref(), before),
-                (None, Some(now)) => crate::write::remove(path, now),
-                (None, None) => Ok(()),
-            }
-            .with_context(|| format!("cannot put back {}", path.display()))?;
         }
-        Ok(())
+        first
     }
+}
+
+fn put_back(path: &Path, before: Option<&str>) -> Result<()> {
+    let now = on_disk(path)?;
+    if now.as_deref() == before {
+        return Ok(());
+    }
+    match (before, &now) {
+        (Some(before), now) => crate::write::amend(path, now.as_deref(), before),
+        (None, Some(now)) => crate::write::remove(path, now),
+        (None, None) => Ok(()),
+    }
+    .with_context(|| format!("cannot put back {}", path.display()))
 }
 
 fn on_disk(path: &Path) -> Result<Option<String>> {
@@ -403,8 +451,12 @@ fn say<'a>(
     Ok(())
 }
 
-fn diff(files: &Files, out: &mut impl std::io::Write) -> Result<()> {
-    for (path, after) in &files.changed {
+fn diff<'f>(
+    files: &Files,
+    changed: impl Iterator<Item = (&'f PathBuf, &'f Option<String>)>,
+    out: &mut impl std::io::Write,
+) -> Result<()> {
+    for (path, after) in changed {
         let shown = files.shown(path);
         let before = match crate::engine::read_text(path) {
             Ok(text) => text,
@@ -539,7 +591,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let configs = crate::style::plural(sources.len(), "config");
     kept.extend(moved.notes);
     if dry_run {
-        diff(&files, &mut out)?;
+        diff(&files, files.changed.iter(), &mut out)?;
         let mut err = std::io::stderr().lock();
         report(&mut err, &sources)?;
         say(&mut err, notes.iter().chain(&kept))?;

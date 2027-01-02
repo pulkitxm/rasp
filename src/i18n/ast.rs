@@ -20,6 +20,7 @@ use crate::diagnostic::LineIndex;
 const FACTORIES: &[&str] = &[
     "useTranslations",
     "getTranslations",
+    "createTranslator",
     "useTranslation",
     "getFixedT",
     "useScopedI18n",
@@ -731,8 +732,13 @@ pub(crate) struct Block<'t> {
     pub(crate) source_type: SourceType,
 }
 
-pub(crate) fn source_type(ext: &str) -> Option<SourceType> {
-    SourceType::from_extension(ext).ok()
+pub(crate) fn source_type(path: &std::path::Path) -> Option<SourceType> {
+    let found = SourceType::from_path(path).ok()?;
+    Some(if found.is_javascript() {
+        found.with_jsx(true)
+    } else {
+        found
+    })
 }
 
 pub(crate) fn scan_blocks(
@@ -748,7 +754,7 @@ pub(crate) fn scan_blocks(
     })
 }
 
-pub(super) fn why_too_deep(source: &str, source_type: SourceType) -> Option<String> {
+pub(crate) fn why_too_deep(source: &str, source_type: SourceType) -> Option<String> {
     crate::nesting::script_too_deep(source.as_bytes(), source_type.is_jsx())
         .or_else(|| crate::deadcode::chain_too_long(source))
 }
