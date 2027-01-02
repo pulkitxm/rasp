@@ -341,17 +341,20 @@ inputs = ["src/**"]
 run = "sh writer.sh"
 cache = false
 "#;
-    for wait in 0..12 {
+    for (folders, wait) in [1, 150]
+        .into_iter()
+        .flat_map(|many| (0..12).map(move |at| (many, at)))
+    {
         let writer = format!(
             "until test -e flags/one; do :; done\nsleep 0.0{wait:02}\necho new > libs/one/src/a.ts\n"
         );
         let dir = shop(
             CONFIG,
-            150,
+            folders,
             &[
                 ("one.sh", ": > ../flags/one\n"),
                 ("writer.sh", &writer),
-                ("reader.sh", "cat ../libs/one/src/a.ts\n"),
+                ("reader.sh", "sleep 0.03\ncat ../libs/one/src/a.ts\n"),
             ],
         );
         let first = run(dir.path(), "all");

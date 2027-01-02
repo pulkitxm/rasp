@@ -1,4 +1,4 @@
-Missing for 0.1.11: nothing in the correctness of 3e8d441c, its speed is not at the target (circle of 100 after one change 1.46 s, 20+80 0.78 s, run 53307783356). A step that changes no key is being measured.
+Take the newer tests/pipeline_far_during.rs from this branch: in bb48b5b3 the test "writes while the folders are looked at again" was never seen red, now it is. 3e8d441c passes all four.
 
 # State of 14:27 UTC, for 3e8d441c (READ-FIRST-7.md)
 
@@ -9,10 +9,10 @@ Missing for 0.1.11: nothing in the correctness of 3e8d441c, its speed is not at 
 | program | result |
 |---|---|
 | 3e8d441c | 4 of 4 pass |
-| without `hashes.clear()` in `complete_all` | 2 fail: "ends together with the one that changed its file", "starts right after others sees what a running one writes" |
+| without `hashes.clear()` in `complete_all` | 3 fail: "ends together with the one that changed its file", "starts right after others sees what a running one writes", "writes while the folders are looked at again" |
 | without `far.forget()` in `complete_all` | 1 fails, with all eight of its cases (file changed, new, deleted, folder made, package.json and tsconfig.json of the same length and time, link moved, file behind a link) "cached" although it had to run |
 
-The test "writes while the folders are looked at again" passes in all three programs. It guards a race and is red for none of them, so it proves less than the others.
+In bb48b5b3 the test "writes while the folders are looked at again" passed in all three programs: with 150 folders the look for the batch reads everything again and hides the missing clearing. It now runs with 1 folder too, and its reader waits 30 ms. Without `hashes.clear()` it fails, so each of the four is red for one of the two clearings.
 
 ## 2. Speed, number first
 
