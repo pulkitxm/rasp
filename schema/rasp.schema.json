@@ -2326,6 +2326,12 @@
               "type": "null"
             }
           ]
+        },
+        "root_dir": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },

@@ -439,7 +439,7 @@ fn links_to_the_root_of_a_site_are_checked_only_when_the_root_is_known() {
         assert_eq!(
             told(),
             [
-                "warning: 2 links start at the root of a website, like the one at docs/start.md:3, and were not checked; set `root_dir` in lychee.toml to the folder that the website starts from"
+                "warning: 2 links start at the root of a website, like the one at docs/start.md:3, and were not checked; set `root_dir` under [lint.links] in rasp.toml to the folder that the website starts from"
             ]
         );
     }
@@ -456,4 +456,144 @@ fn links_to_the_root_of_a_site_are_checked_only_when_the_root_is_known() {
     let (_, messages) = rasp_findings(&root);
     assert_eq!(messages, missing(&["lost.md", "gone.md"]));
     assert_eq!(told(), Vec::<String>::new());
+}
+
+fn site(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    for (rel, text) in files {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    (dir, root)
+}
+
+fn cached(root: &Path, cache: &Path) -> (Vec<String>, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json", "."])
+        .current_dir(root)
+        .env("XDG_CACHE_HOME", cache)
+        .env("LOCALAPPDATA", cache)
+        .env_remove("RASP_NO_CACHE")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let broken = value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|found| found["rule"].as_str().unwrap().starts_with("links/"))
+        .map(|found| format!("{} {}", found["path"], found["message"]).replace('"', ""))
+        .collect();
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    (broken, said)
+}
+
+#[test]
+fn a_root_dir_in_rasp_toml_is_used_before_the_one_of_lychee() {
+    let (_dir, root) = site(&[
+        ("README.md", "[a](/a.md) [b](/b.md#there) [c](/c.md)\n"),
+        ("site/a.md", "# A\n"),
+        ("site/b.md", "# Here\n"),
+        ("old/c.md", "# C\n"),
+        ("lychee.toml", "root_dir = \"old\"\n"),
+    ]);
+    let cache = tempfile::tempdir().unwrap();
+    let no_file = "README.md File not found. Check if file exists and path is correct:";
+    let write = |text: &str| std::fs::write(root.join("rasp.toml"), text).unwrap();
+    for _ in 0..2 {
+        let (broken, said) = cached(&root, cache.path());
+        assert_eq!(
+            broken,
+            [
+                format!("{no_file} old/a.md"),
+                format!("{no_file} old/b.md#there")
+            ]
+        );
+        assert!(!said.contains("root_dir"), "{said}");
+    }
+    write("[lint.links]\nroot_dir = \"site\"\n");
+    for _ in 0..2 {
+        let (broken, said) = cached(&root, cache.path());
+        assert_eq!(
+            broken,
+            [
+                "README.md Cannot find fragment: site/b.md#there".to_owned(),
+                format!("{no_file} site/c.md")
+            ]
+        );
+        assert!(!said.contains("root_dir"), "{said}");
+    }
+    std::fs::write(root.join("site/c.md"), "# C\n").unwrap();
+    std::fs::write(root.join("site/b.md"), "# There\n").unwrap();
+    assert_eq!(cached(&root, cache.path()).0, Vec::<String>::new());
+    write("[lint.links]\nroot_dir = \"sita\"\n");
+    for _ in 0..2 {
+        let (broken, said) = cached(&root, cache.path());
+        assert_eq!(broken.len(), 3, "{broken:?}");
+        let wanted = "`root_dir` under [lint.links] in rasp.toml is `sita`, which is no folder";
+        assert_eq!(said.matches(wanted).count(), 1, "{said}");
+    }
+    write("[lint.links]\nroot_dir = 3\n");
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("lint")
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn a_root_dir_starts_at_the_folder_of_its_rasp_toml() {
+    let text = "[a](/a.md) [b](/b.md)\n";
+    let (_dir, root) = site(&[
+        ("README.md", text),
+        ("public/a.md", "# A\n"),
+        ("rasp.toml", "[lint.links]\nroot_dir = \"public\"\n"),
+        ("shop/docs/README.md", text),
+        ("shop/public/b.md", "# B\n"),
+        ("shop/rasp.toml", "[lint.links]\nroot_dir = \"./public\"\n"),
+        ("blog/README.md", text),
+        ("blog/rasp.toml", "[lint.links]\nmax_retries = 1\n"),
+    ]);
+    let no_file = "File not found. Check if file exists and path is correct:";
+    for (folder, wanted) in [
+        (
+            "",
+            &[
+                ("README.md", 12, "public/b.md"),
+                ("blog/README.md", 12, "public/b.md"),
+                ("shop/docs/README.md", 1, "shop/public/a.md"),
+            ][..],
+        ),
+        ("shop", &[("docs/README.md", 1, "public/a.md")]),
+    ] {
+        let (found, messages) = rasp_findings(&root.join(folder));
+        let places = wanted.iter().map(|(path, column, _)| {
+            let rule = "links/missing-file".to_owned();
+            ((*path).to_owned(), 1, *column, rule)
+        });
+        assert_eq!(found, places.collect(), "{folder}");
+        let wanted: Vec<String> = wanted
+            .iter()
+            .map(|(.., target)| format!("{no_file} {target}"))
+            .collect();
+        assert_eq!(messages, wanted, "{folder}");
+    }
+}
+
+#[test]
+fn a_link_without_an_address_is_told_without_a_loose_colon() {
+    let (_dir, root) = site(&[("README.md", "[a]() [b](b.md)\n")]);
+    let cache = tempfile::tempdir().unwrap();
+    assert_eq!(
+        cached(&root, cache.path()).0,
+        [
+            "README.md Empty URL found but a URL must not be empty",
+            "README.md File not found. Check if file exists and path is correct: b.md"
+        ]
+    );
 }
