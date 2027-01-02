@@ -139,7 +139,7 @@ const guide: CommandGuide = {
           },
         },
         "A `# noqa` comment on the line silences every finding there, and `# noqa: V103` silences one code. `F401` and `F841` work as aliases for `V104` and `V107`, as in vulture.",
-        "Then the dependency checks run, like deptry. rasp reads the dependencies declared in `pyproject.toml` (PEP 621 dependencies and optional dependencies, dependency groups, the Poetry, uv and PDM tables, and the files named by `[tool.setuptools.dynamic]`) or, when that file describes no project, in `requirements.in` or `requirements.txt` and the dev requirements files, and compares them with the imports in your code:",
+        "Then the dependency checks run, like deptry. rasp reads the dependencies declared in `pyproject.toml` (PEP 621 dependencies and optional dependencies, dependency groups, the Poetry, uv and PDM tables, and the files named by `[tool.setuptools.dynamic]`) or, when that file describes no project, in `requirements.in` or `requirements.txt` and the dev requirements files, and compares them with the imports in your code. When the packages are not installed in a virtual environment of the project, rasp knows the import names of common packages such as Pillow and PyYAML, and takes the name of any other package as its import name:",
         {
           defs: [
             [

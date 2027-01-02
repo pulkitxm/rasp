@@ -393,6 +393,69 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
     sites
 }
 
+const MODULES_OF: &[(&str, &str)] = &[
+    ("attrs", "attr"),
+    ("beautifulsoup4", "bs4"),
+    ("biopython", "Bio"),
+    ("django_cors_headers", "corsheaders"),
+    ("django_debug_toolbar", "debug_toolbar"),
+    ("django_environ", "environ"),
+    ("django_filter", "django_filters"),
+    ("djangorestframework", "rest_framework"),
+    ("dnspython", "dns"),
+    ("faiss_cpu", "faiss"),
+    ("faiss_gpu", "faiss"),
+    ("gitpython", "git"),
+    ("grpcio", "grpc"),
+    ("grpcio_tools", "grpc_tools"),
+    ("ipython", "IPython"),
+    ("mysql_connector_python", "mysql"),
+    ("mysqlclient", "MySQLdb"),
+    ("onnxruntime_directml", "onnxruntime"),
+    ("onnxruntime_gpu", "onnxruntime"),
+    ("opencv_contrib_python", "cv2"),
+    ("opencv_contrib_python_headless", "cv2"),
+    ("opencv_python", "cv2"),
+    ("opencv_python_headless", "cv2"),
+    ("pillow", "PIL"),
+    ("protobuf", "google"),
+    ("psycopg2_binary", "psycopg2"),
+    ("py_cpuinfo", "cpuinfo"),
+    ("pycryptodome", "Crypto"),
+    ("pycryptodomex", "Cryptodome"),
+    ("pygithub", "github"),
+    ("pyjwt", "jwt"),
+    ("pymupdf", "fitz"),
+    ("pyopenssl", "OpenSSL"),
+    ("pypdf2", "PyPDF2"),
+    ("pyqt5", "PyQt5"),
+    ("pyqt6", "PyQt6"),
+    ("pyserial", "serial"),
+    ("pyside2", "PySide2"),
+    ("pyside6", "PySide6"),
+    ("python_dateutil", "dateutil"),
+    ("python_docx", "docx"),
+    ("python_dotenv", "dotenv"),
+    ("python_jose", "jose"),
+    ("python_levenshtein", "Levenshtein"),
+    ("python_magic", "magic"),
+    ("python_multipart", "multipart"),
+    ("python_pptx", "pptx"),
+    ("python_slugify", "slugify"),
+    ("python_telegram_bot", "telegram"),
+    ("pyusb", "usb"),
+    ("pywin32", "win32api"),
+    ("pyyaml", "yaml"),
+    ("pyzmq", "zmq"),
+    ("ruamel_yaml", "ruamel"),
+    ("scikit_image", "skimage"),
+    ("scikit_learn", "sklearn"),
+    ("setuptools", "pkg_resources"),
+    ("speechrecognition", "speech_recognition"),
+    ("tensorflow_gpu", "tensorflow"),
+    ("websocket_client", "websocket"),
+];
+
 fn providers<'a>(
     dependencies: &'a [Dependency],
     installed: &BTreeMap<String, BTreeSet<String>>,
@@ -408,6 +471,9 @@ fn providers<'a>(
             modules.extend(found.iter().cloned());
         } else {
             _ = modules.insert(dependency.name.replace('-', "_").to_lowercase());
+            let known = MODULES_OF.binary_search_by(|(name, _)| (*name).cmp(&key));
+            let known = known.ok().and_then(|at| MODULES_OF.get(at));
+            modules.extend(known.map(|(_, module)| (*module).to_owned()));
         }
         if installed.contains_key(&key) {
             _ = modules.insert(key);
