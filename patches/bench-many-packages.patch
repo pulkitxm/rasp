@@ -1,0 +1,97 @@
+diff --git a/scripts/bench.py b/scripts/bench.py
+index 772e26756..9a4c1ba29 100755
+--- a/scripts/bench.py
++++ b/scripts/bench.py
+@@ -42,6 +42,9 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
+       and a built site. "run warm" finds every task in the cache. watch is
+       stopped as soon as it has checked the whole project, and is counted with
+       the rasp that it starts for that.
++      "many plan" and "many changed" run on sixty packages that share their
++      aliases and use each other, twenty of them in a circle. "many changed"
++      runs the tasks again after a change in one package.
+ 
+   bench.py race FOLDER --rasp target/release/rasp [--runs 10]
+       Times rasp against ripgrep, fd and tokei on FOLDER with hyperfine, and
+@@ -90,7 +93,9 @@ IN_APP = {
+     "watch": ["watch"],
+ }
+ 
+-COMMANDS |= IN_APP
++IN_MANY = {"many plan": ["plan"], "many changed": ["run", "test"]}
++
++COMMANDS |= IN_APP | IN_MANY
+ 
+ CHILDREN = ("fmt rust", "watch")
+ 
+@@ -360,6 +365,31 @@ def app(root: Path) -> None:
+         path.write_text(text, encoding="utf-8")
+ 
+ 
++def many(root: Path) -> None:
++    circle, packages = 20, 60
++    aliases = {
++        f"@many/part{number}": [f"libs/part{number}/src/index.ts"]
++        for number in range(packages)
++    }
++    files = {
++        "package.json": '{ "private": true, "workspaces": ["libs/*"] }\n',
++        "tsconfig.base.json": json.dumps({"compilerOptions": {"paths": aliases}}),
++        "rasp.toml": '[tasks.test]\nrun = "true"\ncache = true\nworkspaces = true\n',
++    }
++    for number in range(packages):
++        folder = f"libs/part{number}"
++        used = (number + 1) % circle if number < circle else number - 1
++        files[f"{folder}/package.json"] = f'{{ "name": "part{number}" }}\n'
++        files[f"{folder}/tsconfig.json"] = '{ "extends": "../../tsconfig.base.json" }\n'
++        files[f"{folder}/src/index.ts"] = (
++            f'import "@many/part{used}";\nexport const part = {number};\n'
++        )
++    for name, text in files.items():
++        path = root / name
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_text(text, encoding="utf-8")
++
++
+ def project(root: Path, files: int, kinds: tuple[str, ...]) -> None:
+     for number in range(files):
+         kind = kinds[number % len(kinds)]
+@@ -470,13 +500,24 @@ def measure(
+     counts = []
+     cpu = cpus.get()
+     for _ in range(repeat):
+-        with tempfile.TemporaryDirectory() as cache:
++        with (
++            tempfile.TemporaryDirectory() as cache,
++            tempfile.TemporaryDirectory() as own,
++        ):
++            place = root
++            if name == "many changed":
++                place = Path(shutil.copytree(root, Path(own).resolve() / "many"))
++                settle(place)
++                for _ in range(2):
++                    run(command, place, Path(cache))
++                with (place / "libs/part0/src/index.ts").open("a") as changed:
++                    changed.write("export const more = 1;\n")
+             if name.endswith("warm"):
+                 for _ in range(2):
+-                    run(command, root, Path(cache))
++                    run(command, place, Path(cache))
+             children, looks = name in CHILDREN, name == "watch"
+             counts.append(
+-                instructions(command, root, Path(cache), cpu, children, looks)
++                instructions(command, place, Path(cache), cpu, children, looks)
+             )
+     cpus.put(cpu)
+     return None if None in counts else min(counts)
+@@ -525,8 +566,10 @@ def count(options: argparse.Namespace) -> int:
+             config.write_text(text, encoding="utf-8")
+         (base / "app").mkdir()
+         app(base / "app")
++        (base / "many").mkdir()
++        many(base / "many")
+         roots = {"fmt cold": "plain", "fmt warm": "plain", "fmt rust": "rust"}
+-        roots |= dict.fromkeys(IN_APP, "app")
++        roots |= dict.fromkeys(IN_APP, "app") | dict.fromkeys(IN_MANY, "many")
+         for path in [*base.rglob("*"), base]:
+             os.utime(path, (1_700_000_000, 1_700_000_000))
+         settle(base)

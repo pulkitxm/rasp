@@ -1,0 +1,227 @@
+diff --git a/src/pipeline/cache.rs b/src/pipeline/cache.rs
+index e0bf28a54..3a4781cf1 100644
+--- a/src/pipeline/cache.rs
++++ b/src/pipeline/cache.rs
+@@ -1,11 +1,11 @@
+ use std::borrow::Cow;
+-use std::collections::{BTreeMap, BTreeSet, VecDeque};
++use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+ use std::ffi::{OsStr, OsString};
+ use std::fs::Metadata;
+ use std::io::{ErrorKind, Write as _};
+ use std::path::{Path, PathBuf};
+ use std::sync::atomic::{AtomicUsize, Ordering};
+-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
++use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
+ #[cfg(unix)]
+ use std::time::{SystemTime, UNIX_EPOCH};
+ 
+@@ -111,6 +111,23 @@ fn whole_folder(pattern: &str) -> Option<&str> {
+ }
+ 
+ impl Patterns {
++    fn known(patterns: &[String]) -> Result<Arc<Self>> {
++        const MOST: usize = 1000;
++        static KNOWN: LazyLock<Mutex<HashMap<Vec<String>, Arc<Patterns>>>> =
++            LazyLock::new(Mutex::default);
++        let all = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
++        if let Some(known) = all().get(patterns) {
++            return Ok(Arc::clone(known));
++        }
++        let new = Arc::new(Self::new(patterns)?);
++        let mut all = all();
++        if all.len() >= MOST {
++            all.clear();
++        }
++        drop(all.insert(patterns.to_vec(), Arc::clone(&new)));
++        Ok(new)
++    }
++
+     fn new(patterns: &[String]) -> Result<Self> {
+         let mut include = GlobSetBuilder::new();
+         let mut exclude = GlobSetBuilder::new();
+@@ -155,8 +172,8 @@ impl Patterns {
+ 
+ #[derive(Debug)]
+ pub(super) struct Reads {
+-    include: Patterns,
+-    produced: Patterns,
++    include: Arc<Patterns>,
++    produced: Arc<Patterns>,
+     starts: Vec<String>,
+     chooses_sql: bool,
+ }
+@@ -175,8 +192,8 @@ impl Reads {
+             })
+             .collect();
+         Ok(Self {
+-            include: Patterns::new(inputs)?,
+-            produced: Patterns::new(outputs)?,
++            include: Patterns::known(inputs)?,
++            produced: Patterns::known(outputs)?,
+             starts,
+             chooses_sql,
+         })
+@@ -781,8 +798,8 @@ pub(crate) fn hash_inputs(
+ 
+ pub(super) fn hash_folder(wanted: &Hashed, keeps: bool, lists: bool) -> Result<Content> {
+     let (dir, inputs, outputs) = (wanted.dir.as_path(), &wanted.inputs, &wanted.outputs);
+-    let include = Patterns::new(inputs)?;
+-    let produced = Patterns::new(outputs)?;
++    let include = Patterns::known(inputs)?;
++    let produced = Patterns::known(outputs)?;
+     let mut found = all_inputs(dir)?;
+     if wanted.takes_ignored && found.files.is_empty() {
+         found = walk(dir, Wanted::Ignored)?.into();
+diff --git a/src/pipeline/mod.rs b/src/pipeline/mod.rs
+index 412957dd8..97d66381d 100644
+--- a/src/pipeline/mod.rs
++++ b/src/pipeline/mod.rs
+@@ -1539,7 +1539,7 @@ impl Scheduler<'_> {
+                 self.demand(&undemanded);
+                 return Ok(Next::Demanded);
+             }
+-            if self.use_cache {
++            if self.use_cache && (self.base.is_some() || self.hashes.is_empty()) {
+                 let key = self.own_key(index)?;
+                 self.remember(index, key);
+             }
+diff --git a/src/workspaces/far/mod.rs b/src/workspaces/far/mod.rs
+index 9c45c900e..d35edfd97 100644
+--- a/src/workspaces/far/mod.rs
++++ b/src/workspaces/far/mod.rs
+@@ -778,11 +778,20 @@ impl Reader<'_> {
+         if aliases.is_empty() {
+             return;
+         }
++        let mut of_scripts: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
++        for alias in aliases.extract_if(.., |alias| matches!(alias.sources, Sources::Scripts)) {
++            of_scripts
++                .entry(alias.needle)
++                .or_default()
++                .push(alias.target);
++        }
+         let mut left = vec![self.dir.clone()];
+         while let Some(folder) = left.pop() {
+             let names = self.known.names_in(&folder);
+             let used = aliases.extract_if(.., |alias| names.has(alias));
+-            left.extend(used.filter_map(|alias| self.use_alias(&alias.target)));
++            let mut targets: Vec<PathBuf> = used.map(|alias| alias.target).collect();
++            targets.extend(names.take_used(&mut of_scripts));
++            left.extend(targets.iter().filter_map(|target| self.use_alias(target)));
+         }
+     }
+ 
+diff --git a/src/workspaces/far/names.rs b/src/workspaces/far/names.rs
+index 2b289fbc4..14ce3c03e 100644
+--- a/src/workspaces/far/names.rs
++++ b/src/workspaces/far/names.rs
+@@ -1,4 +1,4 @@
+-use std::collections::BTreeSet;
++use std::collections::{BTreeMap, BTreeSet};
+ use std::ffi::OsStr;
+ use std::ops::Bound;
+ use std::path::{Path, PathBuf};
+@@ -99,6 +99,38 @@ impl Names {
+         names.map_while(move |name| name.strip_prefix(start))
+     }
+ 
++    pub(super) fn take_used(&self, aliases: &mut BTreeMap<String, Vec<PathBuf>>) -> Vec<PathBuf> {
++        let mut used = Vec::new();
++        if aliases.len() < 4 * self.scripts.len() {
++            aliases.retain(|needle, targets| {
++                let is_used = starts_one(&self.scripts, needle);
++                if is_used {
++                    used.append(targets);
++                }
++                !is_used
++            });
++            return used;
++        }
++        for script in &self.scripts {
++            let mut end = script.as_str();
++            while let Some((needle, _)) = aliases
++                .range::<str, _>((Bound::Unbounded, Bound::Included(end)))
++                .next_back()
++            {
++                let same = needle.chars().zip(script.chars());
++                let same = same.take_while(|(one, other)| one == other);
++                let length = same.map(|(one, _)| one.len_utf8()).sum();
++                if length == needle.len() {
++                    let needle = needle.clone();
++                    used.extend(aliases.remove(&needle).into_iter().flatten());
++                } else {
++                    end = script.get(..length).unwrap_or_default();
++                }
++            }
++        }
++        used
++    }
++
+     pub(super) fn has(&self, alias: &Alias) -> bool {
+         let needle = alias.needle.as_str();
+         match alias.sources {
+@@ -111,3 +143,63 @@ impl Names {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn an_alias_is_found_from_both_sides() {
++        let needles = [
++            "",
++            "@",
++            "@x/",
++            "@x/l",
++            "@x/l1",
++            "@x/l1/",
++            "@x/l10",
++            "@x/l2",
++            "a",
++            "ab",
++            "abd",
++            "b",
++            "\u{e4}",
++            "\u{e4}\u{f6}",
++            "\u{e9}",
++            "z",
++        ];
++        let named = [
++            vec![],
++            vec!["@x/l1"],
++            vec!["@x/l10"],
++            vec!["abc"],
++            vec!["\u{e4}\u{f6}\u{fc}"],
++            vec!["\u{e9}", "@x/l1/a", "y"],
++            vec!["@x/l3", "abd", "b/c", "zz"],
++        ];
++        for from in 0..2 {
++            for scripts in &named {
++                let names = Names {
++                    scripts: scripts.iter().map(|&name| name.to_owned()).collect(),
++                    ..Names::default()
++                };
++                for more in [0, 100] {
++                    let mut aliases: BTreeMap<String, Vec<PathBuf>> = needles[from..]
++                        .iter()
++                        .map(|needle| ((*needle).to_owned(), vec![PathBuf::from(needle)]))
++                        .collect();
++                    aliases.extend((0..more).map(|at| (format!("~{at}"), Vec::new())));
++                    let used: BTreeSet<PathBuf> =
++                        names.take_used(&mut aliases).into_iter().collect();
++                    let wanted: BTreeSet<PathBuf> = needles[from..]
++                        .iter()
++                        .filter(|needle| scripts.iter().any(|name| name.starts_with(**needle)))
++                        .map(PathBuf::from)
++                        .collect();
++                    assert_eq!(used, wanted, "{scripts:?} {more}");
++                    assert_eq!(aliases.len(), needles.len() - from + more - wanted.len());
++                }
++            }
++        }
++    }
++}

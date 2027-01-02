@@ -1,3 +1,36 @@
+Missing for 0.1.11: nothing in the correctness of 3e8d441c, its speed is not at the target (circle of 100 after one change 1.46 s, 20+80 0.78 s, run 53307783356). A step that changes no key is being measured.
+
+# State of 14:45 UTC, for 3e8d441c (READ-FIRST-7.md)
+
+## 1. Correctness in one run: 3e8d441c passes, and each clearing is needed
+
+`tests/pipeline_far_during.rs`, four tests, run against programs built from 3e8d441c:
+
+| program | result |
+|---|---|
+| 3e8d441c | 4 of 4 pass |
+| without `hashes.clear()` in `complete_all` | 2 fail: "ends together with the one that changed its file", "starts right after others sees what a running one writes" |
+| without `far.forget()` in `complete_all` | 1 fails, with all eight of its cases (file changed, new, deleted, folder made, package.json and tsconfig.json of the same length and time, link moved, file behind a link) "cached" although it had to run |
+
+The test "writes while the folders are looked at again" passes in all three programs. It guards a race and is red for none of them, so it proves less than the others.
+
+## 2. Speed, number first
+
+Run 53307783356, one change: flat 150 +0.136 s, 5+45 0.232 s, 20+80 0.779 s, circle of 100 1.456 s. Flat is in the target, the last two are above 0.5 s.
+Here (4 processors, quick build, 3e8d441c first): glob patterns compiled once and no second `own_key` from the same hashes: 20+80 0.550 to 0.453 s, 100 0.979 to 0.836 s. `patches/small-steps-on-3e8d441c.patch` has both and a third step: look up the names of a folder among the aliases and not each alias among the names.
+
+The jobs "Tests of the small repair" failed in 4 tests only because clang-tidy, knip and mago are not installed there.
+
+## 3. Bench case
+
+`patches/bench-many-packages.patch` (for main after the tag): "many plan" and "many changed" in scripts/bench.py. 0.1.10 against 3e8d441c with the first two steps: plan 87 M to 159 M instructions, changed 28 M to 4,591 M with one thread.
+
+## Branches
+
+My task allows me to push only `far-folders-in-0-1-11` and its wip. So `many-packages-0-1-11` and `bench-many-packages` are not pushed by me: take the commits from my branch and the patch from here.
+
+# Older: speed of 0b1a0b578
+
 Speed of 0.1.11: 0b1a0b578 is below 3 % in the whole list (most: +2.4 %), but lint cold of Django 5.1 is +5.5 % and run cold of rxjs 7.8.1 +3.3 %. patches/speed-of-0-1-11.patch brings them to +2.7 % and +2.1 %, tested
 
 # State of 13:18 UTC, not finished
