@@ -339,7 +339,9 @@ fn exit_containers(tokenizer: &mut Tokenizer, phase: &Phase) -> Result<(), messa
         tokenizer.tokenize_state.document_exits[index] = Some(exits);
     }
 
-    child.interrupt = false;
+    if *phase != Phase::After {
+        child.interrupt = false;
+    }
 
     Ok(())
 }
