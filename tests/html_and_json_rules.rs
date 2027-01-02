@@ -496,3 +496,30 @@ fn a_style_with_template_tags_is_named_and_makes_no_error() {
     assert_eq!(run.code, Some(0), "{}", run.both());
     assert!(run.stdout.contains("is not checked"), "{}", run.both());
 }
+
+#[test]
+fn a_page_with_template_tags_gives_no_false_errors() {
+    let value = "<button type=\"{{ kind }}\" aria-expanded=\"{{ open }}\">Pour</button>\n<input autocomplete=\"<%= fill %>\">\n<p lang=\"{{ lang }}\" role=\"{% role %}\">Tea</p>\n<button class=\"{{ kind }}\">Pour</button>\n<img src=\"{{ cup }}\">\n";
+    let files = [
+        ("rasp.toml", "preset = \"strict\"\n"),
+        ("a.html", value),
+        ("b.html", "{% if tea %}<div>{% endif %}\n"),
+        (
+            "c.html",
+            "<ul>{{#each teas}}<li {{this}}></li>{{/each}}</ul>\n",
+        ),
+        ("d.html", "<div>\n"),
+    ];
+    let run = compact(project(&files).path(), &[]);
+    let errors: Vec<&str> = run
+        .stdout
+        .lines()
+        .filter_map(|line| line.split_once(": error ")?.1.split(' ').next())
+        .collect();
+    let wanted = ["[html-button-type]", "[html-alt-text]", "[html-access-key]"];
+    assert_eq!(errors, wanted, "{}", run.both());
+    let unread = run
+        .stdout
+        .matches("is not checked, because of invalid HTML");
+    assert_eq!(unread.count(), 2, "{}", run.both());
+}

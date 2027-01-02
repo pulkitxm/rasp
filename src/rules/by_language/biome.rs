@@ -17,11 +17,43 @@ pub(super) fn css(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) -> Fo
     })
 }
 
+const READ_A_VALUE: [&str; 5] = [
+    "useButtonType",
+    "useValidAriaRole",
+    "useValidAriaValues",
+    "useValidAutocomplete",
+    "useValidLang",
+];
+
 pub(super) fn html(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) -> Found {
-    found(ctx, wanted, options, "HTML", |text, path, settings| {
+    let is_template = holds_template_tags(ctx.text);
+    let mut is_read = true;
+    let mut found = found(ctx, wanted, options, "HTML", |text, path, settings| {
         let rules = html::rules(path, settings.iter().map(|(name, own)| (*name, own)))?;
-        Ok(html::problems(text, path, &rules))
-    })
+        let mut problems = html::problems(text, path, &rules);
+        if let Ok(found) = &mut problems {
+            found.retain(|found| !is_template || !is_about_a_template_tag(text, found));
+        }
+        is_read = problems.is_ok();
+        Ok(problems)
+    });
+    if is_template && !is_read {
+        for (_, outcome, finding) in &mut found {
+            *outcome = Outcome::Unchecked;
+            let why = "a page with template tags such as `{{ }}` is not checked, because of ";
+            finding.message.insert_str(0, why);
+        }
+    }
+    found
+}
+
+fn is_about_a_template_tag(text: &str, found: &Theirs) -> bool {
+    let problem = &found.problem;
+    READ_A_VALUE.contains(&found.rule)
+        && text
+            .get(problem.start..problem.end)
+            .is_some_and(holds_template_tags)
+        && (found.rule != "useButtonType" || problem.message.contains("valid type"))
 }
 
 pub(super) fn json(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) -> Found {
@@ -89,7 +121,7 @@ fn found(
     wanted: &[Wanted],
     options: &Options,
     language: &str,
-    problems: impl Fn(&str, &Utf8Path, &[(&str, Value)]) -> Result,
+    problems: impl FnOnce(&str, &Utf8Path, &[(&str, Value)]) -> Result,
 ) -> Found {
     if wanted.is_empty() {
         return Vec::new();
