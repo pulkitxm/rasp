@@ -595,7 +595,23 @@ pub(crate) fn script_setups_left_unread(root: &Path, targets: &[PathBuf]) -> Vec
     let oxlint = named(replaced_oxlint_configs(root, targets)).map(|configs| {
         format!("{configs} is no longer read, because rasp.toml has a [lint.javascript] table")
     });
-    eslint.into_iter().chain(biome).chain(oxlint).collect()
+    eslint
+        .into_iter()
+        .chain(biome)
+        .chain(oxlint)
+        .chain(vite_plus(root))
+        .collect()
+}
+
+fn vite_plus(root: &Path) -> Option<String> {
+    if oxlint_config(root).is_some() {
+        return None;
+    }
+    let config = crate::fmt::vite_plus_config(root, "lint")?;
+    Some(format!(
+        "{} sets `lint` for Vite+ and is not read; JavaScript and TypeScript files are checked with oxlint's defaults. Write these settings into [lint.javascript] in rasp.toml, or move them to .oxlintrc.json, which rasp reads",
+        crate::engine::relative(root, &config)
+    ))
 }
 
 #[cfg(test)]

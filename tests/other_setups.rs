@@ -940,3 +940,35 @@ fn a_setup_above_nested_configs_is_named_once() {
     let named = shown.iter().filter(|line| line.contains("PHP_CodeSniffer"));
     assert_eq!(named.count(), 1, "{shown:?}");
 }
+
+#[test]
+fn the_settings_of_vite_plus_are_named_as_not_read() {
+    let config = |body: &str| format!("import {{ defineConfig }} from \"vite-plus\";\n{body}\n");
+    let both = "{ fmt: { semi: false }, lint: { rules: {} } }";
+    let source = ("src/a.ts", "export const a = 1;\n");
+    let named = |files: &[(&str, &str)], command: &str| {
+        let (_dir, root) = project(files);
+        let told = warnings(&rasp(&root, &[command, "src"]));
+        told.iter().filter(|line| line.contains("Vite+")).count()
+    };
+    for body in [
+        format!("export default defineConfig({both});"),
+        format!("export default defineConfig(() => ({both}));"),
+        format!("export default defineConfig(() => {{ return {both}; }});"),
+        format!("const config = {both};\nexport default config;"),
+    ] {
+        let files = [("vite.config.ts", &*config(&body)), source];
+        assert_eq!(named(&files, "fmt"), 1, "{body}");
+        assert_eq!(named(&files, "lint"), 1, "{body}");
+    }
+    let text = config(&format!("export default defineConfig({both});"));
+    let vite = ("vite.config.ts", text.as_str());
+    let own = "[fmt]\nsemi = false\n\n[lint.javascript.rules]\nno-var = \"error\"\n";
+    for command in ["fmt", "lint"] {
+        assert_eq!(named(&[vite, source, ("rasp.toml", own)], command), 0);
+        let other = config("export default defineConfig({ plugins: [] }); // fmt lint");
+        assert_eq!(named(&[("vite.config.ts", &*other), source], command), 0);
+    }
+    assert_eq!(named(&[vite, source, (".oxfmtrc.json", "{}")], "fmt"), 0);
+    assert_eq!(named(&[vite, source, (".oxlintrc.json", "{}")], "lint"), 0);
+}
