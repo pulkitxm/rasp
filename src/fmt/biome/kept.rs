@@ -4,6 +4,7 @@ use std::fmt;
 
 use biome_js_syntax::{
     AnyJsTemplateElement, JsImportNamedClause, JsSyntaxNode, JsSyntaxToken, JsTemplateExpression,
+    TsInitializedPropertySignatureClassMember, TsPropertySignatureClassMember,
 };
 use biome_rowan::{AstNode as _, AstNodeList as _, AstSeparatedList as _, Language, SyntaxNode};
 
@@ -296,6 +297,44 @@ fn comments_alone<'a>(
         }
     }
     (start == text.len()).then_some(parts)
+}
+
+fn types_of_members(root: &JsSyntaxNode) -> Vec<Option<(String, usize)>> {
+    root.descendants()
+        .filter_map(|node| {
+            if let Some(member) = TsPropertySignatureClassMember::cast_ref(&node) {
+                return Some(member.property_annotation().map(|annotation| {
+                    let node = annotation.syntax();
+                    (node.text_trimmed().to_string(), node.text_trimmed_range())
+                }));
+            }
+            let member = TsInitializedPropertySignatureClassMember::cast(node)?;
+            Some(
+                member
+                    .question_mark_token()
+                    .map(|token| (token.text_trimmed().to_owned(), token.text_trimmed_range())),
+            )
+        })
+        .map(|found| found.map(|(text, range)| (text, range.start().into())))
+        .collect()
+}
+
+pub(super) fn lost_type(
+    text: &str,
+    root: &JsSyntaxNode,
+    after: impl FnOnce() -> JsSyntaxNode,
+) -> Option<Lost> {
+    _ = memchr::memmem::find(text.as_bytes(), b"-ignore")?;
+    let wanted = types_of_members(root);
+    if wanted.iter().all(Option::is_none) {
+        return None;
+    }
+    let found = types_of_members(&after());
+    let (lost, start) = wanted
+        .into_iter()
+        .enumerate()
+        .find_map(|(at, member)| member.filter(|_| !matches!(found.get(at), Some(Some(_)))))?;
+    Some(Lost::new("type", &lost, text, start))
 }
 
 fn may_hold_a_table(text: &str) -> bool {
