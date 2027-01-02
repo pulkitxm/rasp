@@ -572,7 +572,7 @@ fn hooks_with_an_entry_that_was_not_imported_stay() {
     for (file, text) in [
         (
             "package.json",
-            "{\"simple-git-hooks\": {\"pre-commit\": \"npm test\", \"pre-comit\": \"npm run secrets\"}}\n",
+            "{\"simple-git-hooks\": {\"pre-commit\": \"npm test\", \"pre-comm\": \"npm run secrets\"}}\n",
         ),
         (
             ".simple-git-hooks.json",
@@ -580,7 +580,7 @@ fn hooks_with_an_entry_that_was_not_imported_stay() {
         ),
         (
             "package.json",
-            "{\"husky\": {\"hooks\": {\"pre-commit\": \"npm test\", \"pre-comit\": \"npm run secrets\"}}}\n",
+            "{\"husky\": {\"hooks\": {\"pre-commit\": \"npm test\", \"pre-comm\": \"npm run secrets\"}}}\n",
         ),
         (
             "lefthook.yml",
