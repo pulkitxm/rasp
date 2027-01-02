@@ -202,3 +202,20 @@ fn code_in_a_knip_config_that_rasp_does_not_run_is_named_and_the_file_stays() {
     );
     assert_eq!(repo.read("knip.js"), config);
 }
+
+#[cfg(feature = "js")]
+#[test]
+fn settings_of_knip_that_rasp_cannot_take_are_named() {
+    let config = "{\n  \"ignoreExportsUsedInFile\": { \"interface\": true, \"thing\": true },\n  \"vitest\": { \"config\": \"v.ts\", \"setup\": \"s.ts\" },\n  \"jest\": 1,\n  \"workspaces\": { \"web\": true }\n}\n";
+    let repo = Repo::new(&[&SHOP[..], &[("knip.json", config)]].concat());
+    let out = repo.migrate();
+    for said in [
+        "not imported ignoreExportsUsedInFile.thing: ",
+        "not imported vitest.setup: ",
+        "not imported jest: ",
+        "not imported workspaces.\"web\": ",
+        "kept knip.json: 4 settings not imported",
+    ] {
+        assert!(out.contains(said), "{said} is missing:\n{out}");
+    }
+}

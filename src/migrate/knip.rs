@@ -42,6 +42,8 @@ const LISTS: [(&str, &str); 8] = [
     ("ignoreUnresolved", "ignore_unresolved"),
     ("ignoreMembers", "ignore_members"),
 ];
+const NOT_TEXTS: &str = "it is not a text or a list of texts";
+const PLUGIN_KEYS: [&str; 3] = ["config", "entry", "project"];
 
 fn is_about_the_config(row: &str) -> bool {
     CONFIG_FILES
@@ -159,16 +161,21 @@ fn from_knip(mut source: Source, settings: &Map<String, Json>) -> Move {
     }
     let mut rules = toml::Table::new();
     for (kind, level) in fields(settings.get("rules")) {
-        if let (Some(kind), Some(level)) = (known_kind(kind, "rules", &mut source), level.as_str())
-        {
+        let Some(kind) = known_kind(kind, "rules", &mut source) else {
+            continue;
+        };
+        if let Some(level) = level.as_str() {
             source.imported(format!("rules.{kind}"));
             put(&mut rules, &kind, Value::String(level.to_owned()));
+        } else {
+            source.lost(format!("rules.{kind}"), "it is not error, warn or off");
         }
     }
     put_table(&mut table, "rules", rules);
     let mut workspaces = toml::Table::new();
     for (pattern, workspace) in fields(settings.get("workspaces")) {
         let Some(workspace) = workspace.as_object() else {
+            source.lost(format!("workspaces.\"{pattern}\""), "it is not an object");
             continue;
         };
         if pattern == "." {
@@ -204,6 +211,10 @@ fn scope(settings: &Map<String, Json>, place: &str, source: &mut Source) -> toml
     let mut plugin_settings = toml::Table::new();
     for (key, value) in settings {
         if let Some((_, own)) = LISTS.iter().find(|(written, _)| written == key) {
+            if !is_texts(value) {
+                source.lost(format!("{place}{key}"), NOT_TEXTS);
+                continue;
+            }
             source.imported(format!("{place}{key}"));
             put(
                 &mut table,
@@ -219,11 +230,14 @@ fn scope(settings: &Map<String, Json>, place: &str, source: &mut Source) -> toml
                 if let Some(value) = value.as_bool() {
                     source.imported(format!("{place}{key}"));
                     put(&mut table, "include_entry_exports", Value::Boolean(value));
+                } else {
+                    source.lost(format!("{place}{key}"), "it is not true or false");
                 }
             }
             "ignoreExportsUsedInFile" => {
                 source.imported(format!("{place}{key}"));
-                put(&mut table, "ignore_used_in_file", used_in_file(value));
+                let kinds = used_in_file(value, &format!("{place}{key}"), source);
+                put(&mut table, "ignore_used_in_file", kinds);
             }
             "ignoreIssues" if place == "workspaces.\".\"." => {
                 source.dropped(format!("{place}{key}"), "knip does not read it there");
@@ -243,6 +257,10 @@ fn scope(settings: &Map<String, Json>, place: &str, source: &mut Source) -> toml
             "paths" => {
                 let mut paths = toml::Table::new();
                 for (alias, targets) in fields(Some(value)) {
+                    if !is_texts(targets) {
+                        source.lost(format!("{place}{key}.\"{alias}\""), NOT_TEXTS);
+                        continue;
+                    }
                     let targets = strings(Some(targets)).unwrap_or_default();
                     put(&mut paths, alias, list(targets));
                 }
@@ -250,9 +268,14 @@ fn scope(settings: &Map<String, Json>, place: &str, source: &mut Source) -> toml
                 put_table(&mut table, "paths", paths);
             }
             name if plugins.contains(&name) => {
-                if let Some(value) = plugin(value) {
+                if let Some(value) = plugin(value, &format!("{place}{key}"), source) {
                     source.imported(format!("{place}{key}"));
                     put(&mut plugin_settings, name, value);
+                } else {
+                    source.lost(
+                        format!("{place}{key}"),
+                        "it is not true, false, a list of files or an object",
+                    );
                 }
             }
             _ => source.lost(format!("{place}{key}"), "rasp has no setting for it"),
@@ -262,31 +285,47 @@ fn scope(settings: &Map<String, Json>, place: &str, source: &mut Source) -> toml
     table
 }
 
-fn used_in_file(value: &Json) -> Value {
+fn is_texts(value: &Json) -> bool {
+    match value {
+        Json::String(_) => true,
+        Json::Array(items) => items.iter().all(Json::is_string),
+        _ => false,
+    }
+}
+
+fn used_in_file(value: &Json, place: &str, source: &mut Source) -> Value {
     let Json::Object(kinds) = value else {
         return Value::Boolean(value.as_bool() == Some(true));
     };
     let known = ExportKind::ALL.map(ExportKind::label);
-    list(
-        kinds
-            .iter()
-            .filter(|(kind, counts)| {
-                counts.as_bool() == Some(true) && known.contains(&kind.as_str())
-            })
-            .map(|(kind, _)| kind.clone())
-            .collect(),
-    )
+    let mut counted = Vec::new();
+    for (kind, counts) in kinds {
+        match counts.as_bool() {
+            Some(false) => {}
+            Some(true) if known.contains(&kind.as_str()) => counted.push(kind.clone()),
+            _ => source.lost(
+                format!("{place}.{kind}"),
+                "rasp has no such kind of export, or it is not true or false",
+            ),
+        }
+    }
+    list(counted)
 }
 
-fn plugin(value: &Json) -> Option<Value> {
+fn plugin(value: &Json, place: &str, source: &mut Source) -> Option<Value> {
     Some(match value {
         Json::Bool(on) => Value::Boolean(*on),
-        Json::String(_) | Json::Array(_) => list(strings(Some(value))?),
+        value if is_texts(value) => list(strings(Some(value))?),
         Json::Object(fields) => {
             let mut table = toml::Table::new();
-            for key in ["config", "entry", "project"] {
-                if let Some(files) = strings(fields.get(key)) {
-                    put(&mut table, key, list(files));
+            for (key, files) in fields {
+                let is_known = PLUGIN_KEYS.contains(&key.as_str());
+                match strings(Some(files)).filter(|_| is_known && is_texts(files)) {
+                    Some(files) => put(&mut table, key, list(files)),
+                    None => source.lost(
+                        format!("{place}.{key}"),
+                        "rasp reads config, entry and project of a plugin, each a list of files",
+                    ),
                 }
             }
             Value::Table(table)
