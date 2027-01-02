@@ -965,6 +965,92 @@ fn a_folder_behind_a_link_is_affected_too() {
     assert_eq!(affected(dir.path()), again);
 }
 
+fn taken_away(dir: &Path, path: &str) -> Vec<String> {
+    let (from, to) = (dir.join(path), dir.join(".git/away"));
+    std::fs::rename(&from, &to).unwrap();
+    let found = affected(dir);
+    std::fs::rename(to, from).unwrap();
+    assert_eq!(affected(dir), NONE, "{path} is back");
+    found
+}
+
+#[test]
+fn a_folder_or_a_config_that_is_gone_affects_the_package_that_names_it() {
+    let dir = project(&[
+        (
+            "package.json",
+            r#"{"name": "shop", "private": true, "workspaces": ["a", "b", "d"]}"#,
+        ),
+        (
+            "a/package.json",
+            r#"{"name": "a", "dependencies": {"left": "link:../vendor/left"}}"#,
+        ),
+        ("b/package.json", r#"{"name": "b"}"#),
+        ("b/tsconfig.json", r#"{"extends": "../conf/base"}"#),
+        ("d/package.json", r#"{"name": "d"}"#),
+        ("conf/base.json", "{}"),
+        ("vendor/left/package.json", r#"{"name": "left"}"#),
+        ("vendor/left/index.js", "1\n"),
+        ("notes/a.md", "1\n"),
+    ]);
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-qm", "start"]);
+    assert_eq!(taken_away(dir.path(), "vendor/left"), ["a"]);
+    assert_eq!(taken_away(dir.path(), "vendor"), ["a"]);
+    assert_eq!(taken_away(dir.path(), "conf/base.json"), ["b"]);
+    assert_eq!(taken_away(dir.path(), "conf"), ["b"]);
+    assert_eq!(taken_away(dir.path(), "notes"), NONE);
+}
+
+#[cfg(unix)]
+#[test]
+fn what_lies_behind_a_link_in_a_package_affects_the_package() {
+    use std::os::unix::fs::symlink;
+    let dir = project(&[
+        (
+            "package.json",
+            r#"{"name": "shop", "private": true, "workspaces": ["a", "b", "c", "d"]}"#,
+        ),
+        ("a/package.json", r#"{"name": "a"}"#),
+        ("b/package.json", r#"{"name": "b"}"#),
+        (
+            "c/package.json",
+            r#"{"name": "c", "dependencies": {"left": "link:../left"}}"#,
+        ),
+        ("d/package.json", r#"{"name": "d"}"#),
+        ("shared/one.js", "1\n"),
+        ("single/two.js", "1\n"),
+        ("vendor/left/index.js", "1\n"),
+        ("vendor/right/index.js", "1\n"),
+        ("deep/three.js", "1\n"),
+    ]);
+    let root = dir.path();
+    symlink("../shared", root.join("a/src")).unwrap();
+    symlink("../single/two.js", root.join("b/two.js")).unwrap();
+    symlink("vendor/left", root.join("left")).unwrap();
+    symlink("../../deep", root.join("vendor/left/deep")).unwrap();
+    symlink("..", root.join("d/up")).unwrap();
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "start"]);
+    for (path, expected) in [
+        ("shared/one.js", "a"),
+        ("single/two.js", "b"),
+        ("vendor/left/index.js", "c"),
+        ("deep/three.js", "c"),
+    ] {
+        write(root, path, "2\n");
+        assert_eq!(affected(root), [expected], "{path}");
+        write(root, path, "1\n");
+        assert_eq!(taken_away(root, path), [expected], "{path} is gone");
+    }
+    write(root, "vendor/right/index.js", "2\n");
+    assert_eq!(affected(root), NONE);
+    write(root, "vendor/right/index.js", "1\n");
+    std::fs::remove_file(root.join("left")).unwrap();
+    symlink("vendor/right", root.join("left")).unwrap();
+    assert_eq!(affected(root), ["c"], "the link leads elsewhere");
+}
+
 #[test]
 fn packages_that_replace_crates_of_others_do_not_wait_for_each_other() {
     let dir = project(&[

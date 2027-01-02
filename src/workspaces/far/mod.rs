@@ -215,11 +215,13 @@ impl Place {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Direct {
     pub(crate) places: BTreeSet<Place>,
     pub(crate) files: BTreeSet<PathBuf>,
     pub(crate) doubt: Option<String>,
+    named: BTreeSet<PathBuf>,
+    linked: BTreeSet<PathBuf>,
 }
 
 pub(crate) fn is_manifest(name: &str) -> bool {
@@ -320,7 +322,31 @@ fn package_of(file: &Path, base: &Path) -> PathBuf {
         .to_path_buf()
 }
 
+fn links_to(path: &Path, top: &Path) -> Vec<PathBuf> {
+    const MOST: usize = 40;
+    let mut found = Vec::new();
+    for at in path.ancestors().take_while(|at| *at != top) {
+        let rest = path.strip_prefix(at).unwrap_or(path);
+        let mut at = at.to_path_buf();
+        for _ in 0..MOST {
+            let Ok(target) = std::fs::read_link(&at) else {
+                break;
+            };
+            found.push(at.clone());
+            let folder = at.parent().unwrap_or(&at);
+            at = crate::engine::without_parents(&folder.join(target));
+            found.push(at.join(rest).components().collect());
+        }
+    }
+    found
+}
+
 fn every_file(folder: &Path, others: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
+    let files = every_entry(folder, others).into_iter();
+    files.map(rasp_grep::ignore::DirEntry::into_path).collect()
+}
+
+fn every_entry(folder: &Path, others: &BTreeSet<PathBuf>) -> Vec<rasp_grep::ignore::DirEntry> {
     let others = others.clone();
     let mut walk = rasp_grep::ignore::WalkBuilder::new(folder);
     _ = walk.hidden(false).ignore(false).filter_entry(move |entry| {
@@ -335,7 +361,6 @@ fn every_file(folder: &Path, others: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
         .0
         .into_iter()
         .filter(|entry| entry.file_type().is_some_and(|kind| !kind.is_dir()))
-        .map(rasp_grep::ignore::DirEntry::into_path)
         .collect()
 }
 
@@ -434,6 +459,7 @@ struct Memory {
 #[derive(Debug, Default)]
 pub(crate) struct Known {
     root: Option<PathBuf>,
+    keeps_names: bool,
     workspaces: Mutex<BTreeMap<PathBuf, Option<Loaded>>>,
     names: Mutex<BTreeMap<PathBuf, Arc<Names>>>,
     memory: Mutex<Memory>,
@@ -592,11 +618,35 @@ impl Known {
         workspace: Option<&Path>,
         others: &BTreeSet<PathBuf>,
     ) -> Arc<Direct> {
-        self.remembered(folder, workspace, || {
-            let mut files = every_file(folder, others);
-            files.retain(|path| is_manifest(&path.to_string_lossy()));
+        let mut links = Vec::new();
+        let direct = self.remembered(folder, workspace, || {
+            let mut files = Vec::new();
+            for entry in every_entry(folder, others) {
+                let is_link = entry.file_type().is_some_and(|kind| kind.is_symlink());
+                let path = entry.into_path();
+                if is_link {
+                    links.push(path.clone());
+                }
+                if is_manifest(&path.to_string_lossy()) {
+                    files.push(path);
+                }
+            }
             files
-        })
+        });
+        if links.is_empty() {
+            return direct;
+        }
+        let is_apart = |path: &PathBuf| {
+            !path.starts_with(folder) && !folder.starts_with(path) && !is_installed(path, folder)
+        };
+        let mut direct = Direct::clone(&direct);
+        for link in links {
+            direct
+                .named
+                .extend(links_to(&link, folder).into_iter().filter(is_apart));
+            direct.linked.extend(real(&link).filter(is_apart));
+        }
+        Arc::new(direct)
     }
 }
 
@@ -616,7 +666,10 @@ pub(crate) struct Users {
 impl Users {
     pub(crate) fn of(workspace: &Workspace) -> Self {
         let root = real(&workspace.root).unwrap_or_else(|| workspace.root.clone());
-        let known = Known::new(&root);
+        let known = Known {
+            keeps_names: true,
+            ..Known::new(&root)
+        };
         let packages = workspace.packages.iter().enumerate();
         let mut found = Self {
             packages: packages
@@ -635,14 +688,15 @@ impl Users {
         }
         let mut seen = BTreeSet::new();
         while let Some((user, direct)) = left.pop() {
-            for place in &direct.places {
-                if seen.insert(place.dir.clone()) {
-                    let direct = known.of_folder(&place.dir, None, &BTreeSet::new());
-                    left.push((User::Folder(place.dir.clone()), direct));
+            let places = || direct.places.iter().map(|place| &place.dir);
+            for folder in places().chain(&direct.linked) {
+                if folder.is_dir() && seen.insert(folder.clone()) {
+                    let direct = known.of_folder(folder, None, &BTreeSet::new());
+                    left.push((User::Folder(folder.clone()), direct));
                 }
             }
-            let places = direct.places.iter().map(|place| &place.dir);
-            for path in places.chain(&direct.files) {
+            let others = direct.files.iter().chain(&direct.named);
+            for path in places().chain(&direct.linked).chain(others) {
                 let users = found.of_paths.entry(path.clone()).or_default();
                 _ = users.insert(user.clone());
             }
@@ -811,6 +865,9 @@ impl Reader<'_> {
         for mention in named.into_iter().chain(seen) {
             let mut is_found = false;
             for group in &mention.groups {
+                if self.known.keeps_names && mention.way != Way::Seen {
+                    self.keep_names(&mentions.folder, group);
+                }
                 let is_absolute = group.iter().any(|text| Path::new(text).is_absolute());
                 is_found |= is_absolute;
                 let Some(path) = self.first(&mentions.folder, group, mention.way) else {
@@ -846,6 +903,20 @@ impl Reader<'_> {
         let wanted = mentions.wanted_of_maven.iter().cloned();
         self.wanted_of_maven.extend(wanted);
         self.follow_composer(manifest, &mentions.folder, &mentions.composer);
+    }
+
+    fn keep_names(&mut self, folder: &Path, texts: &[String]) {
+        let top = self.top.as_deref().unwrap_or(&self.dir);
+        for text in texts {
+            let path = crate::engine::without_parents(&folder.join(without_glob(text)));
+            if path.starts_with(&self.dir) || self.dir.starts_with(&path) {
+                continue;
+            }
+            self.found.named.extend(links_to(&path, top));
+            if !path.exists() {
+                _ = self.found.named.insert(path);
+            }
+        }
     }
 
     fn doubt(&mut self, manifest: &Path, why: &str) {
