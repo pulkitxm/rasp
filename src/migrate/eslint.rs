@@ -591,7 +591,10 @@ fn merge(existing: &mut Map<String, Json>, converted: Converted, source: &mut So
                 let list = existing
                     .entry("overrides")
                     .or_insert_with(|| Json::Array(Vec::new()));
-                if let Json::Array(list) = list {
+                if let Json::Array(list) = list
+                    && !items.is_empty()
+                    && !list.windows(items.len()).any(|known| known == items)
+                {
                     list.extend(items);
                 }
             }
