@@ -158,7 +158,7 @@ const guide: CommandGuide = {
         {
           list: [
             "Shared configs in ESLint's `extends`, such as `airbnb` or `plugin:react/recommended`, are not expanded, because they are JavaScript packages. Copy the rules you rely on into `rules`, or convert to a flat config and let `@oxlint/migrate` expand them.",
-            "Black's exclude patterns are regular expressions and ruff's are globs. A pattern that is a list of plain paths, such as `/(\\.venv|build)/`, becomes `extend-exclude` entries; any other pattern is named as not imported.",
+            "Black's exclude patterns are regular expressions and ruff's are globs. A pattern that is a list of plain paths, such as `/(\\.venv|build)/`, becomes `extend-exclude` entries; any other pattern is named as not imported. When Black and Flake8 both have a config, a path that only Black leaves out goes to `format.exclude` and one that only Flake8 leaves out to `lint.exclude`, as `**/build/**`, because ruff compares these two with files and not with folders.",
             "Several of ruff's pycodestyle rules, mostly whitespace rules that `rasp fmt` fixes anyway, are preview rules. The output counts them for each selected group; set `preview = true` under `[tool.ruff.lint]` if you want them.",
             "If a project has an ESLint config next to an `.oxlintrc.json` with comments, rasp stops rather than lose them. Move it aside, run `rasp config migrate --dry-run`, and merge by hand.",
           ],

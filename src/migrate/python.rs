@@ -68,6 +68,8 @@ struct Writer {
     name: String,
     prefix: Vec<&'static str>,
     doc: DocumentMut,
+    left_by_black: Option<Vec<String>>,
+    left_by_flake8: Option<Vec<String>>,
 }
 
 impl Writer {
@@ -95,6 +97,8 @@ impl Writer {
             name: name.to_owned(),
             prefix,
             doc,
+            left_by_black: None,
+            left_by_flake8: None,
         })
     }
 
@@ -133,6 +137,41 @@ impl Writer {
         let label = Self::label(section, key, &toml_doc::strings(items.iter().cloned()));
         toml_doc::extend(&mut self.doc, &path, key, items);
         source.imported(label);
+    }
+
+    fn exclude(
+        &mut self,
+        source: &mut Source,
+        section: &'static str,
+        others: (Option<Vec<String>>, &str),
+        globs: &[String],
+    ) {
+        let known = |section: &[&'static str], key: &str| -> Vec<String> {
+            let found = toml_doc::get(&self.doc, &self.full(section), key);
+            let items = found.and_then(toml_edit::Item::as_array);
+            let items = items.into_iter().flatten().filter_map(Value::as_str);
+            items.map(str::to_owned).collect()
+        };
+        let (everywhere, here) = (known(&[], "extend-exclude"), known(&[section], "exclude"));
+        let (others, command) = others;
+        let (shared, own): (Vec<String>, Vec<String>) = globs.iter().cloned().partition(|glob| {
+            let is_here = by_file(glob).iter().all(|glob| here.contains(glob));
+            let is_shared = others.as_ref().is_none_or(|others| others.contains(glob));
+            everywhere.contains(glob) || (is_shared && !is_here)
+        });
+        if others.is_none() && shared.iter().any(|glob| !everywhere.contains(glob)) {
+            source.dropped(
+                "the difference between formatting and linting",
+                format!("`{command}` passes over the excluded files as well"),
+            );
+        }
+        if !shared.is_empty() {
+            self.extend(source, &[], "extend-exclude", &shared);
+        }
+        if !own.is_empty() {
+            let own: Vec<String> = own.iter().flat_map(|glob| by_file(glob)).collect();
+            self.extend(source, &[section], "exclude", &own);
+        }
     }
 
     fn integer(&self, section: &[&'static str], key: &str) -> Option<i64> {
@@ -362,7 +401,8 @@ fn black(
             "exclude" | "extend-exclude" | "force-exclude" => {
                 match raw.text().as_deref().and_then(exclude_globs) {
                     Some(globs) => {
-                        writer.extend(&mut source, &[], "extend-exclude", &globs);
+                        let others = (writer.left_by_flake8.clone(), "rasp lint");
+                        writer.exclude(&mut source, "format", others, &globs);
                         if key == "force-exclude" {
                             writer.set(&mut source, &[], "force-exclude", true.into());
                         }
@@ -816,7 +856,8 @@ fn flake8_setting(
         "per-file-ignores" => file_ignores(writer, source, raw, shown),
         "exclude" | "extend-exclude" => {
             let globs = raw.list().unwrap_or_default();
-            writer.extend(source, &[], "extend-exclude", &globs);
+            let others = (writer.left_by_black.clone(), "rasp fmt");
+            writer.exclude(source, "lint", others, &globs);
         }
         "max-complexity" if raw.int().is_some_and(|value| value < 0) => {
             source.dropped(shown, "turned off");
@@ -953,14 +994,50 @@ fn flake8(
     Ok(())
 }
 
+fn by_file(glob: &str) -> Vec<String> {
+    let glob = glob.trim_end_matches('/');
+    let name = glob.rsplit('/').next().unwrap_or(glob);
+    let is_file = [".py", ".pyi", ".ipynb"]
+        .iter()
+        .any(|end| name.ends_with(end));
+    let folder = if glob.contains('/') {
+        format!("{glob}/**")
+    } else {
+        format!("**/{glob}/**")
+    };
+    match (is_file, name.contains(['*', '?', '['])) {
+        (true, _) => vec![glob.to_owned()],
+        (false, true) if name == "**" => vec![glob.to_owned()],
+        (false, true) => vec![glob.to_owned(), folder],
+        (false, false) => vec![folder],
+    }
+}
+
+fn excludes(settings: &Settings, read: impl Fn(&Raw) -> Option<Vec<String>>) -> Vec<String> {
+    ["exclude", "extend-exclude", "force-exclude"]
+        .iter()
+        .filter_map(|key| settings.get(*key))
+        .filter_map(read)
+        .flatten()
+        .collect()
+}
+
 pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()> {
-    let has_black = pyproject_table(files, "black")?.is_some();
+    let black_settings = pyproject_table(files, "black")?;
+    let flake8_settings = flake8_config(files)?.map(|(_, settings, _)| settings);
+    let has_black = black_settings.is_some();
     let has_isort = isort_config(files)?.is_some();
-    let has_flake8 = flake8_config(files)?.is_some();
+    let has_flake8 = flake8_settings.is_some();
     if !has_black && !has_isort && !has_flake8 {
         return Ok(());
     }
     let mut writer = Writer::open(files)?;
+    writer.left_by_black = black_settings.map(|settings| {
+        excludes(&settings, |raw| {
+            raw.text().as_deref().and_then(exclude_globs)
+        })
+    });
+    writer.left_by_flake8 = flake8_settings.map(|settings| excludes(&settings, Raw::list));
     black(files, &mut writer, sources, has_flake8)?;
     flake8(files, &mut writer, sources, has_black)?;
     let width = writer.integer(&[], "line-length").unwrap_or(BLACK_WIDTH);

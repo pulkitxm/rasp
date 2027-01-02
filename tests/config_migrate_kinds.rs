@@ -419,3 +419,49 @@ fn a_default_of_isort_that_ruff_has_set_otherwise_is_named() {
         assert!(out.contains(said), "{said} is missing:\n{out}");
     }
 }
+
+#[test]
+fn files_that_only_black_or_only_flake8_leaves_out_stay_with_the_other_one() {
+    let wide = "import os\nx = {  'a':1 }\n";
+    let repo = Repo::new(&[
+        (
+            "pyproject.toml",
+            "[tool.black]\nline-length = 88\nextend-exclude = \"/(docs|both)/\"\n",
+        ),
+        (
+            ".flake8",
+            "[flake8]\nmax-line-length = 88\nextend-exclude = tests,both\nhang-closing = true\n",
+        ),
+        ("docs/a.py", wide),
+        ("tests/a.py", wide),
+        ("both/a.py", wide),
+    ]);
+    let out = repo.migrate();
+    let project = repo.read("pyproject.toml").parse::<toml::Table>().unwrap();
+    let ruff = &project["tool"]["ruff"];
+    for (found, expected) in [
+        (&ruff["extend-exclude"], "both"),
+        (&ruff["format"]["exclude"], "**/docs/**"),
+        (&ruff["lint"]["exclude"], "**/tests/**"),
+    ] {
+        assert_eq!(found.as_array().unwrap().len(), 1, "{out}");
+        assert_eq!(found[0].as_str(), Some(expected), "{out}");
+    }
+    let lint = repo.output(&["lint", "--format", "json"]).1;
+    assert!(
+        lint.contains("docs/a.py") && !lint.contains("tests/a.py") && !lint.contains("both/a.py"),
+        "{lint}"
+    );
+    let fmt = repo.output(&["fmt", "--check"]).1;
+    assert!(
+        fmt.contains("tests/a.py") && !fmt.contains("docs/a.py") && !fmt.contains("both/a.py"),
+        "{fmt}"
+    );
+    let before = repo.read("pyproject.toml");
+    let second = repo.migrate();
+    assert!(
+        second.contains("kept .flake8: 1 setting not imported"),
+        "{second}"
+    );
+    assert_eq!(repo.read("pyproject.toml"), before, "{second}");
+}
