@@ -32,6 +32,7 @@ use super::text::{Breaks, Encoding, Text};
 use super::wire;
 use super::worker::{Kind, Source, State};
 use crate::diagnostic::Fix;
+use crate::tools::{self, Linter, may_choose_sql_dialect};
 
 const CONFIG_FILES: &[&str] = &[
     "**/{rasp.toml,.rasp.toml,.raspignore,.ignore,.gitignore,.editorconfig}",
@@ -48,11 +49,22 @@ const CONFIG_FILES: &[&str] = &[
     "**/{.swiftlint.yml,.swiftlint.yaml,.swift-format,.swift-format-ignore,.swiftformat}",
     "**/{.rubocop*,.standard.yml,.standard_todo.yml,Gemfile,Gemfile.lock,gems.rb,gems.locked,*.gemspec,.ruby-version,.tool-versions,mise.toml,.mise.toml}",
     "**/.config/rubocop/config.yml",
-    "**/{.clang-tidy,.clang-format,_clang-format,.clang-format-ignore,.clangd,compile_commands.json,compile_flags.txt,CMakeLists.txt}",
+    "**/{.clang-tidy,_clang-tidy,.clang-format,_clang-format,.clang-format-ignore,.clangd,compile_commands.json,compile_flags.txt,CMakeLists.txt}",
     "**/{analysis_options.yaml,pubspec.yaml,pubspec.lock,buf.yaml,buf.yml,buf.*.yaml,buf.work,buf.lock,buf.mod,.tflint.hcl,.tflint.json,.terraform.lock.hcl}",
     "**/{actionlint.yaml,actionlint.yml,action.yml,action.yaml}",
     "**/{composer.json,mago.*,pom.xml,build.gradle,build.gradle.kts,settings.gradle,settings.gradle.kts}",
     "**/{*checkstyle*.xml,google_checks.xml,sun_checks.xml,*pmd*.xml,*ruleset*.xml,*suppressions*.xml}",
+    "**/.dart_tool/package_config.json",
+];
+
+const SIGNS_OF_SQL: &[&str] = &[
+    "**/{migration_lock.toml,snapshot.json,sqlc.yaml,sqlc.yml,sqlc.json,profiles.yml,flyway.conf,flyway.toml,liquibase.properties,alembic.ini,pep8.ini}",
+    "**/{*.prisma,*.control,drizzle*.config.*,application*.properties,application*.yml,application*.yaml,requirements*}",
+    "**/{manage.py,base.py,common.py,production.py,Makefile,GNUmakefile,makefile}",
+    "**/{*settings*.py,*settings*/**/*.py}",
+    "**/config/database*.yml*",
+    "**/meta/_journal.json",
+    "**/supabase/config.toml",
 ];
 
 #[derive(Debug)]
@@ -320,6 +332,15 @@ fn is_config(path: &Path) -> bool {
     globs.as_ref().is_some_and(|globs| globs.is_match(path))
 }
 
+fn watched_files() -> impl Iterator<Item = &'static str> {
+    let of_sql = if cfg!(feature = "sql") {
+        SIGNS_OF_SQL
+    } else {
+        &[]
+    };
+    CONFIG_FILES.iter().chain(of_sql).copied()
+}
+
 fn is_settings(path: &Path) -> bool {
     path.extension().and_then(OsStr::to_str).is_some_and(|ext| {
         matches!(
@@ -370,10 +391,9 @@ impl Server {
     }
 
     fn watch(&self) -> Result<()> {
-        let watchers = CONFIG_FILES
-            .iter()
+        let watchers = watched_files()
             .map(|glob| FileSystemWatcher {
-                glob_pattern: GlobPattern::String((*glob).to_owned()),
+                glob_pattern: GlobPattern::String(glob.to_owned()),
                 kind: None,
             })
             .collect();
@@ -627,13 +647,16 @@ impl Server {
     }
 
     fn moved(&mut self, params: &DidChangeWatchedFilesParams) {
-        let matters = params
+        let changed: Vec<PathBuf> = params
             .changes
             .iter()
             .filter_map(|change| file_path(&change.uri))
-            .any(|path| is_config(&path) && !self.is_skipped(&path));
-        if matters {
+            .filter(|path| !self.is_skipped(path))
+            .collect();
+        if changed.iter().any(|path| is_config(path)) {
             self.refresh();
+        } else if changed.iter().any(|path| may_choose_sql_dialect(path)) {
+            self.refresh_sql();
         }
     }
 
@@ -653,9 +676,14 @@ impl Server {
         let is_config = file_path(uri).is_some_and(|path| is_config(&path));
         if is_config {
             self.refresh();
-        } else if file_path(uri).is_some_and(|path| is_settings(&path)) {
-            for document in self.documents.values_mut() {
-                document.look_again();
+        } else if let Some(path) = file_path(uri) {
+            if may_choose_sql_dialect(&path) {
+                self.refresh_sql();
+            }
+            if is_settings(&path) {
+                for document in self.documents.values_mut() {
+                    document.look_again();
+                }
             }
         }
         let folder = file_path(uri).map(|path| self.folder_of(&path));
@@ -689,6 +717,14 @@ impl Server {
     fn refresh(&mut self) {
         for document in self.documents.values_mut() {
             document.refresh();
+        }
+    }
+
+    fn refresh_sql(&mut self) {
+        for document in self.documents.values_mut() {
+            if tools::linter(&document.path) == Some(Linter::Sqruff) {
+                document.refresh();
+            }
         }
     }
 
@@ -1021,8 +1057,8 @@ impl Server {
         let file = name.rsplit('/').next().unwrap_or(&name);
         let is_python = crate::cli::formats_as_python(&document.path);
         let kind = crate::fmt::Kind::of_text(file, document.text.whole());
-        let is_slow = crate::tools::needs_toolchain(file)
-            || matches!(kind, Some(crate::fmt::Kind::External(_)));
+        let is_slow =
+            tools::needs_toolchain(file) || matches!(kind, Some(crate::fmt::Kind::External(_)));
         let has_formatter = is_python || is_slow || kind.is_some();
         if !has_formatter {
             return Ok(Some(Value::Array(Vec::new())));
@@ -1128,6 +1164,29 @@ mod tests {
             assert!(is_config(&std::path::Path::new("/p").join(name)), "{name}");
         }
         assert!(!is_config(std::path::Path::new("/p/main.py")));
+    }
+
+    #[test]
+    fn every_sign_of_an_sql_dialect_is_watched() {
+        let names = "\
+            .sqlfluff .sqruff Cargo.toml GNUmakefile Gemfile Makefile Pipfile alembic.ini \
+            application-dev.yml application.properties app/settings.py app/settings/dev.py \
+            base.py build.gradle common.py composer.json config/database.yml dbt_project.yml \
+            drizzle.config.ts flyway.conf flyway.toml go.mod liquibase.properties makefile \
+            manage.py meta/_journal.json migration_lock.toml package.json pep8.ini pom.xml \
+            prisma/schema.prisma production.py profiles.yml pyproject.toml rasp.toml \
+            requirements-dev.txt requirements.txt setup.cfg setup.py shop.control snapshot.json \
+            sqlc.json sqlc.yaml sqlc.yml supabase/config.toml tox.ini";
+        let globs: Vec<String> = super::watched_files().map(str::to_owned).collect();
+        let globs = crate::config::globset(&globs).unwrap();
+        for name in names.split_whitespace() {
+            let path = std::path::Path::new("/p").join(name);
+            assert!(
+                crate::tools::may_choose_sql_dialect(&path),
+                "{name} says nothing about SQL"
+            );
+            assert!(globs.is_match(&path), "{name} is not watched");
+        }
     }
 
     #[test]

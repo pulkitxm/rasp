@@ -156,7 +156,11 @@ fn governs(path: &Path) -> Option<Governs> {
         #[cfg(feature = "php")]
         "composer.json" => return other(Linter::Mago),
         ".swift-format" | ".swift-format-ignore" => return other(Linter::Swiftlint),
-        ".clang-tidy" | "compile_commands.json" | "compile_flags.txt" | "CMakeLists.txt" => {
+        ".clang-tidy"
+        | "_clang-tidy"
+        | "compile_commands.json"
+        | "compile_flags.txt"
+        | "CMakeLists.txt" => {
             return other(Linter::ClangTidy);
         }
         "pom.xml"

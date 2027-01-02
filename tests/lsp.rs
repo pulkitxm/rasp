@@ -437,6 +437,23 @@ fn is_changed_elsewhere(client: &mut Client, path: &Path) {
     );
 }
 
+#[test]
+fn a_file_that_chooses_the_sql_dialect_takes_effect_at_once() {
+    let text = "SELECT `name` FROM `shop`;\n";
+    let of =
+        |engine: &str| format!("version: \"2\"\nsql:\n  - engine: {engine}\n    schema: a.sql\n");
+    let dir = project(&[("a.sql", text), ("sqlc.yaml", &of("postgresql"))]);
+    let path = dir.path().join("a.sql");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    assert_eq!(rules(&client.published(&path, 1)), ["rasp/unchecked"]);
+    let config = dir.path().join("sqlc.yaml");
+    std::fs::write(&config, of("mysql")).unwrap();
+    is_changed_elsewhere(&mut client, &config);
+    let found = client.published(&path, 1);
+    assert!(!rules(&found).contains(&"rasp/unchecked"), "{found:?}");
+}
+
 #[cfg(unix)]
 #[test]
 fn the_compile_commands_that_a_build_writes_take_effect_at_once() {
