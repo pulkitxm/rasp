@@ -148,6 +148,21 @@ fn lint_accepts_a_brace_below_a_line_that_tabs_fill() {
 }
 
 #[test]
+fn a_break_that_the_formatter_takes_back_is_still_found() {
+    let settings = r#"{"respectsExistingLineBreaks": false}"#;
+    for source in [
+        "let walls = [1].map {\n  wall in wall\n}\n",
+        "let walls = [1].map {\n  [house] wall in wall\n}\n",
+    ] {
+        assert_eq!(findings(source, "{}"), Vec::<String>::new());
+        let found = found_with(source, settings);
+        assert!(!found.is_empty(), "{source}");
+        let is_position = |rule: &String| rule == "closure_parameter_position";
+        assert!(found.iter().all(is_position), "{found:?}");
+    }
+}
+
+#[test]
 fn a_rule_that_the_configuration_names_still_applies() {
     for (rule, source) in SAMPLES {
         let source = formatted(source);
@@ -180,6 +195,7 @@ fn code_that_the_formatter_would_change_is_still_found() {
             "let sum = [1].reduce(0) { first,\n  second in first + second }\n",
         ),
         ("function_name_whitespace", "func  paint() {}\n"),
+        ("function_name_whitespace", "func\n  paint() {}\n"),
         ("opening_brace", "func paint(\n  wall: Int\n)\n{\n}\n"),
         ("colon", "let wall:Int = 1\n"),
         (

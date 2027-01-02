@@ -94,7 +94,7 @@ The tables compare every rule that needs no compiler, with its default options (
 
 Six default rules of SwiftLint reject code that swift-format writes. This crate does not report the code of the second column, and `fix` leaves it as it is, unless the configuration names the rule: with options of its own, or in `only_rules` or `opt_in_rules`. Then the rule works as in SwiftLint. Everything else these rules find is always reported.
 
-For `opening_brace` the formatter itself is asked, with the settings of `[fmt.swift]` or `.swift-format` that count for the file: a finding is left out only where the formatter leaves the line breaks as they are.
+For `opening_brace`, `closure_parameter_position`, `function_name_whitespace` and `vertical_parameter_alignment` the formatter itself is asked, with the settings of `[fmt.swift]` or `.swift-format` that count for the file: a finding is left out only where the formatter leaves the line breaks as they are. The formatter also keeps a break after `func` that nothing needs, so the name of a function is put beside `func` first, and the finding is left out only when the formatter moves the name down again.
 
 | Rule                         | What swift-format writes                                                          |
 | ---------------------------- | --------------------------------------------------------------------------------- |

@@ -64,11 +64,18 @@ fn check_keyword(function: FunctionDeclSyntax<'_>, is_operator: bool, report: &m
         KEYWORD_REASON
     };
     report.at(end, reason);
+    let gap = end..name.start_position();
+    let has_comment = name.leading_trivia().iter().any(|piece| piece.is_comment());
     if has_newline(name.leading_trivia()) {
-        report.accept_from_formatter(end, Layout::Always);
+        let layout = if has_comment {
+            Layout::Kept
+        } else {
+            Layout::Wrapped
+        };
+        report.accept_from_formatter(end, layout(gap.clone()));
     }
-    if !name.leading_trivia().iter().any(|piece| piece.is_comment()) {
-        report.edit(end, end..name.start_position(), " ");
+    if !has_comment {
+        report.edit(end, gap, " ");
     }
 }
 
