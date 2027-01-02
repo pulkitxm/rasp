@@ -622,7 +622,7 @@ fn the_action_skips_only_the_pipeline_and_only_when_asked() {
     for step in steps {
         let name = step["name"].as_str().unwrap();
         let condition = step["if"].as_str().unwrap_or_default();
-        let is_of_the_run = condition.contains("inputs.run == 'true'");
+        let is_of_the_run = condition.contains("inputs.run != 'false'");
         let is_gated = condition.contains("steps.local.outputs.passed != 'true'");
         let needs_the_cache_step = condition.contains("steps.cache-dir.outputs.toolset != ''");
         assert_eq!(

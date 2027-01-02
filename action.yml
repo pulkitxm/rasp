@@ -97,6 +97,33 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Check the inputs
+      shell: bash
+      env:
+        RASP_INPUT_AUDIT: ${{ inputs.audit }}
+        RASP_INPUT_CACHE: ${{ inputs.cache }}
+        RASP_INPUT_DOCTOR: ${{ inputs.doctor }}
+        RASP_INPUT_RUN: ${{ inputs.run }}
+        RASP_INPUT_TRUST_LOCAL: ${{ inputs.trust-local }}
+      run: |
+        set -euo pipefail
+        wrong=0
+        check() {
+          name="$1" given="$2"
+          shift 2
+          for known in "" "$@"; do
+            if [ "$(printf '%s' "$given" | tr '[:upper:]' '[:lower:]')" = "$known" ]; then return 0; fi
+          done
+          echo "::error title=rasp::$name takes $(printf '%s, ' "$@" | sed 's/, $//; s/\(.*\), /\1 or /'), not \"${given//$'\n'/%0A}\""
+          wrong=1
+        }
+        check audit "$RASP_INPUT_AUDIT" true false
+        check cache "$RASP_INPUT_CACHE" true false
+        check doctor "$RASP_INPUT_DOCTOR" true false
+        check run "$RASP_INPUT_RUN" true false
+        check trust-local "$RASP_INPUT_TRUST_LOCAL" true same-os false
+        exit "$wrong"
+
     - name: Install rasp
       id: install
       shell: bash
@@ -210,7 +237,7 @@ runs:
 
     - name: Check that your GitHub App can be used
       id: app
-      if: (inputs.app-client-id != '' || inputs.app-private-key != '') && ((inputs.run == 'true' && steps.local.outputs.passed != 'true') || inputs.doctor == 'true' || inputs.audit == 'true')
+      if: (inputs.app-client-id != '' || inputs.app-private-key != '') && ((inputs.run != 'false' && steps.local.outputs.passed != 'true') || inputs.doctor == 'true' || inputs.audit == 'true')
       shell: bash
       env:
         APP_CLIENT_ID: ${{ inputs.app-client-id }}
@@ -233,7 +260,7 @@ runs:
 
     - name: Locate the rasp cache
       id: cache-dir
-      if: inputs.cache == 'true' && inputs.run == 'true' && steps.local.outputs.passed != 'true'
+      if: inputs.cache != 'false' && inputs.run != 'false' && steps.local.outputs.passed != 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
@@ -284,7 +311,7 @@ runs:
 
     - name: Restore the rasp cache
       id: cache-restore
-      if: inputs.cache == 'true' && inputs.run == 'true' && steps.local.outputs.passed != 'true'
+      if: inputs.cache != 'false' && inputs.run != 'false' && steps.local.outputs.passed != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -298,7 +325,7 @@ runs:
 
     - name: Restore the tools rasp downloaded
       id: tools-restore
-      if: inputs.cache == 'true' && inputs.run == 'true' && steps.cache-dir.outputs.toolset != ''
+      if: inputs.cache != 'false' && inputs.run != 'false' && steps.cache-dir.outputs.toolset != ''
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.cache-dir.outputs.tools }}
@@ -307,7 +334,7 @@ runs:
 
     - name: Create a GitHub App token for rasp run
       id: run-token
-      if: inputs.run == 'true' && steps.local.outputs.passed != 'true' && steps.app.outputs.ready == 'true'
+      if: inputs.run != 'false' && steps.local.outputs.passed != 'true' && steps.app.outputs.ready == 'true'
       continue-on-error: true
       uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
@@ -316,7 +343,7 @@ runs:
         permission-checks: write
 
     - name: rasp run ${{ inputs.pipeline }}
-      if: inputs.run == 'true' && steps.local.outputs.passed != 'true'
+      if: inputs.run != 'false' && steps.local.outputs.passed != 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
@@ -335,7 +362,7 @@ runs:
         rasp run "$RASP_PIPELINE" ${extra[@]+"${extra[@]}"}
 
     - name: Prepare the rasp cache for saving
-      if: ${{ !cancelled() && inputs.cache == 'true' && inputs.run == 'true' && steps.local.outputs.passed != 'true' && steps.cache-restore.outputs.cache-hit != 'true' }}
+      if: ${{ !cancelled() && inputs.cache != 'false' && inputs.run != 'false' && steps.local.outputs.passed != 'true' && steps.cache-restore.outputs.cache-hit != 'true' }}
       shell: bash
       env:
         RASP_TASKS: ${{ steps.cache-dir.outputs.tasks }}
@@ -345,7 +372,7 @@ runs:
 
     - name: List the tools rasp downloaded
       id: tools-list
-      if: ${{ !cancelled() && inputs.cache == 'true' && inputs.run == 'true' && steps.cache-dir.outputs.toolset != '' }}
+      if: ${{ !cancelled() && inputs.cache != 'false' && inputs.run != 'false' && steps.cache-dir.outputs.toolset != '' }}
       shell: bash
       env:
         RASP_TOOLS: ${{ steps.cache-dir.outputs.tools }}
@@ -370,7 +397,7 @@ runs:
         key: ${{ steps.tools-list.outputs.key }}
 
     - name: Save the rasp cache
-      if: ${{ !cancelled() && inputs.cache == 'true' && inputs.run == 'true' && steps.local.outputs.passed != 'true' && steps.cache-restore.outputs.cache-hit != 'true' }}
+      if: ${{ !cancelled() && inputs.cache != 'false' && inputs.run != 'false' && steps.local.outputs.passed != 'true' && steps.cache-restore.outputs.cache-hit != 'true' }}
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -412,7 +439,7 @@ runs:
 
     - name: Locate the rasp audit cache
       id: audit-cache-dir
-      if: ${{ !cancelled() && inputs.cache == 'true' && inputs.audit == 'true' }}
+      if: ${{ !cancelled() && inputs.cache != 'false' && inputs.audit == 'true' }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
@@ -451,7 +478,7 @@ runs:
 
     - name: Restore the browser of rasp audit
       id: audit-browser-restore
-      if: ${{ !cancelled() && inputs.cache == 'true' && inputs.audit == 'true' }}
+      if: ${{ !cancelled() && inputs.cache != 'false' && inputs.audit == 'true' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.audit-cache-dir.outputs.browsers }}
@@ -460,7 +487,7 @@ runs:
 
     - name: Restore the rasp audit cache
       id: audit-cache-restore
-      if: ${{ !cancelled() && inputs.cache == 'true' && inputs.audit == 'true' }}
+      if: ${{ !cancelled() && inputs.cache != 'false' && inputs.audit == 'true' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.audit-cache-dir.outputs.results }}
@@ -484,7 +511,7 @@ runs:
 
     - name: Name the browser of rasp audit
       id: audit-browser-kept
-      if: ${{ !cancelled() && inputs.cache == 'true' && inputs.audit == 'true' }}
+      if: ${{ !cancelled() && inputs.cache != 'false' && inputs.audit == 'true' }}
       shell: bash
       env:
         RASP_AUDIT_BROWSERS: ${{ steps.audit-cache-dir.outputs.browsers }}
@@ -507,7 +534,7 @@ runs:
         key: ${{ steps.audit-browser-kept.outputs.key }}
 
     - name: Save the rasp audit cache
-      if: ${{ !cancelled() && inputs.cache == 'true' && inputs.audit == 'true' && steps.audit-cache-restore.outputs.cache-hit != 'true' }}
+      if: ${{ !cancelled() && inputs.cache != 'false' && inputs.audit == 'true' && steps.audit-cache-restore.outputs.cache-hit != 'true' }}
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.audit-cache-dir.outputs.results }}

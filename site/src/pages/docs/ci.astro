@@ -652,6 +652,14 @@ const annotations = `::group::check failed
     </tbody>
   </table>
   <p>
+    <code>run</code>, <code>cache</code>, <code>doctor</code> and{" "}
+    <code>audit</code> take <code>true</code> or <code>false</code>, and{" "}
+    <code>trust-local</code> also <code>same-os</code>. Another word, such as{" "}
+    <code>yes</code>, fails the step instead of leaving the pipeline out. An
+    empty value, such as an input of a workflow that was not given, means the
+    default.
+  </p>
+  <p>
     The action has three outputs: <code>version</code>, the installed rasp
     version, <code>path</code>, the full path to the binary, and{" "}
     <code>passed-locally</code>, which is <code>true</code> when{" "}
