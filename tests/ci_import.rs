@@ -715,6 +715,39 @@ fn a_gitlab_file_is_read_the_way_gitlab_reads_it() {
 }
 
 #[test]
+fn what_a_gitlab_job_takes_from_a_file_elsewhere_is_named() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        ".gitlab-ci.yml",
+        "include:\n  - remote: https://ci.example.com/shared.yml\n.here:\n  extends: .base\n  script:\n    - echo here\nunit:\n  extends: .here\n  script:\n    - !reference [.here, script]\n    - !reference [.lint, script]\n    - git --version\n",
+    );
+    let out = ok(root, &["ci", "import"]);
+    let why = "is not in a file of this project";
+    for what in ["extends .base", "!reference [.lint, script]"] {
+        assert!(out.contains(&format!("unit / {what}: {why}")), "{out}");
+    }
+    assert!(!out.contains("[.here, script]"), "{out}");
+}
+
+#[test]
+fn variables_that_gitlab_rules_set_are_named() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        ".gitlab-ci.yml",
+        "workflow:\n  rules:\n    - if: $CI_COMMIT_TAG\n      variables:\n        KIND: tag\n    - when: always\nunit:\n  script:\n    - git --version $MODE\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n      variables:\n        MODE: --build-options\nplain:\n  script:\n    - git --version\n",
+    );
+    let out = ok(root, &["ci", "import"]);
+    let why = "runs here without the variables that its rules set on hosted CI";
+    assert!(out.contains(&format!("note: unit {why}")), "{out}");
+    assert!(!out.contains(&format!("plain {why}")), "{out}");
+    assert!(!out.contains("rules of the workflow"), "{out}");
+}
+
+#[test]
 fn a_job_outside_the_pipeline_is_written_and_can_be_run() {
     let dir = project(".");
     let root = dir.path();
