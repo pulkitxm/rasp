@@ -56,7 +56,7 @@ gh workflow run gate.yml -R pulkitxm/rasp
 
 The wide sweep (`.github/workflows/wide.yml`) runs it on every repository in `eval/repos.toml` after downloading their Go modules, crates, toolchains and RuboCop plugins; its known failures are in `eval/wide.toml`, where an entry has a `reason` that says why, and the `issue` that tracks it when there is one. The `tools`, `files` and `message` of an entry limit it to failures of these tools, about these files (`*` stands for any part of a path) or with that text, so that another failure in the same repository still shows. After a release, remove the entries whose findings the new release does not have either: the report lists them.
 
-The WinGet, Chocolatey, Snap, AUR and PPA jobs skip with a notice when their secret is not set. When the workflow is done, check that the release has all its assets and that `releases/latest` is the new tag.
+A job whose secret is not set fails and names it, and the other channels go on: set it and use "Re-run failed jobs". When the workflow is done, check that the release has all its assets and that `releases/latest` is the new tag.
 
 When a job fails, use "Re-run failed jobs". Each job skips what is published already, and the archives of a published release are never replaced, because npm, PyPI, WinGet, Chocolatey and Homebrew name their checksums. The first five crates that crates.io has never seen go up at once and each further one waits about 10 minutes, so the crates.io job of a release with 15 new crates takes about two hours. Do not re-run the image job of an older tag: it moves `:latest` back.
 
@@ -71,7 +71,7 @@ The same workflow checks both manifests against the release's `SHA256SUMS` and c
 - `rasp.rb` becomes `Formula/rasp.rb` in pulkitxm/homebrew-tap, committed as `Update the Rasp formula to X.Y.Z`.
 - `rasp.json` becomes `bucket/rasp.json` in pulkitxm/scoop-bucket, committed as `rasp: update to X.Y.Z`.
 
-Steps 6 and 7 write with the rasp-cli GitHub App, which must be installed on pulkitxm/rasp (contents, workflows and pull requests: write), pulkitxm/homebrew-tap and pulkitxm/scoop-bucket (contents: write), with its client ID in the `RASP_APP_CLIENT_ID` variable and its key in the `RASP_APP_PRIVATE_KEY` secret. The workflow stops when the tag is not the latest release. Where the app cannot write, the job warns and changes nothing, and the release goes on: install the app and run the workflow again, which leaves alone what is already current and the branch of a pin pull request that is already open, or make the change by hand.
+Steps 6 and 7 write with the rasp-cli GitHub App, which must be installed on pulkitxm/rasp (contents, workflows and pull requests: write), pulkitxm/homebrew-tap and pulkitxm/scoop-bucket (contents: write), with its client ID in the `RASP_APP_CLIENT_ID` variable and its key in the `RASP_APP_PRIVATE_KEY` secret. The workflow stops when the tag is not the latest release. Where the app cannot write, the job changes nothing and fails, and the other channels go on: install the app and run the workflow again, which leaves alone what is already current and the branch of a pin pull request that is already open, or make the change by hand.
 
 ```sh
 gh workflow run release-follow-up.yml -R pulkitxm/rasp -f tag=vX.Y.Z
@@ -131,7 +131,7 @@ The workflows write to GitHub as `rasp-cli[bot]`. CI and the GitHub identity wor
 
 In the app's own settings give it these repository permissions: actions, checks, contents, issues, pull requests and workflows, all read and write. Then [install rasp-cli](https://github.com/apps/rasp-cli/installations/new) on pulkitxm/rasp, pulkitxm/homebrew-tap and pulkitxm/scoop-bucket. A permission added later also has to be accepted on the installation.
 
-When the app is missing, suspended or lacks a permission, a job does not fail: it writes with its `GITHUB_TOKEN` as `github-actions[bot]`, or leaves out what that token cannot do, and a warning annotation and the job summary say why. To see which identity writes right now, run the GitHub identity workflow, which posts a comment on a test issue, reads back its author and deletes it, then runs the action and reads back who created its check run. It asks only for checks and issues write on this repository, so it does not show whether the tap, the bucket or the other permissions are in place:
+When the app is missing, suspended or lacks a permission, most jobs do not fail: each writes with its `GITHUB_TOKEN` as `github-actions[bot]`, or leaves out what that token cannot do, and a warning annotation and the job summary say why. Only the jobs for the tap, the bucket and the pin pull request fail, because nothing else can write there. To see which identity writes right now, run the GitHub identity workflow, which posts a comment on a test issue, reads back its author and deletes it, then runs the action and reads back who created its check run. It asks only for checks and issues write on this repository, so it does not show whether the tap, the bucket or the other permissions are in place:
 
 ```sh
 gh workflow run identity.yml -R pulkitxm/rasp
