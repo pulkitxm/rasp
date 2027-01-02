@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result};
 use serde_json::{Value as Json, json};
 use toml::{Table, Value};
 
-use super::format::{has_files, with_extensions};
+use super::format::{extended_below, has_files, with_extensions};
 use super::globs::{TAKEN_BACK, of_biome, takes_back};
 use super::native::{self, Natives};
 use super::own::{Move, Proof};
@@ -360,6 +360,7 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
     for note in notes {
         source.lost("extends", note);
     }
+    extended_below(files, name, &mut source);
     let own = config.get("overrides").and_then(Json::as_array);
     let places = ["files", "linter", "assist"]
         .iter()

@@ -103,6 +103,7 @@ fn of_biome(files: &Files, name: &str, config: &Json, notes: Vec<String>) -> Res
     for note in notes {
         source.lost("extends", note);
     }
+    extended_below(files, name, &mut source);
     let own = config.get("overrides").and_then(Json::as_array);
     let places = ["files", "formatter"]
         .iter()
@@ -145,6 +146,28 @@ fn of_biome(files: &Files, name: &str, config: &Json, notes: Vec<String>) -> Res
         source.removal = Some(Removal::Files(done));
     }
     Ok(moved(source, table, proof))
+}
+
+pub(super) fn extended_below(files: &Files, name: &str, source: &mut Source) {
+    let root = dunce::canonicalize(files.path(name)).ok();
+    let below =
+        with_names(files, BIOME).filter(|path| path.parent() != Some(files.path("").as_path()));
+    for path in below {
+        let text = crate::engine::read_text(&path).unwrap_or_default();
+        let config = crate::deep_json::from_str::<Json>(&text).unwrap_or_default();
+        let extends = config.get("extends").unwrap_or(&Json::Null);
+        let listed = extends.as_array().into_iter().flatten().chain([extends]);
+        let folder = path.parent().unwrap_or(&path);
+        let is_needed = listed.filter_map(Json::as_str).any(|one| {
+            one == "//" || (root.is_some() && dunce::canonicalize(folder.join(one)).ok() == root)
+        });
+        if is_needed {
+            source.lost(
+                format!("what {} takes from {name}", files.shown(&path)),
+                "it extends this file, so write the settings of that folder into a rasp.toml there first",
+            );
+        }
+    }
 }
 
 fn with_ignored(mut source: Source, ignore: Source) -> Source {
@@ -211,6 +234,16 @@ fn prettier_config(files: &Files) -> Result<Option<(String, Removal, Json)>> {
 
 pub(super) fn has_files(files: &Files, extensions: &[&str]) -> bool {
     with_extensions(files, extensions).next().is_some()
+}
+
+fn with_names(files: &Files, names: &[&str]) -> impl Iterator<Item = PathBuf> {
+    crate::engine::walk(std::slice::from_ref(&files.top), true)
+        .into_iter()
+        .filter(|entry| {
+            let name = entry.path.file_name().and_then(|it| it.to_str());
+            !entry.is_dir && name.is_some_and(|it| names.contains(&it))
+        })
+        .map(|entry| entry.path)
 }
 
 pub(super) fn with_extensions(files: &Files, extensions: &[&str]) -> impl Iterator<Item = PathBuf> {
