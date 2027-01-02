@@ -861,3 +861,18 @@ fn the_element_for_a_role_is_named() {
     let told = "Use <nav> in place of the role \"navigation\".";
     assert!(run.stdout.contains(told), "{}", run.both());
 }
+
+#[test]
+fn a_target_of_a_link_needs_no_address() {
+    nothing_found(
+        "html-valid-anchor",
+        &["<a name=\"top\"></a>\n", "<a id=\"top\"></a>\n"],
+    );
+    each_found(
+        "html-valid-anchor",
+        &[
+            ("<a id=\"top\">Tea</a>\n", "1:1"),
+            ("<a href=\"#\">Tea</a>\n", "1:4"),
+        ],
+    );
+}
