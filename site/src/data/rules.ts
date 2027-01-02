@@ -490,7 +490,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "css-duplicate-properties": {
     flags: [
-      "A property that one block sets twice. Only the last value counts. A value for older browsers before a newer one is not reported.",
+      "A property that one block sets twice. Only the last value counts. A value for older browsers before a newer one, such as `100vh` before `100dvh`, is not reported. The other way round it is.",
     ],
     example: {
       path: "app.css",
@@ -507,7 +507,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "css-duplicate-selectors": {
     flags: [
-      "The same selector twice in the same place of one file, such as the same `@media`, so the styles of one element are in two parts.",
+      "The same selector twice in the same place of one file, such as the same `@media`, so the styles of one element are in two parts. A nested rule that stands for more than 512 selectors is not compared.",
     ],
     example: {
       path: "app.css",
@@ -770,7 +770,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "css-unknown-media-feature-name": {
     flags: [
-      "Media features that are not part of CSS. The query never matches.",
+      "Media features that are not part of CSS. The query never matches. Names with `-webkit-` are not checked.",
     ],
     example: {
       path: "app.css",
@@ -1233,7 +1233,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "html-label-without-control": {
     flags: [
-      "`<label>` elements without text, or without a form control that they belong to.",
+      "`<label>` elements without text, or without a form control that they belong to. A label with template tags such as `{{ }}` is not checked, because the control can come from them.",
     ],
     example: {
       path: "page.html",
@@ -1552,7 +1552,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     ],
   },
   "html-valid-lang": {
-    flags: ["Values of `lang` that are not a language tag."],
+    flags: ["Values of `lang` that are not a language tag. A language with a code of two letters needs that one, so `eng` is reported. Names of variants are not checked."],
     example: {
       path: "page.html",
       code: '<html lang="lorem"><body>Tea</body></html>',
