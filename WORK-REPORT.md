@@ -79,6 +79,12 @@ The one test run is tornado, which compares a stored copy of the text of its own
 | typos | 8906 | 3437, in generated and copied files | 0 |
 | knip | 1014 | 482 | 32 |
 
+**Config moves** (`rasp config migrate` on 118 public projects, with `fmt`, `lint`, `spell`, `deadcode` and `check` before and after):
+
+- 92 of the first 116 move. The other 24 end with exit 2, because their ESLint config loads a package that is not installed; the message says so, and no file changes.
+- A dry run writes nothing, and a second run never changes a file again.
+- In 55 projects a command finds something else afterwards: the formatter in 40 and the linter in 37 (a deleted `.prettierrc` that is no longer formatted, rules that oxlint does not have, rules that find more). The command names the reason in each kind that was looked at; faults 3 to 9, 11, 12, 14, 15, 17, 19 and 20 come from the ones where it did not.
+
 **3. Against the cache** (`eval/local_ci.py`, 137 public projects, `site/src/data/local-ci.json`; published before: 92 projects):
 
 - All 307 tasks end with the exit code that they have without rasp, 145 of them failing ones.
