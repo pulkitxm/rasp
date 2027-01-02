@@ -1010,12 +1010,13 @@ const KEPT_ELEMENTS: &[(&str, &str)] = &[
 ];
 
 fn kept_elements(text: &str, can_close_itself: bool) -> Vec<Range<usize>> {
+    let find = |text: &str, mark: &str| memchr::memmem::find(text.as_bytes(), mark.as_bytes());
     let lower = text.to_ascii_lowercase();
     let mut left = 2 * lower.len();
     let mut found = Vec::new();
     for (open, close) in KEPT_ELEMENTS {
         let mut from = 0;
-        while let Some(at) = lower.get(from..).and_then(|rest| rest.find(open)) {
+        while let Some(at) = lower.get(from..).and_then(|rest| find(rest, open)) {
             let start = from + at;
             from = start + open.len();
             let rest = lower.get(from..).unwrap_or("");
@@ -1036,13 +1037,13 @@ fn kept_elements(text: &str, can_close_itself: bool) -> Vec<Range<usize>> {
                 let after = lower.get(*end..).unwrap_or("");
                 !close.starts_with('<') || after.trim_ascii_start().starts_with('>')
             };
-            let ends = rest.match_indices(close);
-            let mut ends = ends.map(|(at, _)| from + at + close.len());
+            let ends = memchr::memmem::find_iter(rest.as_bytes(), close);
+            let mut ends = ends.map(|at| from + at + close.len());
             from = ends.find(is_whole).unwrap_or(text.len());
             found.push(start..from);
         }
     }
-    if lower.contains("xml:space") {
+    if find(&lower, "xml:space").is_some() {
         let kept = KEPT_SPACE.iter().flat_map(|re| re.find_iter(text));
         found.extend(kept.map(|found| found.range()));
     }

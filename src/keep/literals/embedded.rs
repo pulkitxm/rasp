@@ -207,7 +207,7 @@ impl<'a> Marks<'a> {
         let places = self
             .known
             .entry(mark)
-            .or_insert_with(|| text.match_indices(mark).map(|(at, _)| at).collect());
+            .or_insert_with(|| memchr::memmem::find_iter(text.as_bytes(), mark).collect());
         let next = places.partition_point(|at| *at < from);
         places.get(next).copied()
     }
