@@ -61,7 +61,8 @@ const READ_TOGETHER: [(Kind, &[Kind]); 11] = [
 
 const CHECKED_ONE_BY_ONE: [&str; 4] = [".py", ".pyi", ".ipynb", ".json"];
 const NAMES_OF_PYTHON: Kind = &[".py", ".pyi"];
-const SETTINGS_THAT_NAME_FILES: [&str; 22] = [
+const SETTINGS_THAT_NAME_FILES: [&str; 24] = [
+    ".biome.json",
     ".clang-tidy",
     ".eslintrc",
     ".oxfmtrc",
@@ -74,10 +75,11 @@ const SETTINGS_THAT_NAME_FILES: [&str; 22] = [
     "analysis_options.yaml",
     "biome.json",
     "jsconfig",
-    "mago.toml",
+    "mago.",
     "oxfmt.config.",
     "oxlint.config.",
     "package.json",
+    "package.yaml",
     "prettier.config.",
     "pyproject.toml",
     "rasp.toml",
@@ -411,6 +413,10 @@ fn text_that_names_files(path: &Path) -> Option<String> {
         let package: serde_json::Value = serde_json::from_str(&text).ok()?;
         return Some(package.get("prettier")?.to_string());
     }
+    if name == "package.yaml" {
+        let package: serde_json::Value = serde_yaml_ng::from_str(&text).ok()?;
+        return Some(package.get("prettier")?.to_string());
+    }
     if crate::config::names_a_file(path.file_name()?) {
         let config: toml::Table = text.parse().ok()?;
         let javascript = config.get("lint")?.get("javascript")?;
@@ -425,6 +431,65 @@ fn text_that_names_files(path: &Path) -> Option<String> {
         return Some(config.get("extends")?.to_string());
     }
     Some(text)
+}
+
+fn imported(script: &str) -> Vec<String> {
+    let mut before = "";
+    script
+        .split(['"', '\'', '`'])
+        .filter(|piece| {
+            let start = std::mem::replace(&mut before, *piece).trim_end();
+            ["from", "import", "("]
+                .iter()
+                .any(|word| start.ends_with(word))
+        })
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+fn inherited_by(file: &Path, text: &str) -> Vec<String> {
+    use serde_json::Value;
+
+    if is_of(&file.to_string_lossy(), SCRIPTS) {
+        return imported(text);
+    }
+    let parsed = crate::lenient_json::parse(text)
+        .or_else(|| toml::from_str(text).ok())
+        .or_else(|| serde_yaml_ng::from_str(text).ok());
+    let config: Value = parsed.unwrap_or_default();
+    let named = if config.is_object() {
+        ["extend", "extends", "inherit_from"]
+            .iter()
+            .find_map(|key| config.get(key))
+    } else {
+        Some(&config)
+    };
+    match named {
+        Some(Value::String(name)) => vec![name.clone()],
+        Some(Value::Array(names)) => names
+            .iter()
+            .filter_map(|name| name.as_str().map(ToOwned::to_owned))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn is_of_mago(file: &Path) -> bool {
+    let name = file.file_name().unwrap_or_default();
+    name.to_string_lossy().starts_with("mago.")
+}
+
+fn in_a_package(file: &Path, name: &str) -> Option<PathBuf> {
+    let own = file.file_name().unwrap_or_default().to_string_lossy();
+    let is_for_scripts = own.starts_with("tsconfig") || own.starts_with("jsconfig");
+    let endings: &[&str] = if is_for_scripts {
+        &["/tsconfig.json", ".json", ""]
+    } else {
+        &[""]
+    };
+    endings
+        .iter()
+        .find_map(|end| crate::fmt::config_of_a_package(file, &format!("{name}{end}")))
 }
 
 fn config_at(folder: &Path, name: &str) -> Option<PathBuf> {
@@ -474,14 +539,24 @@ pub(super) fn named_by_settings(mut left: Vec<PathBuf>) -> Vec<PathBuf> {
             continue;
         };
         let is_end = |c: char| c.is_whitespace() || "\"'`,()[]{}<>=".contains(c);
+        let mut inherited = inherited_by(&file, &text);
+        if is_of_mago(&file) {
+            let folders = inherited.clone();
+            inherited.extend(folders.iter().flat_map(|folder| {
+                ["toml", "yaml", "yml", "json"].map(|end| format!("{folder}/mago.{end}"))
+            }));
+        }
         let names: BTreeSet<&str> = text
             .split(['"', '\'', '`', '\n'])
             .chain(text.split(is_end))
             .filter(|name| name.contains(['/', '.']) && !name.contains('*'))
+            .chain(inherited.iter().map(String::as_str))
             .collect();
-        let paths = names.into_iter().filter_map(|name| {
-            config_at(folder, name).or_else(|| crate::fmt::config_of_a_package(&file, name))
-        });
+        let packages = inherited.iter().filter_map(|name| in_a_package(&file, name));
+        let paths = names
+            .into_iter()
+            .filter_map(|name| config_at(folder, name))
+            .chain(packages);
         for path in paths.chain(inherited_like(&file, folder, &text)) {
             if found.insert(path.clone()) {
                 left.push(path);
