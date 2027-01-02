@@ -27,6 +27,9 @@ fn behind_blanks(script: &Script<'_>, from: usize) -> usize {
 }
 
 pub(super) const CHECKS: &[Check] = &[
+    source(&[error(1018)], crate::blanks::named),
+    script(&[error(2127)], patterns::without_subshell),
+    script(&[error(2265), warning(2266)], lists::lost_halves),
     source(
         &[
             info(1009),

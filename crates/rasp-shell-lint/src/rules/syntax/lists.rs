@@ -75,9 +75,107 @@ fn is_test(script: &Script<'_>, stmt: Id) -> bool {
                 .is_some_and(|call| call.is(&["[", "test"])))
 }
 
+pub(super) fn lost_halves(script: &Script<'_>, found: &mut Found) {
+    for (id, stmt) in script.stmts() {
+        if let Some(Command::Binary(binary)) = &stmt.cmd
+            && binary.op == Token::Or
+        {
+            let left = child(script, id, Role::Left).map(|left| last(script, left, is_pipe));
+            let right = child(script, id, Role::Right).filter(|right| !script.is_negated(*right));
+            if [left, right]
+                .into_iter()
+                .flatten()
+                .any(|side| runs_test(script, side))
+            {
+                let at = offset(binary.op_pos);
+                found.add(
+                    2266,
+                    (at, at + 1),
+                    "a test prints nothing for a pipe to read, write || to run the next command when the test fails",
+                );
+            }
+        }
+        if stmt.background {
+            let last = last(script, id, |_| true);
+            if !script.is_negated(last) && runs_test(script, last) {
+                let at = offset(stmt.semicolon);
+                found.add(
+                    2265,
+                    (at, at + 1),
+                    "a single & runs this test in the background and drops its result, write && to run the next command when the test holds",
+                );
+            }
+        }
+    }
+}
+
+const fn is_pipe(op: Token) -> bool {
+    matches!(op, Token::Or | Token::OrAnd)
+}
+
+fn child(script: &Script<'_>, stmt: Id, role: Role) -> Option<Id> {
+    let command = script.tree.children(stmt).find(|id| {
+        matches!(
+            script.tree.node(*id),
+            Some(Node::Command(Command::Binary(_)))
+        )
+    })?;
+    let mut sides = script.tree.children(command);
+    sides.find(|id| script.tree.role(*id) == role)
+}
+
+fn last(script: &Script<'_>, stmt: Id, joins: fn(Token) -> bool) -> Id {
+    let mut last = stmt;
+    while let Some(Node::Stmt(node)) = script.tree.node(last)
+        && matches!(&node.cmd, Some(Command::Binary(binary)) if joins(binary.op))
+        && let Some(right) = child(script, last, Role::Right)
+    {
+        last = right;
+    }
+    last
+}
+
+fn runs_test(script: &Script<'_>, stmt: Id) -> bool {
+    let Some(Node::Stmt(node)) = script.tree.node(stmt) else {
+        return false;
+    };
+    match &node.cmd {
+        Some(Command::Test(_)) => true,
+        Some(Command::Call(call)) => script.call_of(stmt).is_some_and(|known| {
+            known.is(&["test"]) || known.is(&["["]) && known.at == 0 && call.assigns.is_empty()
+        }),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::testing::places;
+
+    #[test]
+    fn a_half_written_list_behind_a_test_is_named() {
+        for (code, text, place) in [
+            (2266, "[ \"$a\" ] | b", "1:10-1:11"),
+            (2266, "b | c | [[ $a ]]", "1:7-1:8"),
+            (2266, "! test \"$a\" | b", "1:13-1:14"),
+            (2265, "[ \"$a\" ] & b", "1:10-1:11"),
+            (2265, "b && [[ $a ]] &", "1:15-1:16"),
+        ] {
+            assert_eq!(places(code, "bash", text), [place], "{text}");
+        }
+        for text in [
+            "[ \"$a\" ] |& b",
+            "b | ! [ \"$a\" ]",
+            "(( a )) | b",
+            "{ [ \"$a\" ]; } | b",
+            "[ \"$a\" ] && b &",
+            "! [ \"$a\" ] &",
+            "b & [ \"$a\" ]",
+        ] {
+            assert_eq!(places(2266, "bash", text), [""; 0], "{text}");
+            assert_eq!(places(2265, "bash", text), [""; 0], "{text}");
+        }
+    }
 
     #[test]
     fn a_list_is_no_if() {
