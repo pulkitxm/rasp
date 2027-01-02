@@ -57,9 +57,7 @@
     },
     "sql": {
       "$ref": "#/$defs/SqlConfig",
-      "default": {
-        "dialect": null
-      }
+      "default": {}
     },
     "hooks": {
       "type": "object",
@@ -2629,7 +2627,6 @@
             "string",
             "null"
           ],
-          "default": null,
           "enum": [
             "ansi",
             "athena",
