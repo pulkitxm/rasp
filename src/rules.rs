@@ -1901,10 +1901,21 @@ pub(crate) fn todo_comments(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     for comment in comments::every::of_code(ctx) {
-        if let Some(found) = re.find(&comment.body) {
+        let text = ctx.text.get(comment.start..comment.end).unwrap_or("");
+        let mut last_line = None;
+        for found in re.find_iter(text) {
+            let before = text.get(..found.start()).unwrap_or("");
+            let line = memchr::memrchr(b'\n', before.as_bytes());
+            if last_line == Some(line) {
+                continue;
+            }
+            last_line = Some(line);
+            let at = line.map_or(0, |_| found.start());
+            let rest = text.get(found.start()..).unwrap_or("");
+            let end = found.start() + rest.lines().next().unwrap_or("").len();
             out.push(Finding::new(
-                comment.start,
-                comment.end,
+                comment.start + at,
+                comment.start + end,
                 format!("{} marker", found.as_str()),
             ));
         }
