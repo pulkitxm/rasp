@@ -1,4 +1,4 @@
-State: in progress (13:03), numbers marked with @@ follow.
+State: in progress (13:12), numbers marked with @@ follow.
 
 # Check of the JavaScript and TypeScript rules copied from Biome, and of the comment rules
 
@@ -26,8 +26,6 @@ file is named in the commit.
    `useStrictMode` found nothing.
 4. The help beside a finding was made from the changed characters
    ("Replace `__` with `import.meta.`"). It is now a sentence.
-5. Columns in a line with letters outside ASCII counted bytes. They count characters now, in
-   every JavaScript and TypeScript finding of `rasp lint`, as the SARIF report always said.
 
 **In single rules of the 35**: `noFlatMapIdentity`, `noGlobalDirnameFilename`,
 `noProcessGlobal`, `noStringCaseMismatch`, `noSuspiciousSemicolonInJsx`, `noSvgWithoutTitle`, `noThisInStatic`,
@@ -176,6 +174,12 @@ A file of 336 KB with 488 findings took 7.4 s with `--fix` before and takes 5.9 
 - `<!--` and `-->`, which old scripts can use as comments, are not found by `no-comments`.
 - A report can offer a repair that `--fix` then leaves alone, because it is checked only when
   it is written.
+- **Columns count bytes, not characters**, in every JavaScript and TypeScript finding, so after
+  letters outside ASCII the column and the mark under the code are too far right. Biome and
+  ESLint count characters. A repair was written and worked, but `tests/lint_positions.rs` and
+  `tests/lint_json_labels.rs` fix the counting in bytes on purpose, and it touches every
+  rule of oxlint. So it was taken out again: whoever owns these tests has to decide. The
+  comparison in the table was made with counted characters, and no column differed then.
 - `end_line` is the line of the start also for a finding over several lines, as before.
 
 ## For the release notes
@@ -185,6 +189,4 @@ A file of 336 KB with 488 findings took 7.4 s with `--fix` before and takes 5.9 
   fewer of `noRedundantUseStrict` and `noGlobalDirnameFilename`.
 - No repair of a copied rule loses a comment or breaks the syntax any more, and many that
   changed what the code does are left to you.
-- Columns of `rasp lint` in JavaScript and TypeScript count characters. Only lines with
-  letters outside ASCII change.
 - `no-comments` and `todo-comments` find a comment after U+2028 and U+2029.
