@@ -295,6 +295,35 @@ fn a_secret_is_found_by_its_form_and_by_its_entropy() {
 }
 
 #[test]
+fn only_the_additional_asterisks_of_a_comment_are_removed() {
+    for (before, after) in [
+        (
+            "/**\n\u{a0}** Shop\n */\nexport {};\n",
+            "/**\n\u{a0}* Shop\n */\nexport {};\n",
+        ),
+        (
+            "/**\n    ** Shop\n */\nexport {};\n",
+            "/**\n    * Shop\n */\nexport {};\n",
+        ),
+        (
+            "/**\n ** **Shop** open\n */\nexport {};\n",
+            "/**\n * **Shop** open\n */\nexport {};\n",
+        ),
+        ("/** ** */\nexport {};\n", "/** */\nexport {};\n"),
+        (
+            "/**\n * The price:\n count * price\n 5 * 3\n */\nexport {};\n",
+            "/**\n * The price:\n count * price\n 5 * 3\n */\nexport {};\n",
+        ),
+    ] {
+        let repo = Repo::new("useSingleJsDocAsterisk", "");
+        repo.write("a.js", before);
+        let output = repo.lint(&["--fix", "--fix-suggestions"]);
+        assert_eq!(repo.read("a.js"), after);
+        assert!(output.status.success(), "{before}");
+    }
+}
+
+#[test]
 fn a_deprecated_export_is_found_through_every_way_a_package_exports_it() {
     let repo = Repo::new("noDeprecatedImports", "");
     for (name, text) in [
