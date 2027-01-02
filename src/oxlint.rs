@@ -1,10 +1,10 @@
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{BufWriter, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{ExitCode, Termination};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context as _, Result};
 use oxlint::cli::{
@@ -12,7 +12,7 @@ use oxlint::cli::{
     read_own_configs_with, skip_files_with, skip_folders_with, skip_walked_files_with,
 };
 
-use crate::diagnostic::Fix;
+use crate::diagnostic::{Fix, LineIndex};
 use crate::fmt::depth;
 use crate::lsp::details::{self, Repair};
 use crate::style::{Painted, plural};
@@ -240,6 +240,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     let left_out = Arc::default();
     let result = lenient(command, &left_out).run(&mut stdout, &mut stderr);
     stdout.flush()?;
+    tell_refused_by_biome();
     if let Some(left_out) = left_out.get() {
         let left_out = incomplete(left_out);
         writeln!(
@@ -333,6 +334,7 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
     let left_out: Arc<OnceLock<LeftOut>> = Arc::default();
     let result = until_settled(&command, &left_out, &mut stdout, &mut stderr)?;
     stderr.flush()?;
+    tell_refused_by_biome();
     if could_not_run(&result) {
         anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&stdout).trim());
     }
@@ -410,6 +412,35 @@ fn guard() {
     });
 }
 
+static REFUSED_BY_BIOME: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
+
+fn refused_by_biome() -> std::sync::MutexGuard<'static, BTreeMap<PathBuf, String>> {
+    REFUSED_BY_BIOME
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+fn note_refused_by_biome(path: &Path, start: usize, reason: &str) {
+    if refused_by_biome().contains_key(path) {
+        return;
+    }
+    let text = rasp_write::read(path).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
+    let (line, column) = LineIndex::new(&text).position(&text, start);
+    let what = crate::skipped::NOT_BY_BIOME;
+    let reason = format!("{what}: Biome cannot read line {line}, column {column}: {reason}");
+    _ = refused_by_biome()
+        .entry(path.to_path_buf())
+        .or_insert(reason);
+}
+
+fn tell_refused_by_biome() {
+    let refused = std::mem::take(&mut *refused_by_biome());
+    for (path, reason) in refused {
+        crate::skipped::report(&path, &reason);
+    }
+}
+
 pub(crate) fn can_read_types(root: &Path) -> bool {
     oxc_linter::try_find_tsgolint_executable(root).is_ok()
 }
@@ -421,6 +452,7 @@ pub(crate) fn read_html() {
 fn runner(command: LintCommand) -> CliRunner {
     guard();
     oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
+    oxc_linter::on_refused_by_biome(note_refused_by_biome);
     CliRunner::new(command, None)
 }
 

@@ -3406,6 +3406,7 @@ fn lint_with(
     if let Some(mut script) = script
         && pick_scripts(&setup, only.as_ref(), &mut script)
     {
+        let known = crate::skipped::reported(&setup.root);
         codes.push(if std::env::var_os(LINT_JSON).is_some() {
             script.accept_no_files();
             crash::once("oxlint", || said_as_json(&setup, script))?
@@ -3419,6 +3420,14 @@ fn lint_with(
             } else {
                 code
             }
+        });
+        let mut partly = crate::skipped::reported(&setup.root);
+        partly.retain(|file| !known.contains(file));
+        let has_failed = codes.iter().any(|code| *code != 0);
+        codes.push(if setup.refuses(&partly, has_failed)? {
+            2
+        } else {
+            0
         });
     }
     if let Some(first) = ruff {

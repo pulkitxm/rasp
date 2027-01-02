@@ -164,6 +164,10 @@ impl<'a> LintContext<'a> {
         &self.parent.file_path
     }
 
+    pub fn start_of_script(&self) -> usize {
+        self.parent.current_sub_host().source_text_offset as usize
+    }
+
     /// Extension of the file currently being linted, without the leading dot.
     #[inline]
     pub fn file_extension(&self) -> Option<&OsStr> {
