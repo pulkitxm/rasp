@@ -43,6 +43,17 @@ Everything else of the 44 commits of `origin/release-0.1.11` is in the base: 19 
 | Every task walks its folder again and looks for manifests and for files that choose a SQL dialect in all names                                                                                       | plan, run warm, watch                             | tasks that are keyed in a row share the list, until a task starts, runs beside or ends |
 | Every list in rasp.toml is compared with all names of tables, by splitting each name                                                                                                                 | every command in a project with a large rasp.toml | only names below the same top table are compared                                       |
 
+### Can the shared list of a folder be old?
+
+Read for every order of events, for the order `wrong-cached-by-timing`. A list lives in `Hashes.listed`, for one folder, within one run; the daemon and watch keep none.
+
+- **A task starts:** `forget_the_list` in `start`. **A task ends:** `clear` in `complete_all`, before any key after a run.
+- **Anything runs beside:** `key` and `key_with` drop the list first, so it never serves two keys then.
+- **A result is put back and writes files, or fails half way:** `clear` in `cached`.
+- **An editor or git adds a file between two keys while nothing runs:** the second key does not count it. The task then starts, the key after the run lists again, differs, and the result is not stored. When the file is gone again before the end, the marks of the folders tell, because they were taken with the list and not later. A hit in this moment is the answer for the state at the start of the row. That was so before: `fresh` shares whole answers for the same inputs for just as long.
+
+This is reasoning and one unit test, not a long random run. The random test of that order should have several tasks in one folder with different inputs.
+
 ### Instructions of every command
 
 | Command          | main        | Now            | 8274f3c7 against main | Now against main |
