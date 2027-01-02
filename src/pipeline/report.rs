@@ -7,7 +7,7 @@ use serde_json::json;
 use super::graph::Graph;
 use super::{Outcome, Status};
 use crate::diagnostic::{Diagnostic, Severity};
-use crate::engine::ToolFailure;
+use crate::engine::{Problem, ToolFailure};
 use crate::output::{diagnostic_line, gitlab_value, sarif_value, xml_escape};
 use crate::style::duration;
 
@@ -50,8 +50,34 @@ fn diagnostics(outcomes: &[Outcome]) -> Vec<Diagnostic> {
     all
 }
 
+fn names_its_failure(outcome: &Outcome) -> bool {
+    let is_error = |d: &Diagnostic| d.severity == Severity::Error;
+    outcome.diagnostics.iter().any(is_error)
+        || outcome
+            .failed
+            .iter()
+            .any(|failure| !failure.problem.is_only_a_warning())
+}
+
+fn ending(outcome: &Outcome) -> String {
+    outcome.code.map_or_else(
+        || format!("`{}` did not finish", outcome.command),
+        |code| format!("`{}` exited with {code}", outcome.command),
+    )
+}
+
 fn failed(outcomes: &[Outcome]) -> Vec<ToolFailure> {
-    outcomes.iter().flat_map(|o| o.failed.clone()).collect()
+    let unnamed = |outcome: &Outcome| {
+        (outcome.status == Status::Failed && !names_its_failure(outcome)).then(|| ToolFailure {
+            tool: outcome.id.clone(),
+            problem: Problem::Failed,
+            message: format!("task {} failed: {}", outcome.id, ending(outcome)),
+        })
+    };
+    outcomes
+        .iter()
+        .flat_map(|outcome| outcome.failed.iter().cloned().chain(unnamed(outcome)))
+        .collect()
 }
 
 pub(crate) fn render(
@@ -132,10 +158,9 @@ fn junit(graph: &Graph, outcomes: &[Outcome], elapsed: Duration) -> String {
                     .iter()
                     .filter(|d| d.severity == Severity::Error)
                     .count();
-                let message = match (errors, outcome.code) {
-                    (0, Some(code)) => format!("`{}` exited with {code}", outcome.command),
-                    (0, None) => format!("`{}` did not finish", outcome.command),
-                    (n, _) => format!("{n} errors from `{}`", outcome.command),
+                let message = match errors {
+                    0 => ending(outcome),
+                    n => format!("{n} errors from `{}`", outcome.command),
                 };
                 let mut body = findings.join("\n");
                 if !outcome.log.trim().is_empty() {

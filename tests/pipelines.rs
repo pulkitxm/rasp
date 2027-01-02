@@ -822,6 +822,42 @@ fn a_tool_that_could_not_run_is_in_the_gitlab_report() {
 }
 
 #[test]
+fn a_command_that_failed_is_in_the_sarif_and_the_gitlab_report() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"exit 3\"\n\n[tasks.fine]\nrun = \"exit 0\"\n",
+    );
+    for (task, failures) in [("unit", 1), ("fine", 0)] {
+        let args = [
+            "run",
+            task,
+            "--report",
+            "gitlab=gl.json",
+            "--report",
+            "sarif=out.sarif",
+        ];
+        let out = rasp(root, &args);
+        let said = text(&out.stdout);
+        assert_eq!(out.status.code(), Some(failures), "{said}");
+        let gitlab: Value = serde_json::from_str(&read(root, "gl.json")).unwrap();
+        let sarif: Value = serde_json::from_str(&read(root, "out.sarif")).unwrap();
+        let invocation = &sarif["runs"][0]["invocations"][0];
+        assert_eq!(invocation["executionSuccessful"], failures == 0, "{sarif}");
+        let why = "task unit failed: `exit 3` exited with 3";
+        if failures == 0 {
+            assert_eq!(gitlab, serde_json::json!([]));
+        } else {
+            assert_eq!(gitlab[0]["description"], why, "{gitlab}");
+            let told = &invocation["toolExecutionNotifications"][0]["message"]["text"];
+            assert_eq!(told, why, "{sarif}");
+        }
+    }
+}
+
+#[test]
 fn init_writes_a_github_workflow() {
     let dir = repo();
     let root = dir.path();
