@@ -485,3 +485,37 @@ fn white_space_before_the_equals_sign_does_not_hide_a_style() {
         assert_eq!(ids(&run), ["css-unknown-unit"], "{space:?}{}", run.both());
     }
 }
+
+#[test]
+fn fix_changes_nothing_that_a_rule_of_biome_only_suggests() {
+    let page = "<marquee>Sale: <a href=\"/sale\">30% off</a></marquee>\n<button type=\"button\" accesskey=\"s\" aria-labell=\"Save\">S</button>\n<h2 role=\"button\" tabindex=\"3\">Prices</h2>\n";
+    let style = "a {\n  color: red !important;\n}\n";
+    let rules = [
+        "html-distracting-elements",
+        "html-access-key",
+        "html-valid-aria-props",
+        "html-noninteractive-element-to-interactive-role",
+        "html-positive-tabindex",
+        "css-important-styles",
+    ];
+    let config: String = rules.map(|rule| format!("{rule} = \"error\"\n")).concat();
+    let dir = project(&[
+        (
+            "rasp.toml",
+            &format!("preset = \"none\"\n\n[rules]\n{config}"),
+        ),
+        ("page.html", page),
+        ("app.css", style),
+    ]);
+    let run = compact(dir.path(), &["--fix"]);
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    for rule in rules {
+        assert!(run.stdout.contains(&format!("[{rule}]")), "{}", run.both());
+    }
+    for (name, text) in [("page.html", page), ("app.css", style)] {
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(name)).unwrap(),
+            text
+        );
+    }
+}
