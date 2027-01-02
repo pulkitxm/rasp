@@ -18,6 +18,7 @@ on:
     paths:
       - ".github/workflows/ppa.yml"
       - "scripts/build-ppa-sources.sh"
+      - "scripts/check-ppa.py"
       - "scripts/test-ppa-package.sh"
 
 permissions:
@@ -99,3 +100,19 @@ jobs:
             sleep 30
           done
           exit "${failed}"
+
+  builds:
+    name: Launchpad builds every package
+    needs: ppa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ppa
+          path: ppa
+      - name: Wait for the builds on Launchpad
+        run: python3 scripts/check-ppa.py ppa
