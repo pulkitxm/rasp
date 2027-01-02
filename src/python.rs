@@ -12,6 +12,7 @@ use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches};
 use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
 use ruff::args::Args;
+pub(crate) use ruff::stdin::give_standard_input;
 use ruff::{Applicability, ExitStatus};
 pub(crate) use ruff::{Listing, Reach, expect_files, repeatable_warnings, walkers};
 
@@ -1497,7 +1498,7 @@ impl Invocation {
         ruff::set_up(&self.args).is_err() || self.args.may_write()
     }
 
-    fn relays(&self) -> bool {
+    pub(crate) fn relays(&self) -> bool {
         self.notebook_stdout && std::env::var_os(CHILD).is_none()
     }
 }

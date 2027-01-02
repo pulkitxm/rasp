@@ -301,6 +301,8 @@ pub(crate) fn resolved(_: Mode, _: &Invocation) -> Result<Vec<PathBuf>> {
     Ok(Vec::new())
 }
 
+pub(crate) fn give_standard_input(_: Vec<u8>) {}
+
 pub(crate) fn run(invocation: Invocation) -> Result<u8> {
     if invocation.stdin {
         bail!("this build of rasp has no Python, so it cannot read Python from stdin");
@@ -335,6 +337,10 @@ pub(crate) fn run_here(_: Invocation) -> Result<u8> {
 pub(crate) fn rehearse(_: Vec<Invocation>) {}
 
 impl Invocation {
+    pub(crate) const fn relays(&self) -> bool {
+        false
+    }
+
     pub(crate) const fn may_write(&self) -> bool {
         false
     }

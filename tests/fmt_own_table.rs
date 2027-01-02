@@ -236,6 +236,12 @@ fn a_file_left_out_by_a_table_is_named_with_the_table() {
             "is left out by `max_size` in rasp.toml",
         ),
         (
+            "[[fmt.overrides]]\nfiles = [\"old/**\"]\noptions = { max_size = 5 }\n",
+            "old/a.py",
+            "a  =  1\n",
+            "is left out by `max_size` in rasp.toml",
+        ),
+        (
             "[fmt]\nexclude = [\"old/\"]\n",
             "old/hook",
             "#!/bin/sh\nif true; then\n      echo\nfi\n",
@@ -279,6 +285,40 @@ fn piped_text_over_the_size_limit_stays_as_it_is() {
     assert!(out.starts_with(text), "{out}");
     let (code, out) = repo.pipe(&["fmt", "--check", "--stdin-filepath", "a.js"], text);
     assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn the_size_of_piped_text_counts_and_not_the_size_of_the_file() {
+    let config = "[fmt]\nmax_size = 14\n";
+    let (short, long) = ("a  =  1\n", "a  =  1\nbb  =  22\n");
+    for (name, short, long, formatted) in [
+        ("a.py", short, long, "a = 1\n"),
+        ("a.rb", short, long, "a = 1\n"),
+        (
+            "a.swift",
+            "let  a = 1\n",
+            "let  a = 1\nlet  b = 2\n",
+            "let a = 1\n",
+        ),
+        ("a.js", "a  =  1;\n", "a  =  1;\nbb  =  2;\n", "a = 1;\n"),
+    ] {
+        for on_disk in [short, long] {
+            let repo = Repo::new(&[("rasp.toml", config), (name, on_disk)]);
+            let args = ["fmt", "--stdin-filepath", name];
+            let (code, out) = repo.pipe(&args, short);
+            assert_eq!((code, out.as_str()), (0, formatted), "{name}");
+            let (code, out) = repo.pipe(&args, long);
+            assert_eq!(code, 0, "{out}");
+            assert!(out.starts_with(long), "{name}: {out}");
+            let args = ["fmt", "--check", "--stdin-filepath", name];
+            let (code, out) = repo.pipe(&args, short);
+            assert_eq!(code, 1, "{name}: {out}");
+            assert!(!out.contains("max_size"), "{name}: {out}");
+            let (code, out) = repo.pipe(&args, long);
+            assert_eq!(code, 0, "{name}: {out}");
+            assert!(out.contains("is left out by `max_size`"), "{name}: {out}");
+        }
+    }
 }
 
 #[test]
