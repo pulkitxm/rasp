@@ -3,6 +3,7 @@ use std::{path::PathBuf, sync::Arc};
 use rustc_hash::FxHashSet;
 
 mod categories;
+mod chosen;
 mod config_builder;
 mod config_store;
 mod env;
@@ -14,6 +15,7 @@ mod oxlintrc;
 pub mod plugins;
 mod rules;
 mod settings;
+pub use chosen::{ChosenRules, choose_rules_with, chosen_rules_need_modules};
 pub use config_builder::{ConfigBuilderError, ConfigStoreBuilder};
 pub use config_store::{Config, ConfigStore, ResolvedLinterState};
 pub use env::OxlintEnv;

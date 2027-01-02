@@ -176,6 +176,7 @@ impl ServerLinterBuilder {
         let fix_kind = FixKind::from(options.fix_kind);
 
         let use_cross_module = config_builder.plugins().has_import()
+            || oxc_linter::chosen_rules_need_modules()
             || (use_nested_config
                 && nested_configs.values().any(|config| config.plugins().has_import()));
 

@@ -13,7 +13,7 @@ use crate::{
 
 use super::{
     ConfigFileMetadata, GlobSet, LintConfig, LintPlugins, OxlintEnv, OxlintGlobals,
-    OxlintOverrides, OxlintRules, Oxlintrc, RuleConfig, categories::OxlintCategories,
+    OxlintOverrides, OxlintRules, Oxlintrc, RuleConfig, categories::OxlintCategories, chosen,
     external_plugins::ExternalPluginEntry, overrides::OxlintOverride,
 };
 
@@ -373,18 +373,25 @@ pub struct ConfigStore {
     base: Config,
     nested_configs: FxHashMap<PathBuf, Config>,
     external_plugin_store: Arc<ExternalPluginStore>,
+    chosen_typed_rules: Vec<String>,
 }
 
 impl ConfigStore {
     pub fn new(
-        base_config: Config,
+        mut base_config: Config,
         nested_configs: FxHashMap<PathBuf, Config>,
         external_plugin_store: ExternalPluginStore,
     ) -> Self {
+        if let Some(everywhere) = chosen::everywhere() {
+            let rules =
+                chosen::with_levels(&base_config.base.rules, &base_config.base_rules, &everywhere);
+            base_config.base.rules = Arc::from(rules);
+        }
         Self {
             base: base_config,
             nested_configs,
             external_plugin_store: Arc::new(external_plugin_store),
+            chosen_typed_rules: chosen::typed(),
         }
     }
 
@@ -453,6 +460,7 @@ impl ConfigStore {
             })
             .filter(|(rule, config)| rule.is_tsgolint_rule() && config.severity.is_warn_deny())
             .map(|(rule, _)| format!("{}/{}", rule.plugin_name(), rule.name()))
+            .chain(self.chosen_typed_rules.iter().cloned())
             .collect();
         names.sort_unstable();
         names.dedup();
@@ -460,6 +468,9 @@ impl ConfigStore {
     }
 
     pub fn has_tsgolint_rules(&self) -> bool {
+        if !self.chosen_typed_rules.is_empty() {
+            return true;
+        }
         std::iter::once(&self.base).chain(self.nested_configs.values()).any(|config| {
             config.base.rules.iter().any(|(rule, _)| rule.is_tsgolint_rule())
                 || config.overrides.iter().any(|overridden| {
@@ -515,7 +526,8 @@ impl ConfigStore {
     // NOTE: This function is not crate visible because it is used in `oxlint` as well to resolve configs
     // for the `tsgolint` linter.
     pub fn resolve(&self, path: &Path) -> ResolvedLinterState {
-        Config::apply_overrides(self.get_related_config(path), path)
+        let config = self.get_related_config(path);
+        chosen::applied(config, config.apply_overrides(path), path)
     }
 
     fn get_nearest_config(&self, path: &Path) -> Option<&Config> {

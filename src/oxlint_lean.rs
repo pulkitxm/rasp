@@ -131,6 +131,20 @@ pub(crate) fn page_of_rule(_: &str, _: &str) -> String {
     String::new()
 }
 
+pub(crate) type Chosen = ();
+
+pub(crate) fn printed(name: &str) -> Option<String> {
+    Some(name.to_owned())
+}
+
+pub(crate) const fn rules() -> Vec<String> {
+    Vec::new()
+}
+
+pub(crate) const fn chosen(_: &[(&str, crate::diagnostic::Severity)]) -> Option<Chosen> {
+    None
+}
+
 pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
     Some((name.to_owned(), None))
 }

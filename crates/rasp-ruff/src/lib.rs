@@ -39,6 +39,7 @@ pub use crate::diagnostics::refuse_sources_with;
 pub mod args;
 mod cache;
 mod careful;
+pub mod chosen;
 mod commands;
 mod diagnostics;
 mod diffs;
@@ -502,7 +503,8 @@ fn check_with(
     if let Some(reach) = hooks.reach {
         *reach = diagnostics.reach.take();
     }
-    let clean = diagnostics.inner.is_empty() && diagnostics.recalled.is_empty();
+    let clean = (diagnostics.inner.is_empty() && diagnostics.recalled.is_empty())
+        || chosen::only_warnings(&diagnostics);
     if let Some(findings) = hooks.findings {
         if printer_flags.intersects(PrinterFlags::SHOW_VIOLATIONS) {
             let indexes = &diagnostics.notebook_indexes;

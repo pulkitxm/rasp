@@ -1,0 +1,258 @@
+use std::path::Path;
+use std::process::Command;
+
+struct Run {
+    code: Option<i32>,
+    said: String,
+}
+
+fn rasp(dir: &Path, args: &[&str]) -> Run {
+    let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("GITHUB_STEP_SUMMARY")
+        .output()
+        .unwrap();
+    Run {
+        code: out.status.code(),
+        said: String::from_utf8_lossy(&out.stdout).into_owned()
+            + &String::from_utf8_lossy(&out.stderr),
+    }
+}
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (path, text) in files {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    dir
+}
+
+fn lint(files: &[(&str, &str)], args: &[&str]) -> Run {
+    let dir = project(files);
+    let mut all = vec!["lint", "--format", "concise"];
+    all.extend_from_slice(args);
+    rasp(dir.path(), &all)
+}
+
+const SPREAD: (&str, &str) = ("a.js", "export const a = [...[1, 2], 3];\n");
+const DEBUGGER: (&str, &str) = ("a.js", "debugger;\n");
+const UNUSED: (&str, &str) = ("a.py", "import os\n");
+
+#[test]
+fn a_script_rule_is_set_by_the_name_that_rasp_prints() {
+    let all = lint(&[SPREAD], &[]);
+    assert!(
+        all.said.contains("oxlint/unicorn/no-useless-spread"),
+        "{}",
+        all.said
+    );
+    let off = (
+        "rasp.toml",
+        "[rules]\n\"oxlint/unicorn/no-useless-spread\" = \"off\"\n",
+    );
+    let run = lint(&[SPREAD, off], &[]);
+    assert_eq!(run.code, Some(0), "{}", run.said);
+    assert!(!run.said.contains("no-useless-spread"), "{}", run.said);
+}
+
+#[test]
+fn a_script_rule_takes_every_level() {
+    for (level, code) in [("error", 1), ("warn", 0)] {
+        for rule in ["eslint/no-debugger", "eslint/no-var", "node/no-new-require"] {
+            let source = "var a = new require('b');\ndebugger;\nexport default a;\n";
+            let config = format!("[rules]\n\"oxlint/{rule}\" = \"{level}\"\n");
+            let run = lint(&[("a.js", source), ("rasp.toml", &config)], &[]);
+            assert!(
+                run.said.contains(level) && run.said.contains(rule),
+                "{rule} {level}: {}",
+                run.said
+            );
+            if rule != "eslint/no-debugger" {
+                assert_eq!(run.code, Some(code), "{rule} {level}: {}", run.said);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_rule_that_is_off_repairs_nothing() {
+    let config =
+        "[rules]\n\"oxlint/unicorn/no-useless-spread\" = \"off\"\n\"ruff/F401\" = \"off\"\n";
+    let dir = project(&[SPREAD, UNUSED, ("rasp.toml", config)]);
+    let run = rasp(dir.path(), &["lint", "--fix", "--unsafe-fixes"]);
+    assert_eq!(run.code, Some(0), "{}", run.said);
+    for (name, text) in [SPREAD, UNUSED] {
+        let left = std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(left, text);
+    }
+}
+
+#[test]
+fn a_python_rule_takes_every_level() {
+    for (rule, source, is_on) in [
+        ("F401", "import os\n", true),
+        ("D103", "def a():\n    return 1\n", false),
+    ] {
+        let plain = lint(&[("a.py", source)], &[]);
+        assert_eq!(plain.said.contains(rule), is_on, "{}", plain.said);
+        for (level, code) in [("error", 1), ("warn", 0), ("off", 0)] {
+            let config = format!("[rules]\n\"ruff/{rule}\" = \"{level}\"\n");
+            for times in [&[][..], &["--no-cache"]] {
+                let run = lint(&[("a.py", source), ("rasp.toml", &config)], times);
+                assert_eq!(run.code, Some(code), "{rule} {level}: {}", run.said);
+                let is_named = run.said.contains(rule);
+                assert_eq!(is_named, level != "off", "{rule} {level}: {}", run.said);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_level_that_changes_is_not_hidden_by_the_cache() {
+    let dir = project(&[UNUSED]);
+    let found = || rasp(dir.path(), &["lint"]).said.contains("F401");
+    let write = |level: &str| {
+        let config = format!("[rules]\n\"ruff/F401\" = \"{level}\"\n");
+        std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
+    };
+    assert!(found());
+    write("off");
+    assert!(!found());
+    assert!(!found());
+    write("warn");
+    assert!(found());
+    assert!(found());
+}
+
+#[test]
+fn warnings_of_ruff_fail_where_warnings_are_denied() {
+    let config = ("rasp.toml", "[rules]\n\"ruff/F401\" = \"warn\"\n");
+    for (args, code) in [(&[][..], 0), (&["--deny-warnings"], 1)] {
+        let run = lint(&[UNUSED, config], args);
+        assert_eq!(run.code, Some(code), "{}", run.said);
+    }
+}
+
+#[test]
+fn an_override_sets_a_rule_for_some_files() {
+    let config = "[rules]\n\"oxlint/eslint/no-debugger\" = \"off\"\n\"ruff/F401\" = \"off\"\n\n[[overrides]]\nfiles = [\"src/**\"]\nrules = { \"oxlint/eslint/no-debugger\" = \"error\", \"ruff/F401\" = \"warn\", \"ruff/D103\" = \"error\" }\n";
+    let python = "import os\n\n\ndef a(b=[]):\n    return b\n";
+    let files = [
+        ("rasp.toml", config),
+        ("a.js", "debugger;\n"),
+        ("src/a.js", "debugger;\n"),
+        ("a.py", python),
+        ("src/a.py", python),
+    ];
+    let run = lint(&files, &[]);
+    assert_eq!(run.code, Some(1), "{}", run.said);
+    for rule in ["no-debugger", "F401", "D103"] {
+        let lines: Vec<&str> = run
+            .said
+            .lines()
+            .filter(|line| line.contains(rule))
+            .collect();
+        assert_eq!(lines.len(), 1, "{}", run.said);
+        assert!(lines[0].starts_with("src/a."), "{}", run.said);
+    }
+}
+
+#[test]
+fn a_nested_config_sets_rules_for_its_folder() {
+    let files = [
+        ("rasp.toml", "[rules]\n\"ruff/F401\" = \"off\"\n"),
+        (
+            "part/rasp.toml",
+            "[rules]\n\"ruff/F401\" = \"error\"\n\"oxlint/eslint/no-debugger\" = \"off\"\n",
+        ),
+        ("a.js", "debugger;\n"),
+        ("part/a.js", "debugger;\n"),
+        ("a.py", "import os\n"),
+        ("part/a.py", "import os\n"),
+    ];
+    let run = lint(&files, &[]);
+    assert!(!run.said.contains("part/a.js"), "{}", run.said);
+    assert!(run.said.contains("a.js:1"), "{}", run.said);
+    assert!(run.said.contains("part/a.py:1"), "{}", run.said);
+    assert!(!run.said.contains("\na.py:1"), "{}", run.said);
+}
+
+#[test]
+fn rasp_toml_has_the_last_word_over_the_config_of_a_linter() {
+    let files = [
+        DEBUGGER,
+        UNUSED,
+        (
+            ".oxlintrc.json",
+            "{ \"rules\": { \"no-debugger\": \"error\" } }\n",
+        ),
+        ("ruff.toml", "[lint]\nselect = [\"F401\"]\n"),
+        (
+            "rasp.toml",
+            "[rules]\n\"oxlint/eslint/no-debugger\" = \"off\"\n\"ruff/F401\" = \"off\"\n",
+        ),
+    ];
+    let run = lint(&files, &[]);
+    assert_eq!(run.code, Some(0), "{}", run.said);
+}
+
+#[test]
+fn the_command_line_has_the_last_word_over_rasp_toml() {
+    let config = (
+        "rasp.toml",
+        "[rules]\n\"oxlint/eslint/no-debugger\" = \"off\"\n\"ruff/F401\" = \"off\"\n",
+    );
+    let run = lint(&[DEBUGGER, config], &["-D", "no-debugger"]);
+    assert_eq!(run.code, Some(1), "{}", run.said);
+    let run = lint(&[UNUSED, config], &["--select", "F"]);
+    assert_eq!(run.code, Some(1), "{}", run.said);
+}
+
+#[test]
+fn an_unknown_rule_of_an_engine_is_named_with_the_closest_one() {
+    for (given, meant) in [
+        (
+            "oxlint/unicorn/no-useles-spread",
+            "oxlint/unicorn/no-useless-spread",
+        ),
+        (
+            "unicorn/no-useless-spread",
+            "oxlint/unicorn/no-useless-spread",
+        ),
+        ("F401", "ruff/F401"),
+        ("ruff/F4011", "ruff/F401"),
+    ] {
+        let config = format!("[rules]\n\"{given}\" = \"off\"\n");
+        let run = lint(&[DEBUGGER, ("rasp.toml", &config)], &[]);
+        assert_eq!(run.code, Some(2), "{}", run.said);
+        let hint = format!("unknown rule `{given}` in [rules] (did you mean `{meant}`?)");
+        assert!(run.said.contains(&hint), "{}", run.said);
+    }
+}
+
+#[test]
+fn a_plugin_that_the_project_does_not_name_is_turned_on_for_one_rule() {
+    let config = (
+        "rasp.toml",
+        "[rules]\n\"oxlint/import/no-cycle\" = \"error\"\n",
+    );
+    let files = [
+        (
+            "a.js",
+            "import { b } from './b.js';\nexport const a = () => b;\n",
+        ),
+        (
+            "b.js",
+            "import { a } from './a.js';\nexport const b = () => a;\n",
+        ),
+        config,
+    ];
+    let run = lint(&files, &[]);
+    assert_eq!(run.code, Some(1), "{}", run.said);
+    assert!(run.said.contains("no-cycle"), "{}", run.said);
+}

@@ -375,6 +375,20 @@ pub(crate) const fn is_ruff_key(_: &str) -> bool {
     false
 }
 
+pub(crate) type Chosen = ();
+
+pub(crate) const fn is_rule(_: &str) -> bool {
+    true
+}
+
+pub(crate) const fn rules() -> Vec<String> {
+    Vec::new()
+}
+
+pub(crate) const fn chosen(_: &[(&str, crate::diagnostic::Severity)]) -> Option<Chosen> {
+    None
+}
+
 pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
     Some(RuffCode {
         code: code.to_owned(),
