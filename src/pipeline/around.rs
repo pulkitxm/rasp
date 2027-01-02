@@ -117,7 +117,11 @@ struct Seen {
     files: Option<Arc<Found>>,
     together: HashMap<Vec<Kind>, String>,
     folders: HashMap<PathBuf, String>,
+    listed: HashMap<PathBuf, Paths>,
+    named: HashMap<PathBuf, Paths>,
 }
+
+type Paths = Arc<[PathBuf]>;
 
 fn digest_in_pieces(path: &Path) -> std::io::Result<String> {
     const PIECE: usize = 256 * 1024;
@@ -321,13 +325,31 @@ impl Around {
         (!kinds.is_empty()).then(|| (self.hashed(&kinds), kinds))
     }
 
+    pub(super) fn files_in(&self, folder: &Path) -> Result<Paths> {
+        if let Some(known) = self.seen(|seen| seen.listed.get(folder).cloned()) {
+            return Ok(known);
+        }
+        let files: Paths = super::cache::files_in(folder)?.into();
+        drop(self.seen(|seen| seen.listed.insert(folder.to_path_buf(), Arc::clone(&files))));
+        Ok(files)
+    }
+
+    pub(super) fn named_in_settings_of(&self, folder: &Path) -> Result<Paths> {
+        if let Some(known) = self.seen(|seen| seen.named.get(folder).cloned()) {
+            return Ok(known);
+        }
+        let files: Paths = named_by_settings(self.files_in(folder)?.to_vec()).into();
+        drop(self.seen(|seen| seen.named.insert(folder.to_path_buf(), Arc::clone(&files))));
+        Ok(files)
+    }
+
     pub(super) fn settings_in(&self, folder: &Path) -> Result<String> {
         if let Some(known) = self.seen(|seen| seen.folders.get(folder).cloned()) {
             return Ok(known);
         }
-        let files = super::cache::files_in(folder)?;
-        let files = files.into_iter().filter(|path| may_hold_settings(path));
-        let hash = self.read(files.collect())?;
+        let files = self.files_in(folder)?;
+        let files = files.iter().filter(|path| may_hold_settings(path));
+        let hash = self.read(files.cloned().collect())?;
         drop(self.seen(|seen| seen.folders.insert(folder.to_path_buf(), hash.clone())));
         Ok(hash)
     }
@@ -687,6 +709,7 @@ fn named(value: &toml::Value, root: &Path, files: &mut Vec<PathBuf>) {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+    use std::sync::Arc;
     use std::time::Duration;
 
     use super::{Around, C, PROTO, SHELL, TERRAFORM, hash_of, links_up};
@@ -868,6 +891,35 @@ mod tests {
         assert_ne!(around.together(vec![shell]).unwrap(), first);
         assert_ne!(around.together(vec![terraform, shell]).unwrap(), both);
         assert_ne!(around.settings_in(folder.path()).unwrap(), settings);
+    }
+
+    #[test]
+    fn many_packages_look_once_into_the_folder_above_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();
+        std::fs::create_dir_all(root.join("package")).unwrap();
+        write(".prettierrc", "\"./shared.json\"");
+        write("shared.json", "{}");
+        write("other.json", "{}");
+        let around = around(root, store.path());
+        let first = around.files_in(root).unwrap();
+        let named = around.named_in_settings_of(root).unwrap();
+        let shared = dunce::canonicalize(root.join("shared.json")).unwrap();
+        assert_eq!(first.len(), 3, "{first:?}");
+        assert_eq!(*named, *std::slice::from_ref(&shared));
+        write(".prettierrc", "\"./other.json\"");
+        write("new.json", "{}");
+        let lists = (0..500).filter(|_| {
+            !Arc::ptr_eq(&first, &around.files_in(root).unwrap())
+                || !Arc::ptr_eq(&named, &around.named_in_settings_of(root).unwrap())
+        });
+        assert_eq!(lists.count(), 0);
+        around.forget();
+        assert_eq!(around.files_in(root).unwrap().len(), 4);
+        let other = shared.with_file_name("other.json");
+        assert_eq!(*around.named_in_settings_of(root).unwrap(), [other]);
     }
 
     #[test]

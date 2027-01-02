@@ -494,6 +494,7 @@ pub(super) fn files_in(folder: &Path) -> Result<Vec<PathBuf>> {
     _ = walk.hidden(false).ignore(false).max_depth(Some(1));
     Ok(crate::skipped::every(&walk)?
         .into_iter()
+        .filter(|entry| entry.file_type().is_none_or(|kind| !kind.is_dir()))
         .map(rasp_grep::ignore::DirEntry::into_path)
         .filter(|path| path.is_file())
         .collect())
