@@ -29,3 +29,41 @@ Not reused, on purpose:
 * A program that was already there when the setup task started counts by what it contains. A result made with it is no result of the setup task.
 * A program that changed after the setup task brought it, that is gone again, or that a setup task replaced instead of adding.
 * A program that appeared while another setup task, or a task that names the same program, ran at the same time, unless the script of the setup task names the program. Then nobody can say who brought it. Example: two setup tasks side by side, and one of them runs "apt-get install golang-go", which does not name "go". Remedy: name the program in the script (go version), or put the setup tasks one behind the other.
+
+## Tests
+
+tests/pipeline_setups.rs is new, with 16 tests on Unix and one on Windows. Every run in it is compared with rasp plan just before it. With the program of 0.1.10 13 of the first 15 fail; the two that pass guard what must stay as it is.
+
+* the four runs on one machine; store on A, missing on B with the cache kept: reused, and the setup task is not started
+* a changed install script or variable runs both again; another version that is already there on B runs again
+* a program that goes or changes during a run stores nothing; a missing program without a setup task in front stays missing
+* a setup task that installs two programs of which one is there; a chain of two setup tasks; two side by side; packages instead of programs
+* a built-in step and a task further behind; a task behind a reused one finds the program; a failure forgets both keys
+* Windows: deno.cmd, deno.bat and deno.exe, called with and without the ending. This one only ran through clippy for Windows here, not on a Windows machine.
+
+scripts/two-machines.py has the setup case now: tools installs deno, pour starts it. .github/workflows/two-machines.yml needs no change, both of its jobs run the script. With 0.1.10 the second part names 21 problems, with the repair none.
+
+Random runs: @FUZZ@
+
+@NUMBERS@
+
+## On BASE
+
+@BASE@
+
+## Open
+
+* On Windows nothing was run, only checked by clippy. The Windows job of CI must pass before the release.
+* When a task is cached under its ordinary key because it does not name the program of the setup task, and a task further behind does use that program, the setup task is still not started. 0.1.10 does the same. Remedy: name the setup task in the deps of the task that uses the program.
+* After a setup task replaced a program by another version, the tasks behind it are known by content only, as in 0.1.10.
+@OPEN@
+
+## Release notes
+
+> A task behind a task with `setup = true` is now reused on a fresh machine. In 0.1.10 such a task was never cached on a new CI runner when the setup task installed a program that the task uses, and rasp said "files it reads changed during the run". Now a program that is missing and that the setup task brings counts by that setup task: its command, its inputs, its variables, and the system, its version and the processor. The same install script on the same kind of machine reuses the results without installing anything, and a changed script runs both again. A program that is already there still counts by what it contains. The first run after the update stores the results once more.
+
+## Changed in the docs
+
+site/src/pages/docs/pipelines.astro, the paragraph after the one on tasks with `setup = true`, is new:
+
+> That also holds on a fresh machine, such as a new CI runner, where the program is still missing. A program that was missing and that the installing task brought counts there by that task: its command, its inputs, its variables, and the system, its version and the processor. So the same script on the same kind of machine reuses the results, and a changed script runs both tasks again. When another task behind them has to run, rasp starts the installing task first, so that the program is there. A program that is already there always counts by what it contains.
