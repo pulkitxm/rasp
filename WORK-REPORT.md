@@ -1,6 +1,16 @@
 # read-the-new-base (WK4)
 
-Verdict so far (the reading goes on): **not yet**. No code of users is lost by `rasp fmt`. These should be repaired before the merge of #1095: `--affected` leaves out packages whose folder was deleted or is reached through a link, a CSS fix in a page writes a real `</style>`, `--config FILE` breaks every SQL file, `rasp run --config FILE` starts its steps without the file and so passes green, and one new step of the TypeScript formatter needs time that grows with the square of the file.
+Verdict so far (the reading goes on): **not yet**. No code of users is lost by `rasp fmt`. These should be repaired before the merge of #1095:
+
+- `--affected` leaves out packages whose folder was deleted or is reached through a link.
+- A CSS fix in a page writes a real `</style>`, and two fixes write `const` for a name that another script or the template changes.
+- `--config FILE` breaks every SQL file.
+- `rasp run --config FILE` starts its steps without the file and so passes green.
+- `rasp config migrate` deletes settings of Flake8, Black and merged YAML keys that it did not move.
+- `exclude = ["./*.js"]` under `[fmt]` in the top table leaves nothing out (repaired here).
+- One new step of the TypeScript formatter needs time that grows with the square of the file (repaired here).
+
+The repairs are one commit each on this branch. The column for the commit is filled in as they arrive.
 
 Base: 8274f3c7 (`settings-with-all-reviews`), 154 commits on 5a9b02bf9. Five independent readers, one for each area of the order, each with the built program.
 
@@ -42,26 +52,28 @@ The formatters kept code and text in all of about 115,000 formatted files and mu
 
 ## (3) cache, plan, affected, far folders, watch and the daemon
 
-The daemon, watch, changes during a run and the common npm, pnpm, yarn, Cargo, Go, uv, Gradle and Maven forms held in about 200 tries; `--affected` leaves packages out after a deletion and behind links, and several usual forms of .NET, CMake, tsconfig, Python and package.json scripts stay "cached" after a change.
+Nothing in the range is worse than 0.1.10, but `--affected` left packages out after a deletion and behind symbolic links, a step that creates what a dependency reads was followed by a wrong "cached", and several usual forms of .NET, CMake, tsconfig and Python stayed cached after a change.
 
-Each row was run as: run, run (cached), change, run, revert, run. "new" = the line came in with 5a9b02bf9..8274f3c7, "old" = it was so before. Repairs are added as they are done.
+What held, in about 200 tries: the common forms of npm, pnpm, yarn, Cargo, Go, uv, Poetry, Gradle, Maven, SwiftPM, Dart and Composer; odd file names; same size and time; cycles and link loops; files that change during the run; four runs at once; files that cannot be read (also not as root); the daemon against a cold run (26 comparisons); up to 400 packages. Each row was run as: run, run (cached), change, run, revert, run.
 
 | file:line | input | what happens | expected | sure | new/old | repaired | before merge |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| src/pipeline/kept.rs `direct` | one `rasp run` with several steps, app needs the package lib; a step in the middle creates the far folder, the extended config, go.work, Directory.Build.props or .cargo/config.toml that lib reads; then its content differs in the next run | the step after it is "cached" with the old key | runs again | proven (lib behind link:, extends, props, cargo patch, go.work; pnpm overrides were right) | new | open | yes |
-| src/workspaces/far/mod.rs `Users::of` | app has `link:../ext/lib` (or `extends: ../conf/base.json`), ext/lib is deleted, renamed or unreadable | `--affected` lists no package, CI is green although app is broken | app | proven | new reader, old gap | open | yes, the worst of the affected faults |
-| src/workspaces/far/mod.rs `Users::of` | app/src is a symbolic link to ../shared, shared/a.js changes; also a linked file, a link inside a far folder, a link that gets another target | the cached task runs again, but `--affected` leaves app out | app | proven | old gap | open | yes |
-| src/workspaces/mod.rs `affected` | packages/lib is deleted, app still needs `lib: workspace:*` | `--affected` lists nothing | app | proven | old | open | yes |
-| src/pipeline/step.rs HOME_CONFIGS | `rasp run fmt`, then ~/.rustfmt.toml or ~/.config/mago.toml changes | cached, with --force it fails | runs again | proven | old | open | no, rare |
-| src/workspaces/far/above.rs OF_DOT_NET | NuGet.Config (the usual spelling) or .editorconfig above a project | cached | runs again | proven | new | open | cheap |
-| src/workspaces/far/manifests.rs `attributes` | `<ProjectReference Include='..\lib\lib.csproj' />` in single quotes | cached | runs again | proven | new | open | cheap |
-| src/workspaces/far/manifests.rs `with_properties` | `<Import Project="$([MSBuild]::GetPathOfFileAbove('x.props', ...))"/>` | cached and no doubt | runs again | proven | new | open | cheap |
-| src/workspaces/far/manifests.rs `cmake` | `get_filename_component(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/.. ABSOLUTE)` then `add_subdirectory(${ROOT}/lib lib)`; `${CMAKE_SOURCE_DIR}/../x` in a folder below; `list(APPEND CMAKE_MODULE_PATH ../cmake)` | cached | runs again | proven | new | open | cheap |
-| src/workspaces/far/manifests.rs `type_script` | `extends: "../conf/base"` with a folder conf/base beside conf/base.json; `baseUrl: ".."` with imports from there | cached | runs again | proven | new | open | cheap |
-| src/workspaces/far/manifests.rs `of_python`, `toml_path` | Hatch `lib @ {root:parent:uri}/lib`, `[tool.ruff] extend = "../r.toml"`, `packages = [{include, from = "../src"}]`, `where`, `pythonpath`, force-include | cached | runs again | proven | new | open | cheap |
-| src/workspaces/far/above.rs `crates_above` | rust-toolchain.toml above a crate that is in no workspace | cached after another channel | runs again | proven | old | open | cheap |
-| package.json `"build": "node ../scripts/b.mjs"`, or `run = "sh ../scripts/b.sh"` | the script changes | cached | runs again | proven | old, the page says only that paths which no manifest names are not seen | open | no |
-| src/workspaces/far/above.rs `expanded` | pnpm member `../libs/**` with 3,000 folders in target, 200 packages | `plan` 6.4 s, with `../libs/*` 0.5 s: packages times folders | once per run, without hidden and built folders | proven | new | open | no |
+| src/pipeline/kept.rs `direct` | one `rasp run` with several steps, app needs the package lib; a step in the middle creates the far folder, the extended config, go.work, Directory.Build.props or .cargo/config.toml that lib reads, and its content differs in the next run | the step after it is cached under the old key | runs again | proven (pnpm overrides were right) | the kept answer is new in the range; 0.1.10 had the same result because it did not read these forms | in work, commit follows | yes, a wrong cached in the code that the range adds |
+| src/workspaces/far/mod.rs `Users::of` | app has `link:../ext/lib` or `extends: ../conf/base.json`; the folder or file is deleted, renamed or cannot be reached | `--affected` lists no package, so CI is green although app is broken | app | proven | old, also in 0.1.10 | in work, commit follows | yes, a broken project is green |
+| src/workspaces/far/mod.rs `Users::of` | app/src is a symbolic link to ../shared and shared/a.js changes; a linked file; a link inside a far folder; a link that now leads elsewhere | the cached task runs again, but `--affected` leaves app out | app | proven | old, also in 0.1.10 | in work, commit follows | yes |
+| src/workspaces/mod.rs `affected` | a whole package is deleted and others still need it (tried in the public projects vuejs/core, base-ui, svelte and ripgrep: @vue/runtime-core, @base-ui/utils, svelte, grep-matcher) | `--affected` lists nothing, in ripgrep only the root | the packages that need it | proven | old | in work, commit follows | yes |
+| src/workspaces/far/above.rs `expanded` | pnpm member `../libs/**`, and a copy of the package in libs/l/target or in a hidden folder | the copy takes the place of the real package, the task is cached after a change in libs/l. Also slow: 200 packages and 3,000 folders in target take 3.3 to 6.4 s, with `../libs/*` 0.2 to 0.5 s | runs again, folders are listed once | proven, 3.26 s before and 0.15 s after | new | in work, commit follows | no, but cheap |
+| src/workspaces/far/above.rs OF_DOT_NET, manifests.rs `attributes`, `with_properties`, `dot_net` | NuGet.Config in its usual spelling or .editorconfig above a project; `<ProjectReference Include='..\lib\lib.csproj' />`; `GetPathOfFileAbove('x.props', ...)`; a key file or rule set | cached | runs again | proven | the reader is new, 0.1.10 did not see it either | in work, commit follows | no, but cheap |
+| src/workspaces/far/manifests.rs `cmake` | `get_filename_component(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/.. ABSOLUTE)` and `${ROOT}/lib`; `${CMAKE_SOURCE_DIR}/../x` in a folder below; `list(APPEND CMAKE_MODULE_PATH ...)` | cached | runs again | proven | as above | in work, commit follows | no, but cheap |
+| src/workspaces/far/manifests.rs `type_script` | `extends: "../conf/base"` with a folder conf/base beside conf/base.json; `baseUrl: ".."`, own or inherited, with imports such as libs/shared/x | cached | runs again | proven | as above | in work, commit follows | no, but cheap |
+| src/workspaces/far/manifests.rs `of_python`, `toml_path`, `format_of` | Hatch `{root:parent:uri}` and `{root:uri}/..`; `[tool.ruff] extend`; Poetry `from`; Hatch force-include; setuptools `where`; requirements/dev.txt and requirements.in | cached | runs again | proven | as above | in work, commit follows | no, but cheap |
+| src/workspaces/far/above.rs `crates_above`; manifests.rs | rust-toolchain.toml above a crate without a workspace; Composer autoload `../src/`; `cd ../lib` in a Makefile; `file:../my%20lib` | cached | runs again | proven | as above | in work, commit follows | no, but cheap |
+| src/pipeline/step.rs HOME_CONFIGS | `rasp run fmt`, then ~/.rustfmt.toml, ~/.config/rustfmt/rustfmt.toml or ~/.config/mago.toml changes | cached, with --force it fails. The page Pipelines says that configs in the home directory count | runs again | proven; ~/.cargo/config.toml is a guess and was added too | old | in work, commit follows | no, rare |
+| src/workspaces/far/code.rs `expression` | `gem "x", path: "../x" if Dir.exist?("../x")` and ../x is not there, as in the Gemfiles of rubocop and jekyll | the task is never cached: "names a folder above the repository", because the condition is read as a part of the path | cached, and ../x counts as soon as it is there | proven | new in the range | in work, commit follows | no, but it hits well-known projects |
+| package.json scripts and `run` | `"build": "node ../scripts/b.mjs"`, `run = "sh ../scripts/b.sh"`, and the script changes | cached | the page Pipelines says that only paths which a manifest names are seen, so this is a wish | proven | old | no | no |
+| src/workspaces/far | overrides `react: "workspace:lib@*"`; `${configDir}/../x` in tsconfig; CMakePresets `include`; setup.cfg `file: ../x`; uv.toml above; `include` in .cargo/config.toml and a vendored source; Deno, just and Bazel; jest or tsup config that names `../x` | cached | runs again | proven | old gap | no | no, rare |
+| src/selection.rs `untracked` | a new file that git does not track inside a submodule | `--affected` does not list the package | the package | proven | old | no | no, rare |
+| src/pipeline/scene.rs | an `extends` file that is missing, appears and vanishes again while the task runs | the result is stored | not cached | proven | old | no | no, contrived |
 
 ## (4) rasp.toml, config migrate, hooks, rasp schema
 
@@ -74,6 +86,8 @@ Verdict: nothing found that loses code or unstaged edits; five settings or modes
 | src/migrate/python.rs `"exclude"` of Flake8 | `exclude = ./foo.py` | `lint.exclude = ["foo.py"]`: sub/foo.py is no longer linted | only the file at the top is left out | proven (flake8 beside rasp) | new (range) | being written | yes: green although broken |
 | src/write.rs `put_back`, src/migrate/mod.rs `Originals::put_back` | `.prettierrc` with mode 0600, Ctrl-C during the proof | the file comes back with mode 0644 | the mode stays | proven | new (range) | being written | no, small |
 | src/migrate/eslint.rs `import` | `ignorePatterns: ["src/*"]` and `.eslintignore` with `!src/a.js` | src/a.js is no longer linted, nothing is named, .eslintrc.json is deleted | named as not imported | proven (ESLint 8 beside rasp) | old | being written | no, rare |
+| src/cli.rs `lint_with` (the call of `oxlint::run`) | `web/rasp.toml` with `[lint] deny_warnings = true`, a warning in web/index.js, `rasp lint --format stylish` (also default, checkstyle, agent) | ends with 0; json, github, unix, sarif end with 1 | 1 in every format, as "Let a package deny its warnings in every kind of run" says | proven | new (range) | being written | yes: CI stays green |
+| src/cli.rs `engine_args` | `rasp lint -cruff.toml`, `-c=ruff.toml`, `-c gone.toml` in a project with only Python | the flag is dropped without a word, other rules are used | same as `--config ruff.toml`; exit 2 for a file that is not there | proven | `-c FILE` is new, the silent rest old | being written | no, cheap |
 
 ## (5) docs, messages, exit codes, report formats
 
