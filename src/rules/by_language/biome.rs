@@ -25,9 +25,12 @@ pub(super) fn html(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) -> F
 }
 
 pub(super) fn json(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) -> Found {
-    found(ctx, wanted, options, "JSON", |text, path, settings| {
-        let rules = json::rules(path, settings.iter().map(|(name, own)| (*name, own)))?;
-        Ok(json::problems(text, path, &rules))
+    let path = Utf8Path::from_path(&options.base)
+        .unwrap_or_else(|| Utf8Path::new(""))
+        .join(ctx.path);
+    found(ctx, wanted, options, "JSON", |text, _, settings| {
+        let rules = json::rules(&path, settings.iter().map(|(name, own)| (*name, own)))?;
+        Ok(json::problems(text, &path, &rules))
     })
 }
 

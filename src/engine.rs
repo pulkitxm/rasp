@@ -468,7 +468,10 @@ impl Plan {
             rule_filter: rule_filter.to_vec(),
             overrides,
             custom,
-            options: Arc::new(Options::from_config(config)),
+            options: Arc::new(Options {
+                base: home.base.clone(),
+                ..Options::from_config(config)
+            }),
             base_options: option_tables(&config.rules),
             file_options: Mutex::new(HashMap::new()),
             keeps: crate::keep::Scope::new(&home.base, &config.fix),
@@ -502,7 +505,10 @@ impl Plan {
                             .extend(options.iter().map(|(k, v)| (k.clone(), v.clone())));
                     }
                 }
-                Arc::new(Options::from_tables(|rule| tables.get(rule)))
+                Arc::new(Options {
+                    base: self.options.base.clone(),
+                    ..Options::from_tables(|rule| tables.get(rule))
+                })
             },
         )))
     }

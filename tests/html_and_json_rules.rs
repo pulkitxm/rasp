@@ -556,3 +556,20 @@ fn another_license_of_an_installed_package_is_seen_in_the_next_run() {
     let after = check();
     assert!(after.contains("json-untrusted-licenses"), "{after}");
 }
+
+#[test]
+fn the_licenses_of_a_project_are_read_from_any_folder() {
+    let config = "preset = \"none\"\n\n[rules]\njson-untrusted-licenses = \"error\"\n";
+    let dir = project(&[
+        ("rasp.toml", config),
+        (
+            "package.json",
+            "{\n  \"dependencies\": { \"cups\": \"1.0.0\" }\n}\n",
+        ),
+        ("node_modules/cups/package.json", "{ \"name\": \"cups\" }\n"),
+    ]);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let shop = dir.path().to_string_lossy();
+    let run = compact(elsewhere.path(), &[&*shop]);
+    assert_eq!(ids(&run), ["json-untrusted-licenses"], "{}", run.both());
+}

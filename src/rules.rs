@@ -6,6 +6,7 @@ use std::borrow::Cow;
 use std::cell::{Cell, LazyCell, OnceCell};
 use std::collections::BTreeMap;
 use std::collections::hash_map::Entry;
+use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 
 use aho_corasick::{AhoCorasick, MatchKind};
@@ -931,6 +932,7 @@ pub(crate) struct Options {
     pub(crate) comments_in_examples: bool,
     pub(crate) debug_allow_paths: Vec<String>,
     pub(crate) by_language: BTreeMap<&'static str, toml::Table>,
+    pub(crate) base: PathBuf,
 }
 
 impl Options {
@@ -981,6 +983,7 @@ impl Options {
                 .filter_map(|(id, _)| Some((*id, tables(id)?.clone())))
                 .filter(|(_, options)| !options.is_empty())
                 .collect(),
+            base: PathBuf::new(),
         }
     }
 }
