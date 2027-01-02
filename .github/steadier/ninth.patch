@@ -1,0 +1,2012 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 217348fb1..f5d084026 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -315,6 +315,7 @@ cargo = { level = "deny", priority = -1 }
+ multiple_crate_versions = "allow"
+ redundant_pub_crate = "allow"
+ multiple_inherent_impl = "allow"
++disallowed_methods = "allow"
+ allow_attributes = "deny"
+ allow_attributes_without_reason = "deny"
+ as_underscore = "deny"
+diff --git a/clippy.toml b/clippy.toml
+index 6500589bd..146580292 100644
+--- a/clippy.toml
++++ b/clippy.toml
+@@ -28,6 +28,10 @@ verbose-bit-mask-threshold = 1
+ disallowed-methods = [
+   { path = "std::env::set_var", reason = "process-wide mutation is unsound once threads are running" },
+   { path = "std::env::remove_var", reason = "process-wide mutation is unsound once threads are running" },
++  { path = "std::process::Command::spawn", reason = "a program that starts beside another can inherit its pipes on macOS; use rasp_write::Start" },
++  { path = "std::process::Command::output", reason = "a program that starts beside another can inherit its pipes on macOS; use rasp_write::Start" },
++  { path = "std::process::Command::status", reason = "a program that starts beside another can inherit its pipes on macOS; use rasp_write::Start" },
++  { path = "std::io::pipe", reason = "a program that starts beside another can inherit its pipes on macOS; use rasp_write::pipe" },
+ ]
+ 
+ disallowed-macros = [
+diff --git a/crates/rasp-ci/examples/actions.rs b/crates/rasp-ci/examples/actions.rs
+index 9385934a3..1e8222707 100644
+--- a/crates/rasp-ci/examples/actions.rs
++++ b/crates/rasp-ci/examples/actions.rs
+@@ -1,3 +1,8 @@
++#![expect(
++    clippy::disallowed_methods,
++    reason = "it starts one program after another"
++)]
++
+ use std::io::{Read as _, Write as _};
+ use std::path::PathBuf;
+ use std::process::{Command, Stdio};
+diff --git a/crates/rasp-ci/examples/docker_lint.rs b/crates/rasp-ci/examples/docker_lint.rs
+index 1ae708d7b..ae0c1e63a 100644
+--- a/crates/rasp-ci/examples/docker_lint.rs
++++ b/crates/rasp-ci/examples/docker_lint.rs
+@@ -1,3 +1,8 @@
++#![expect(
++    clippy::disallowed_methods,
++    reason = "it starts one program after another"
++)]
++
+ use rasp_ci::Severity;
+ use rasp_ci::docker::{Analysis, Config, analyse};
+ use rasp_ci::shell::{Issue, Script, ShellLinter};
+diff --git a/crates/rasp-ci/src/docker/rules/options.rs b/crates/rasp-ci/src/docker/rules/options.rs
+index 4f63d3822..1336ec5a5 100644
+--- a/crates/rasp-ci/src/docker/rules/options.rs
++++ b/crates/rasp-ci/src/docker/rules/options.rs
+@@ -160,6 +160,10 @@ mod tests {
+         chosen
+     }
+ 
++    #[expect(
++        clippy::disallowed_methods,
++        reason = "it starts one program after another"
++    )]
+     fn run(program: &OsStr, arguments: &[&str]) -> Output {
+         let folder = tempfile::tempdir().unwrap();
+         Command::new(program)
+diff --git a/crates/rasp-grep/src/flags/hiargs.rs b/crates/rasp-grep/src/flags/hiargs.rs
+index 0be191692..ff2cea2c1 100644
+--- a/crates/rasp-grep/src/flags/hiargs.rs
++++ b/crates/rasp-grep/src/flags/hiargs.rs
+@@ -1196,7 +1196,7 @@ fn hostname(bin: Option<&Path>) -> Option<String> {
+     };
+     let mut cmd = std::process::Command::new(&bin);
+     cmd.stdin(std::process::Stdio::null());
+-    let rdr = match grep::cli::CommandReader::new(&mut cmd) {
++    let rdr = match rasp_write::starting(|| grep::cli::CommandReader::new(&mut cmd)) {
+         Ok(rdr) => rdr,
+         Err(err) => {
+             log::debug!(
+diff --git a/crates/rasp-grep/src/ignore/walk.rs b/crates/rasp-grep/src/ignore/walk.rs
+index de370ea18..8d1b14e4b 100644
+--- a/crates/rasp-grep/src/ignore/walk.rs
++++ b/crates/rasp-grep/src/ignore/walk.rs
+@@ -2368,7 +2368,7 @@ mod tests {
+         wfile(&path, "");
+         assert!(super::is_regular_file(&File::open(&path).unwrap()));
+ 
+-        let (_reader, writer) = std::io::pipe().unwrap();
++        let (_reader, writer) = rasp_write::pipe().unwrap();
+         #[cfg(unix)]
+         let pipe = File::from(std::os::fd::OwnedFd::from(writer));
+         #[cfg(windows)]
+diff --git a/crates/rasp-grep/src/search.rs b/crates/rasp-grep/src/search.rs
+index 73bd7b03c..52e3943ae 100644
+--- a/crates/rasp-grep/src/search.rs
++++ b/crates/rasp-grep/src/search.rs
+@@ -236,11 +236,12 @@ impl<W: WriteColor> SearchWorker<W> {
+         let mut cmd = std::process::Command::new(bin);
+         cmd.arg(path).stdin(Stdio::from(File::open(path)?));
+ 
+-        let mut rdr = self.command_builder.build(&mut cmd).map_err(|err| {
+-            io::Error::other(format!(
+-                "preprocessor command could not start: '{cmd:?}': {err}",
+-            ))
+-        })?;
++        let mut rdr =
++            rasp_write::starting(|| self.command_builder.build(&mut cmd)).map_err(|err| {
++                io::Error::other(format!(
++                    "preprocessor command could not start: '{cmd:?}': {err}",
++                ))
++            })?;
+         let result = self.search_reader(path, &mut rdr).map_err(|err| {
+             io::Error::other(format!("preprocessor command failed: '{cmd:?}': {err}"))
+         });
+@@ -254,7 +255,7 @@ impl<W: WriteColor> SearchWorker<W> {
+         let Some(ref decomp_builder) = self.decomp_builder else {
+             return self.search_path(path);
+         };
+-        let mut rdr = decomp_builder.build(path)?;
++        let mut rdr = rasp_write::starting(|| decomp_builder.build(path))?;
+         let result = self.search_reader(path, &mut rdr);
+         let close_result = rdr.close();
+         let search_result = result?;
+diff --git a/crates/rasp-infra/examples/fuzz.rs b/crates/rasp-infra/examples/fuzz.rs
+index d711759f5..8e1e66393 100644
+--- a/crates/rasp-infra/examples/fuzz.rs
++++ b/crates/rasp-infra/examples/fuzz.rs
+@@ -1,3 +1,8 @@
++#![expect(
++    clippy::disallowed_methods,
++    reason = "it starts one program after another"
++)]
++
+ use std::collections::{BTreeMap, HashMap};
+ use std::fs;
+ use std::io::{self, Read as _, Write as _};
+diff --git a/crates/rasp-kotlin/tests/fuzz.rs b/crates/rasp-kotlin/tests/fuzz.rs
+index 9e4b1bf9d..89689a0b3 100644
+--- a/crates/rasp-kotlin/tests/fuzz.rs
++++ b/crates/rasp-kotlin/tests/fuzz.rs
+@@ -2,6 +2,7 @@
+     clippy::unwrap_used,
+     clippy::indexing_slicing,
+     clippy::string_slice,
++    clippy::disallowed_methods,
+     reason = "a fuzz test stops at the first thing that is wrong with itself"
+ )]
+ 
+diff --git a/crates/rasp-oxc-linter/src/tsgolint.rs b/crates/rasp-oxc-linter/src/tsgolint.rs
+index 2259f4afb..d67ab3ae5 100644
+--- a/crates/rasp-oxc-linter/src/tsgolint.rs
++++ b/crates/rasp-oxc-linter/src/tsgolint.rs
+@@ -12,6 +12,7 @@ use std::{
+ };
+ 
+ use oxc_allocator::Allocator;
++use rasp_write::Start as _;
+ use rustc_hash::FxHashMap;
+ use serde::{Deserialize, Serialize};
+ 
+@@ -499,7 +500,7 @@ impl TsGoLintState {
+             cmd.arg(format!("-allocs={allocs_file}"));
+         }
+ 
+-        let mut child = match cmd.spawn() {
++        let mut child = match cmd.start() {
+             Ok(c) => c,
+             Err(e) => {
+                 return Err(format!(
+diff --git a/crates/rasp-ruff/src/discover/tests.rs b/crates/rasp-ruff/src/discover/tests.rs
+index e091b15f9..feb2761ae 100644
+--- a/crates/rasp-ruff/src/discover/tests.rs
++++ b/crates/rasp-ruff/src/discover/tests.rs
+@@ -459,10 +459,11 @@ fn an_old_listing_is_used_when_no_thread_can_look_for_files() {
+     assert_eq!(listing.is_used.into_inner(), is_refused);
+     assert_eq!(alone.unwrap(), listed);
+     if !is_refused {
++        use rasp_write::Start as _;
+         let output = std::process::Command::new(std::env::current_exe().unwrap())
+             .args(["--exact", NAME, "--test-threads=1", "--nocapture"])
+             .env("RUST_MIN_STACK", LARGER_THAN_MEMORY)
+-            .output()
++            .capture()
+             .unwrap();
+         let text = String::from_utf8_lossy(&output.stdout);
+         assert!(
+diff --git a/crates/rasp-shell/tests/format.rs b/crates/rasp-shell/tests/format.rs
+index be6ebab1e..db5ab8fa6 100644
+--- a/crates/rasp-shell/tests/format.rs
++++ b/crates/rasp-shell/tests/format.rs
+@@ -1,3 +1,7 @@
++#![expect(
++    clippy::disallowed_methods,
++    reason = "it starts one program after another"
++)]
+ #![expect(clippy::unwrap_used, reason = "tests stop at the first failure")]
+ 
+ use std::io::Write as _;
+diff --git a/crates/rasp-write/src/lib.rs b/crates/rasp-write/src/lib.rs
+index 71d0278c3..f96c8f6d9 100644
+--- a/crates/rasp-write/src/lib.rs
++++ b/crates/rasp-write/src/lib.rs
+@@ -16,6 +16,7 @@ mod processor;
+ mod room;
+ mod script;
+ mod spare;
++mod start;
+ mod still;
+ mod swap;
+ mod tally;
+@@ -81,6 +82,7 @@ pub use crate::processor::processor_time;
+ use crate::room::Rooms;
+ pub use crate::script::{ScriptKind, is_stream};
+ pub use crate::spare::{both, can_start, is_refused};
++pub use crate::start::{Pipes, Start, pipe, starting};
+ use crate::swap::{CHANGED, Swap, Swapped};
+ pub use crate::tally::{Tally, fixed_so_far, note_fixed, take_fixed, tally};
+ use crate::turns::Turn;
+diff --git a/crates/rasp-write/src/start.rs b/crates/rasp-write/src/start.rs
+new file mode 100644
+index 000000000..bd3b1757c
+--- /dev/null
++++ b/crates/rasp-write/src/start.rs
+@@ -0,0 +1,246 @@
++use std::io::{self, PipeReader, PipeWriter};
++use std::process::{Child, Command, ExitStatus, Output, Stdio};
++#[cfg(target_vendor = "apple")]
++use std::{
++    os::fd::OwnedFd,
++    path::Path,
++    sync::{Mutex, PoisonError, RwLock},
++};
++
++#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
++pub struct Pipes {
++    pub stdin: bool,
++    pub stdout: bool,
++    pub stderr: bool,
++}
++
++impl Pipes {
++    pub const NONE: Self = Self {
++        stdin: false,
++        stdout: false,
++        stderr: false,
++    };
++    pub const ALL: Self = Self {
++        stdin: true,
++        ..Self::OUT
++    };
++    pub const OUT: Self = Self {
++        stdin: false,
++        stdout: true,
++        stderr: true,
++    };
++
++    pub fn ask_for(self, command: &mut Command) -> &mut Command {
++        if self.stdin {
++            _ = command.stdin(Stdio::piped());
++        }
++        if self.stdout {
++            _ = command.stdout(Stdio::piped());
++        }
++        if self.stderr {
++            _ = command.stderr(Stdio::piped());
++        }
++        command
++    }
++}
++
++pub trait Start {
++    fn start(&mut self) -> io::Result<Child>;
++    fn start_with(&mut self, pipes: Pipes) -> io::Result<Child>;
++    fn finish(&mut self) -> io::Result<ExitStatus>;
++    fn capture(&mut self) -> io::Result<Output>;
++}
++
++#[cfg(target_vendor = "apple")]
++static STARTS: RwLock<()> = RwLock::new(());
++
++#[cfg(target_vendor = "apple")]
++static MADE_AHEAD: Mutex<Vec<(PipeReader, PipeWriter)>> = Mutex::new(Vec::new());
++
++#[cfg(target_vendor = "apple")]
++const AT_ONCE: usize = 16;
++
++impl Start for Command {
++    fn start(&mut self) -> io::Result<Child> {
++        starting(|| spawn(self))
++    }
++
++    #[cfg(target_vendor = "apple")]
++    fn start_with(&mut self, pipes: Pipes) -> io::Result<Child> {
++        if makes_a_pipe_of_its_own(self) {
++            return starting(|| spawn(pipes.ask_for(self)));
++        }
++        let wanted = |is_wanted: bool| is_wanted.then(pipe).transpose();
++        let (theirs, stdin) = wanted(pipes.stdin)?.unzip();
++        let (stdout, for_stdout) = wanted(pipes.stdout)?.unzip();
++        let (stderr, for_stderr) = wanted(pipes.stderr)?.unzip();
++        if let Some(reader) = theirs {
++            _ = self.stdin(reader);
++        }
++        if let Some(writer) = for_stdout {
++            _ = self.stdout(writer);
++        }
++        if let Some(writer) = for_stderr {
++            _ = self.stderr(writer);
++        }
++        let beside_others = STARTS.read().unwrap_or_else(PoisonError::into_inner);
++        let started = spawn(self);
++        drop(beside_others);
++        if let Ok(mut made) = MADE_AHEAD.try_lock() {
++            make_ahead_if_nothing_starts(&mut made);
++        }
++        if pipes.stdin {
++            _ = self.stdin(Stdio::null());
++        }
++        if pipes.stdout {
++            _ = self.stdout(Stdio::null());
++        }
++        if pipes.stderr {
++            _ = self.stderr(Stdio::null());
++        }
++        let mut child = started?;
++        child.stdin = stdin.map(|end| OwnedFd::from(end).into());
++        child.stdout = stdout.map(|end| OwnedFd::from(end).into());
++        child.stderr = stderr.map(|end| OwnedFd::from(end).into());
++        Ok(child)
++    }
++
++    #[cfg(not(target_vendor = "apple"))]
++    fn start_with(&mut self, pipes: Pipes) -> io::Result<Child> {
++        spawn(pipes.ask_for(self))
++    }
++
++    fn finish(&mut self) -> io::Result<ExitStatus> {
++        self.start_with(Pipes::NONE)?.wait()
++    }
++
++    fn capture(&mut self) -> io::Result<Output> {
++        self.stdin(Stdio::null())
++            .start_with(Pipes::OUT)?
++            .wait_with_output()
++    }
++}
++
++#[cfg(target_vendor = "apple")]
++fn makes_a_pipe_of_its_own(command: &Command) -> bool {
++    let program = Path::new(command.get_program());
++    if program.components().nth(1).is_none() && !program.has_root() {
++        return command.get_envs().any(|(name, _)| name == "PATH");
++    }
++    program.is_relative() && command.get_current_dir().is_some()
++}
++
++#[expect(
++    clippy::disallowed_methods,
++    reason = "this is the place where rasp starts programs"
++)]
++fn spawn(command: &mut Command) -> io::Result<Child> {
++    command.spawn()
++}
++
++#[expect(
++    clippy::disallowed_methods,
++    reason = "this is the place where rasp makes pipes"
++)]
++fn make_a_pipe() -> io::Result<(PipeReader, PipeWriter)> {
++    io::pipe()
++}
++
++#[cfg(target_vendor = "apple")]
++pub fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
++    let mut made = MADE_AHEAD.lock().unwrap_or_else(PoisonError::into_inner);
++    make_ahead_if_nothing_starts(&mut made);
++    if let Some(pipe) = made.pop() {
++        return Ok(pipe);
++    }
++    starting(|| {
++        let first = make_a_pipe()?;
++        made.extend(pipes_up_to(AT_ONCE));
++        Ok(first)
++    })
++}
++
++#[cfg(target_vendor = "apple")]
++fn make_ahead_if_nothing_starts(made: &mut Vec<(PipeReader, PipeWriter)>) {
++    let missing = AT_ONCE.saturating_sub(made.len());
++    if missing > 0
++        && let Ok(alone) = STARTS.try_write()
++    {
++        made.extend(pipes_up_to(missing));
++        drop(alone);
++    }
++}
++
++#[cfg(target_vendor = "apple")]
++fn pipes_up_to(count: usize) -> impl Iterator<Item = (PipeReader, PipeWriter)> {
++    (0..count).map_while(|_| make_a_pipe().ok())
++}
++
++#[cfg(not(target_vendor = "apple"))]
++pub fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
++    make_a_pipe()
++}
++
++pub fn starting<T>(start: impl FnOnce() -> T) -> T {
++    #[cfg(target_vendor = "apple")]
++    let _alone = STARTS.write().unwrap_or_else(PoisonError::into_inner);
++    start()
++}
++
++#[cfg(all(test, target_vendor = "apple"))]
++mod tests {
++    use std::fs::File;
++    use std::io::Read as _;
++    use std::sync::mpsc::channel;
++    use std::time::{Duration, Instant};
++
++    use nix::fcntl::{FcntlArg, FdFlag, fcntl};
++
++    use super::*;
++
++    const GAP: Duration = Duration::from_millis(300);
++    const SLOW: &str = "20";
++
++    #[test]
++    fn a_program_that_starts_beside_a_new_pipe_does_not_hold_it_open() {
++        let (opened, open) = channel();
++        let (mut reader, writer, slow) = std::thread::scope(|scope| {
++            let pipe = scope.spawn(move || {
++                starting(|| {
++                    let (reader, writer) = nix::unistd::pipe().unwrap();
++                    opened.send(()).unwrap();
++                    std::thread::sleep(GAP);
++                    for end in [&reader, &writer] {
++                        _ = fcntl(end, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC)).unwrap();
++                    }
++                    (File::from(reader), writer)
++                })
++            });
++            open.recv().unwrap();
++            let slow = Command::new("sleep").arg(SLOW).start().unwrap();
++            let (reader, writer) = pipe.join().unwrap();
++            (reader, writer, slow)
++        });
++        let mut slow = slow;
++        drop(writer);
++        let (ended, end) = channel();
++        drop(std::thread::spawn(move || {
++            ended.send(reader.read_to_end(&mut Vec::new()))
++        }));
++        let heard = end.recv_timeout(Duration::from_secs(10));
++        slow.kill().unwrap();
++        _ = slow.wait().unwrap();
++        assert_eq!(heard.unwrap().unwrap(), 0);
++    }
++
++    #[test]
++    fn programs_run_side_by_side() {
++        let started = Instant::now();
++        std::thread::scope(|scope| {
++            for _ in 0..8 {
++                _ = scope.spawn(|| Command::new("sleep").arg("2").capture().unwrap());
++            }
++        });
++        assert!(started.elapsed() < Duration::from_secs(10));
++    }
++}
+diff --git a/crates/rasp-write/tests/full_disk.rs b/crates/rasp-write/tests/full_disk.rs
+index 22d4422b2..b73a07fbe 100644
+--- a/crates/rasp-write/tests/full_disk.rs
++++ b/crates/rasp-write/tests/full_disk.rs
+@@ -4,6 +4,8 @@ use std::fs;
+ use std::path::{Path, PathBuf};
+ use std::process::Command;
+ 
++use rasp_write::Start as _;
++
+ const TARGET: &str = "RASP_WRITE_TARGET";
+ const SIZE: &str = "RASP_WRITE_SIZE";
+ const BLOCK: usize = 512;
+@@ -35,7 +37,7 @@ fn replace_below(setup: &str, path: &Path, size: usize) -> bool {
+         .args(["--ignored", "--exact", "write_the_target", "--nocapture"])
+         .env(TARGET, path)
+         .env(SIZE, size.to_string())
+-        .output()
++        .capture()
+         .unwrap()
+         .status
+         .code();
+@@ -112,7 +114,7 @@ fn a_kill_at_any_moment_leaves_the_old_or_the_new_text() {
+             .env(TARGET, &path)
+             .env(SIZE, size.to_string())
+             .stdout(std::process::Stdio::null())
+-            .spawn()
++            .start()
+             .unwrap();
+         std::thread::sleep(Duration::from_micros(delay * 250));
+         child.kill().unwrap();
+@@ -143,7 +145,7 @@ fn a_kill_in_the_middle_of_a_write_keeps_the_old_text_of_a_file_with_links() {
+                 .env(TARGET, &path)
+                 .env(SIZE, size.to_string())
+                 .stdout(Stdio::null())
+-                .spawn()
++                .start()
+                 .unwrap();
+             (directory, child)
+         };
+diff --git a/crates/rasp-write/tests/linked.rs b/crates/rasp-write/tests/linked.rs
+index 0578239f0..03cb030ad 100644
+--- a/crates/rasp-write/tests/linked.rs
++++ b/crates/rasp-write/tests/linked.rs
+@@ -330,11 +330,12 @@ mod unix {
+     #[cfg(target_os = "macos")]
+     #[test]
+     fn extended_attributes_and_access_lists_are_kept() {
++        use rasp_write::Start as _;
+         let run = |command: &[&str]| {
+             let (program, args) = command.split_first().unwrap();
+             let output = std::process::Command::new(program)
+                 .args(args)
+-                .output()
++                .capture()
+                 .unwrap();
+             assert!(output.status.success(), "{command:?}");
+             String::from_utf8(output.stdout).unwrap()
+@@ -430,6 +431,7 @@ mod unix {
+ 
+     #[cfg(target_os = "linux")]
+     fn as_root(program: &str, args: &[&str], place: &Path) -> bool {
++        use rasp_write::Start as _;
+         [&[program][..], &["sudo", "-n", program][..]]
+             .iter()
+             .any(|command| {
+@@ -438,7 +440,7 @@ mod unix {
+                     .args(command)
+                     .args(args)
+                     .arg(place)
+-                    .output()
++                    .capture()
+                     .is_ok_and(|output| output.status.success())
+             })
+     }
+@@ -447,12 +449,13 @@ mod unix {
+ #[cfg(windows)]
+ #[test]
+ fn an_access_list_and_a_hidden_file_are_kept() {
++    use rasp_write::Start as _;
+     use std::os::windows::fs::MetadataExt as _;
+     let file = Linked::new(OLD);
+     let run = |program: &str, args: &[&str]| {
+         let output = std::process::Command::new(program)
+             .args(args)
+-            .output()
++            .capture()
+             .unwrap();
+         assert!(output.status.success());
+         String::from_utf8_lossy(&output.stdout).into_owned()
+diff --git a/crates/rasp-write/tests/replace.rs b/crates/rasp-write/tests/replace.rs
+index af68461ca..9c8da1121 100644
+--- a/crates/rasp-write/tests/replace.rs
++++ b/crates/rasp-write/tests/replace.rs
+@@ -265,9 +265,10 @@ mod unix {
+     }
+ 
+     fn run(program: &str, args: &[&str]) -> Option<String> {
++        use rasp_write::Start as _;
+         let output = std::process::Command::new(program)
+             .args(args)
+-            .output()
++            .capture()
+             .ok()?;
+         output
+             .status
+@@ -279,12 +280,13 @@ mod unix {
+ #[cfg(windows)]
+ #[test]
+ fn an_explicit_access_list_is_kept() {
++    use rasp_write::Start as _;
+     let (_directory, path) = file("a.txt");
+     let icacls = |args: &[&str]| {
+         let output = std::process::Command::new("icacls")
+             .arg(&path)
+             .args(args)
+-            .output()
++            .capture()
+             .unwrap();
+         assert!(output.status.success());
+         String::from_utf8_lossy(&output.stdout).into_owned()
+@@ -299,12 +301,13 @@ fn an_explicit_access_list_is_kept() {
+ #[cfg(windows)]
+ #[test]
+ fn a_hidden_file_stays_hidden() {
++    use rasp_write::Start as _;
+     use std::os::windows::fs::MetadataExt as _;
+     let (_directory, path) = file("a.txt");
+     let status = std::process::Command::new("attrib")
+         .arg("+h")
+         .arg(&path)
+-        .status()
++        .finish()
+         .unwrap();
+     assert!(status.success());
+     rasp_write::replace(&path, "new").unwrap();
+@@ -412,11 +415,12 @@ fn the_reason_of_windows_is_kept_when_a_file_cannot_be_replaced() {
+ #[cfg(windows)]
+ #[test]
+ fn a_file_without_the_archive_mark_is_saved() {
++    use rasp_write::Start as _;
+     let (_directory, path) = file("a.txt");
+     let status = std::process::Command::new("attrib")
+         .arg("-a")
+         .arg(&path)
+-        .status()
++        .finish()
+         .unwrap();
+     assert!(status.success());
+     rasp_write::update(&path, "a long original text", "new").unwrap();
+diff --git a/crates/rasp-write/tests/watched.rs b/crates/rasp-write/tests/watched.rs
+index 7bd65b8e0..bd65591e9 100644
+--- a/crates/rasp-write/tests/watched.rs
++++ b/crates/rasp-write/tests/watched.rs
+@@ -1,9 +1,9 @@
+ #![cfg(unix)]
+ 
+-use std::process::{Child, Command, Output, Stdio};
++use std::process::{Child, Command, Output};
+ use std::time::Duration;
+ 
+-use rasp_write::watched_time;
++use rasp_write::{Pipes, Start as _, watched_time};
+ 
+ const PAUSED: &str = "RASP_TEST_PAUSED_CLOCK";
+ const NAME: &str = "a_pause_at_any_moment_sets_no_thread_back";
+@@ -32,7 +32,7 @@ struct Paused(Option<Child>);
+ impl Paused {
+     fn signal(&self, name: &str) {
+         let id = self.0.as_ref().unwrap().id().to_string();
+-        let sent = Command::new("kill").args([name, &id]).status().unwrap();
++        let sent = Command::new("kill").args([name, &id]).finish().unwrap();
+         assert!(sent.success());
+     }
+ 
+@@ -58,9 +58,7 @@ fn a_pause_at_any_moment_sets_no_thread_back() {
+     let child = Command::new(std::env::current_exe().unwrap())
+         .args(["--exact", NAME])
+         .env(PAUSED, "1")
+-        .stdout(Stdio::piped())
+-        .stderr(Stdio::piped())
+-        .spawn()
++        .start_with(Pipes::OUT)
+         .unwrap();
+     let paused = Paused(Some(child));
+     for _ in 0..PAUSES {
+diff --git a/src/audit/runtime.rs b/src/audit/runtime.rs
+index 20f23710e..d0351ee15 100644
+--- a/src/audit/runtime.rs
++++ b/src/audit/runtime.rs
+@@ -5,6 +5,7 @@ use std::process::Command;
+ use anyhow::{Context as _, Result, anyhow, bail};
+ use base64::Engine as _;
+ use etcetera::BaseStrategy as _;
++use rasp_write::Start as _;
+ use sha2::{Digest as _, Sha256, Sha512};
+ 
+ use super::config::ChromeSource;
+@@ -236,7 +237,7 @@ fn lighthouse() -> Result<(Engine, String)> {
+     let mut command = Command::new("node");
+     _ = command.args(["--print", "process.version + '\\n' + process.execPath"]);
+     environment::clean(&mut command);
+-    let output = command.output().map_err(|_| {
++    let output = command.capture().map_err(|_| {
+         anyhow!(
+             "Lighthouse needs Node.js {}.{} or newer on PATH; install it from https://nodejs.org",
+             NODE_MINIMUM.0,
+@@ -302,7 +303,7 @@ fn install_lighthouse(dir: &Path) -> Result<()> {
+         ])
+         .arg(format!("./{tarball}"))
+         .current_dir(dir)
+-        .output()
++        .capture()
+         .map_err(|_| anyhow!("npm is not on PATH; install Node.js to fetch Lighthouse"))?;
+     if !output.status.success() {
+         bail!(
+diff --git a/src/child.rs b/src/child.rs
+index 9925bcca4..25f3fd205 100644
+--- a/src/child.rs
++++ b/src/child.rs
+@@ -13,6 +13,8 @@ use std::sync::{
+ use std::thread::{self, JoinHandle};
+ use std::time::{Duration, Instant};
+ 
++use rasp_write::Pipes;
++
+ use crate::confined::Confined;
+ mod heavy;
+ mod listen;
+@@ -118,7 +120,7 @@ pub(crate) fn enter_own_session() -> Option<ExitCode> {
+     let program = args.next()?;
+     let mut command = Command::new(&program);
+     _ = command.args(args).env_remove(OWN_SESSION);
+-    match ProcessTree::spawn(&mut command).and_then(ProcessTree::hold) {
++    match ProcessTree::spawn(&mut command, Pipes::NONE).and_then(ProcessTree::hold) {
+         Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+         Err(error) => drop(writeln!(
+             std::io::stderr(),
+@@ -183,10 +185,14 @@ const TIME_TO_END_INSIDE: Duration = Duration::from_secs(1);
+ 
+ impl Session {
+     #[cfg(unix)]
+-    pub(crate) fn start(command: &mut Command, is_own: bool) -> std::io::Result<Self> {
++    pub(crate) fn start(
++        command: &mut Command,
++        is_own: bool,
++        pipes: Pipes,
++    ) -> std::io::Result<Self> {
+         let _starting = STARTING.pass();
+         let mut sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
+-        let tree = ProcessTree::foreground(command)?;
++        let tree = ProcessTree::foreground(command, pipes)?;
+         if is_own {
+             _ = sessions.insert(tree.id(), time_to_end());
+         }
+@@ -195,8 +201,12 @@ impl Session {
+     }
+ 
+     #[cfg(windows)]
+-    pub(crate) fn start(command: &mut Command, is_own: bool) -> std::io::Result<Self> {
+-        let tree = ProcessTree::spawn(command)?;
++    pub(crate) fn start(
++        command: &mut Command,
++        is_own: bool,
++        pipes: Pipes,
++    ) -> std::io::Result<Self> {
++        let tree = ProcessTree::spawn(command, pipes)?;
+         Ok(Self { tree, is_own })
+     }
+ 
+@@ -411,14 +421,11 @@ pub(crate) fn ask(script: &str, command: impl FnOnce(&str) -> Command, limit: Du
+     let word = format!("{:016x}", random());
+     let mark = format!("rasp-{word}");
+     let mut command = command(&script.replace("MARK", &format!("\"rasp-\" + \"{word}\"")));
+-    _ = command
+-        .stdin(Stdio::null())
+-        .stdout(Stdio::piped())
+-        .stderr(Stdio::piped());
++    _ = command.stdin(Stdio::null());
+     watch_signals();
+     let tool = tool_name(Path::new(command.get_program()));
+     let slot = admit(&tool, false, 0);
+-    let mut child = match start(&mut command, None, slot) {
++    let mut child = match start(&mut command, None, slot, Pipes::OUT) {
+         Ok(child) => child,
+         Err(error) if error.kind() == ErrorKind::NotFound => return Outcome::Missing,
+         Err(error) => return Outcome::Failed(error.to_string()),
+@@ -705,12 +712,7 @@ pub(crate) fn run_with_input(
+     cancelled: &AtomicBool,
+ ) -> std::io::Result<Option<Finished>> {
+     let starting = STARTING.pass();
+-    let child = ProcessTree::foreground(
+-        command
+-            .stdin(input)
+-            .stdout(Stdio::piped())
+-            .stderr(Stdio::piped()),
+-    )?;
++    let child = ProcessTree::foreground(command.stdin(input), Pipes::OUT)?;
+     drop(starting);
+     read(child, cancelled)
+ }
+@@ -722,13 +724,7 @@ pub(crate) fn run_in_own_session_unless(
+     let own = in_own_session(&command);
+     let is_own = own.is_some();
+     let mut command = own.unwrap_or(command);
+-    let Session { tree, .. } = Session::start(
+-        command
+-            .stdin(Stdio::null())
+-            .stdout(Stdio::piped())
+-            .stderr(Stdio::piped()),
+-        is_own,
+-    )?;
++    let Session { tree, .. } = Session::start(command.stdin(Stdio::null()), is_own, Pipes::OUT)?;
+     #[cfg(unix)]
+     let id = tree.id();
+     #[cfg(unix)]
+@@ -761,12 +757,7 @@ impl Drop for Building {
+ pub(crate) fn run_build(command: &mut Command, stdin: Stdio) -> std::io::Result<Finished> {
+     let starting = STARTING.pass();
+     let mut building = BUILDING.lock().unwrap_or_else(PoisonError::into_inner);
+-    let mut child = ProcessTree::spawn(
+-        command
+-            .stdin(stdin)
+-            .stdout(Stdio::piped())
+-            .stderr(Stdio::piped()),
+-    )?;
++    let mut child = ProcessTree::spawn(command.stdin(stdin), Pipes::OUT)?;
+     *building = Some(child.id());
+     drop((building, starting));
+     let _building = Building;
+@@ -1101,14 +1092,7 @@ pub(crate) fn timed_output(
+     stdin: Option<&str>,
+     limits: Limits,
+ ) -> (anyhow::Result<Output>, Duration) {
+-    _ = command
+-        .stdin(if stdin.is_some() {
+-            Stdio::piped()
+-        } else {
+-            Stdio::null()
+-        })
+-        .stdout(Stdio::piped())
+-        .stderr(Stdio::piped());
++    _ = command.stdin(Stdio::null());
+     run_within(command, stdin, None, limits)
+ }
+ 
+@@ -1118,7 +1102,6 @@ pub(crate) fn output_confined(
+     confined: &Confined,
+     limits: Limits,
+ ) -> anyhow::Result<Output> {
+-    _ = command.stdout(Stdio::piped()).stderr(Stdio::piped());
+     run_within(command, None, Some(confined), limits).0
+ }
+ 
+@@ -1246,15 +1229,12 @@ pub(crate) fn clean_up_after_ctrl_c() {
+ 
+ pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
+     watch_signals();
+-    let command = command
+-        .stdin(Stdio::null())
+-        .stdout(Stdio::piped())
+-        .stderr(Stdio::piped());
++    let command = command.stdin(Stdio::null());
+     let largest = heavy::largest_ended();
+     let mut child = rasp_write::once_a_program_can_start(|| {
+         let starting = STARTING.pass();
+         let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
+-        let child = crate::tools::managed::spawn_now(command)?;
++        let child = crate::tools::managed::spawn_now(command, Pipes::OUT)?;
+         _ = running.insert(child.id());
+         if rasp_ends() {
+             stop_whole_projects(&BTreeSet::from([child.id()]));
+@@ -1300,13 +1280,10 @@ fn stop_whole_projects(running: &BTreeSet<u32>) {
+ }
+ 
+ pub(crate) fn unlimited(command: &mut Command) -> std::io::Result<Output> {
+-    _ = command
+-        .stdin(Stdio::null())
+-        .stdout(Stdio::piped())
+-        .stderr(Stdio::piped());
++    _ = command.stdin(Stdio::null());
+     watch_signals();
+     let starting = STARTING.pass();
+-    let mut child = ProcessTree::foreground(command)?;
++    let mut child = ProcessTree::foreground(command, Pipes::OUT)?;
+     let running = || UNLIMITED.lock().unwrap_or_else(PoisonError::into_inner);
+     _ = running().insert(child.id());
+     drop(starting);
+@@ -1327,15 +1304,11 @@ pub(crate) fn converse<T: Send>(
+     limits: Limits,
+     talk: impl FnOnce(ChildStdin, BufReader<ChildStdout>) -> anyhow::Result<T> + Send,
+ ) -> anyhow::Result<T> {
+-    _ = command
+-        .stdin(Stdio::piped())
+-        .stdout(Stdio::piped())
+-        .stderr(Stdio::piped());
+     crate::tools::cache_home::give(command);
+     watch_signals();
+     let tool = tool_name(Path::new(command.get_program()));
+     let slot = admit(&tool, false, 0);
+-    let mut child = start(command, None, slot)?;
++    let mut child = start(command, None, slot, Pipes::ALL)?;
+     let pipes = child.take_stdin().zip(child.take_stdout());
+     let stderr = child.take_stderr();
+     let stderr = drain(&mut child, stderr).inspect_err(|_| release(slot))?;
+@@ -1399,9 +1372,10 @@ fn start(
+     command: &mut Command,
+     confined: Option<&Confined>,
+     slot: u64,
++    pipes: Pipes,
+ ) -> std::io::Result<ProcessTree> {
+     rasp_write::once_a_program_can_start(|| {
+-        start_now(command, confined, slot).inspect_err(|_| {
++        start_now(command, confined, slot, pipes).inspect_err(|_| {
+             if rasp_ends() {
+                 release(slot);
+             }
+@@ -1414,9 +1388,10 @@ fn start_now(
+     command: &mut Command,
+     confined: Option<&Confined>,
+     slot: u64,
++    pipes: Pipes,
+ ) -> std::io::Result<ProcessTree> {
+     let starting = STARTING.pass();
+-    let mut spawn = || crate::tools::managed::spawn_now(command);
++    let mut spawn = || crate::tools::managed::spawn_now(command, pipes);
+     let child = match confined {
+         Some(confined) => confined.run(spawn),
+         None => spawn(),
+@@ -1479,7 +1454,11 @@ fn attempt(
+     slot: u64,
+     tool: &str,
+ ) -> std::io::Result<Attempted> {
+-    let mut child = start(command, confined, slot)?;
++    let pipes = Pipes {
++        stdin: stdin.is_some(),
++        ..Pipes::OUT
++    };
++    let mut child = start(command, confined, slot, pipes)?;
+     let heard = limits
+         .since_output
+         .then(|| Arc::new(Mutex::new(Instant::now())));
+@@ -2312,13 +2291,8 @@ impl Companion {
+         }
+         let scratch = unused_folder();
+         let mut command = command(&scratch)?;
+-        let tree = crate::tools::managed::spawn_now(
+-            command
+-                .stdin(Stdio::piped())
+-                .stdout(Stdio::piped())
+-                .stderr(Stdio::piped()),
+-        )
+-        .inspect_err(|_| drop(std::fs::remove_dir_all(&scratch)))?;
++        let tree = crate::tools::managed::spawn_now(&mut command, Pipes::ALL)
++            .inspect_err(|_| drop(std::fs::remove_dir_all(&scratch)))?;
+         #[cfg(windows)]
+         tree.outlive_rasp();
+         drop(companions.insert(tree.id(), scratch.clone()));
+@@ -2506,12 +2480,13 @@ fn is_a_child_of(pid: nix::unistd::Pid, parents: &BTreeSet<u32>) -> bool {
+ 
+ #[cfg(windows)]
+ fn kill_group(id: u32) {
++    use rasp_write::Start as _;
+     drop(
+         Command::new("taskkill")
+             .args(["/T", "/F", "/PID", &id.to_string()])
+             .stdout(Stdio::null())
+             .stderr(Stdio::null())
+-            .status(),
++            .finish(),
+     );
+ }
+ 
+@@ -2727,7 +2702,7 @@ pub(crate) fn interrupted() -> bool {
+ #[cfg(unix)]
+ pub(crate) fn note_signals() -> std::io::Result<Vec<(i32, std::os::fd::OwnedFd)>> {
+     let note = |signal: &i32| {
+-        let (reader, writer) = std::io::pipe()?;
++        let (reader, writer) = rasp_write::pipe()?;
+         _ = signal_hook::low_level::pipe::register(*signal, writer)?;
+         Ok((*signal, reader.into()))
+     };
+diff --git a/src/child/ending_tests.rs b/src/child/ending_tests.rs
+index c15fe7254..ff9d980dd 100644
+--- a/src/child/ending_tests.rs
++++ b/src/child/ending_tests.rs
+@@ -6,6 +6,8 @@ use std::sync::atomic::Ordering;
+ use std::thread;
+ use std::time::Duration;
+ 
++use rasp_write::Pipes;
++
+ use super::{ENDING, Limits, RUNNING, admit, end_the_running, output, start};
+ 
+ const ALONE: &str = "RASP_TEST_ALONE";
+@@ -66,7 +68,7 @@ fn a_child_that_starts_while_the_run_ends_is_stopped_too() {
+         while !ENDING.load(Ordering::SeqCst) {
+             thread::sleep(Duration::from_millis(1));
+         }
+-        let mut child = start(Command::new("sleep").arg("60"), None, slot).unwrap();
++        let mut child = start(Command::new("sleep").arg("60"), None, slot, Pipes::NONE).unwrap();
+         ending.join().unwrap();
+         let status = child.wait().unwrap();
+         assert_eq!(status.signal(), Some(9), "{status:?}");
+diff --git a/src/child/numbers_tests.rs b/src/child/numbers_tests.rs
+index 104cd04e4..d86878f19 100644
+--- a/src/child/numbers_tests.rs
++++ b/src/child/numbers_tests.rs
+@@ -5,6 +5,8 @@ mod signals;
+ use std::process::Command;
+ use std::time::{Duration, Instant};
+ 
++use rasp_write::Pipes;
++
+ #[cfg(windows)]
+ use super::group_usage;
+ #[cfg(unix)]
+@@ -13,12 +15,18 @@ use crate::process_tree::ProcessTree;
+ #[cfg(unix)]
+ use crate::process_tree::{ask_to_end, kill_group, runs};
+ 
++#[cfg(unix)]
++const OUTPUT: Pipes = Pipes {
++    stdout: true,
++    ..Pipes::NONE
++};
++
+ #[cfg(windows)]
+ #[test]
+ fn a_job_answers_for_all_that_a_tool_started() {
+     let mut tree = Command::new("cmd");
+     let tree = tree.args(["/d", "/c", "ping -n 60 127.0.0.1 > nul"]);
+-    let mut tree = ProcessTree::spawn(tree).unwrap();
++    let mut tree = ProcessTree::spawn(tree, Pipes::NONE).unwrap();
+     let started = Instant::now();
+     while tree.members().unwrap().len() < 2 {
+         assert!(started.elapsed() < Duration::from_secs(30), "no child");
+@@ -51,10 +59,8 @@ fn wait_for_the_end(tree: &mut ProcessTree) {
+ fn a_number_that_is_no_child_of_rasp_is_never_signalled() {
+     use std::io::BufRead as _;
+     let mut shell = Command::new("sh");
+-    _ = shell
+-        .args(["-c", "sleep 60 & echo $!; wait"])
+-        .stdout(std::process::Stdio::piped());
+-    let mut shell = ProcessTree::spawn(&mut shell).unwrap();
++    _ = shell.args(["-c", "sleep 60 & echo $!; wait"]);
++    let mut shell = ProcessTree::spawn(&mut shell, OUTPUT).unwrap();
+     let mut said = String::new();
+     let mut heard = std::io::BufReader::new(shell.take_stdout().unwrap());
+     _ = heard.read_line(&mut said).unwrap();
+@@ -76,7 +82,7 @@ fn a_number_that_is_no_child_of_rasp_is_never_signalled() {
+ #[cfg(target_os = "linux")]
+ #[test]
+ fn a_group_is_killed_again_only_until_rasp_lets_go_of_its_number() {
+-    let mut child = ProcessTree::spawn(Command::new("sleep").arg("60")).unwrap();
++    let mut child = ProcessTree::spawn(Command::new("sleep").arg("60"), Pipes::NONE).unwrap();
+     let number = child.id();
+     let (done, killed) = std::sync::mpsc::channel();
+     let killing = std::thread::spawn(move || {
+@@ -96,7 +102,7 @@ fn a_group_is_killed_again_only_until_rasp_lets_go_of_its_number() {
+ fn a_tree_ends_as_soon_as_its_last_process_does() {
+     signals::are_heard();
+     let mut tree = Command::new("sh");
+-    let mut tree = ProcessTree::spawn(tree.args(["-c", "sleep 60 & exit 3"])).unwrap();
++    let mut tree = ProcessTree::spawn(tree.args(["-c", "sleep 60 & exit 3"]), Pipes::NONE).unwrap();
+     wait_for_the_end(&mut tree);
+     let asked = Instant::now();
+     end(&mut tree).unwrap();
+@@ -110,10 +116,8 @@ fn a_family_ends_down_to_its_last_member() {
+     use std::io::Read as _;
+     let mut shell = Command::new("sh");
+     let script = "sh -c 'sleep 60 & sleep 60 & echo ready; wait' & sleep 60 & wait";
+-    _ = shell
+-        .args(["-c", script])
+-        .stdout(std::process::Stdio::piped());
+-    let mut shell = ProcessTree::foreground(&mut shell).unwrap();
++    _ = shell.args(["-c", script]);
++    let mut shell = ProcessTree::foreground(&mut shell, OUTPUT).unwrap();
+     let mut said = shell.take_stdout().unwrap();
+     let mut ready = [0; 6];
+     said.read_exact(&mut ready).unwrap();
+@@ -138,10 +142,8 @@ fn nobody_beside_a_family_is_hung_up_when_it_ends() {
+     let script = "sh -c 'sleep 60 & sleep 60 & echo ready; wait' & sleep 60 & wait";
+     for _ in 0..FAMILIES {
+         let mut shell = Command::new("sh");
+-        _ = shell
+-            .args(["-c", script])
+-            .stdout(std::process::Stdio::piped());
+-        let mut shell = ProcessTree::foreground(&mut shell).unwrap();
++        _ = shell.args(["-c", script]);
++        let mut shell = ProcessTree::foreground(&mut shell, OUTPUT).unwrap();
+         let mut ready = [0; 6];
+         let mut said = shell.take_stdout().unwrap();
+         said.read_exact(&mut ready).unwrap();
+@@ -155,8 +157,10 @@ fn nobody_beside_a_family_is_hung_up_when_it_ends() {
+ mod given_out_again {
+     use std::process::{Command, Stdio};
+ 
++    use rasp_write::Pipes;
++
+     use super::super::{Session, end, group_usage};
+-    use super::wait_for_the_end;
++    use super::{OUTPUT, wait_for_the_end};
+     use crate::process_tree::{ProcessTree, ask_to_end, kill_group};
+ 
+     const LAST: &str = "/proc/sys/kernel/ns_last_pid";
+@@ -211,13 +215,13 @@ mod given_out_again {
+ 
+     fn stranger(number: u32) -> ProcessTree {
+         next_is(number);
+-        ProcessTree::spawn(Command::new("sleep").arg("60")).unwrap()
++        ProcessTree::spawn(Command::new("sleep").arg("60"), Pipes::NONE).unwrap()
+     }
+ 
+     #[test]
+     fn a_child_keeps_its_number_until_rasp_lets_go_of_it() {
+         apart(&NAMESPACE, || {
+-            let mut child = ProcessTree::spawn(&mut Command::new("true")).unwrap();
++            let mut child = ProcessTree::spawn(&mut Command::new("true"), Pipes::NONE).unwrap();
+             let number = child.id();
+             wait_for_the_end(&mut child);
+             assert_eq!(
+@@ -242,11 +246,16 @@ mod given_out_again {
+     #[test]
+     fn a_session_that_ended_is_not_mistaken_for_a_later_one() {
+         apart(&NAMESPACE, || {
+-            let mut task = Session::start(Command::new("setsid").arg("true"), true).unwrap();
++            let mut task =
++                Session::start(Command::new("setsid").arg("true"), true, Pipes::NONE).unwrap();
+             let number = task.tree.id();
+             wait_for_the_end(&mut task.tree);
+             next_is(number);
+-            let mut other = Session::start(Command::new("setsid").args(["sleep", "60"]), false);
++            let mut other = Session::start(
++                Command::new("setsid").args(["sleep", "60"]),
++                false,
++                Pipes::NONE,
++            );
+             let other = other.as_mut().unwrap();
+             std::thread::sleep(std::time::Duration::from_millis(200));
+             assert!(!task.end());
+@@ -261,7 +270,8 @@ mod given_out_again {
+             Vec::from_iter(NAMESPACE.into_iter().filter(|part| *part != "--mount-proc"));
+         apart(&without_its_own_proc, || {
+             let started = std::time::Instant::now();
+-            let mut child = ProcessTree::spawn(Command::new("sleep").arg("60")).unwrap();
++            let mut child =
++                ProcessTree::spawn(Command::new("sleep").arg("60"), Pipes::NONE).unwrap();
+             let usage = group_usage(&child, started);
+             assert_eq!((usage.rss, usage.times.len()), (0, 0));
+             child.kill();
+@@ -275,10 +285,10 @@ mod given_out_again {
+         apart(&without_its_own_proc, || {
+             let mut tree = Command::new("sh");
+             let script = "trap '' TERM; sleep 60 & exit 3";
+-            let tree = tree.args(["-c", script]).stdout(Stdio::piped());
++            let tree = tree.args(["-c", script]);
+             let most = std::fs::read_to_string("/proc/sys/kernel/pid_max").unwrap();
+             next_is(most.trim().parse::<u32>().unwrap() - 1000);
+-            let mut tree = ProcessTree::spawn(tree).unwrap();
++            let mut tree = ProcessTree::spawn(tree, OUTPUT).unwrap();
+             let mut said = tree.take_stdout().unwrap();
+             wait_for_the_end(&mut tree);
+             end(&mut tree).unwrap();
+diff --git a/src/child/pause_tests.rs b/src/child/pause_tests.rs
+index 5a8eacf26..c6f990668 100644
+--- a/src/child/pause_tests.rs
++++ b/src/child/pause_tests.rs
+@@ -1,9 +1,11 @@
+ #![cfg(unix)]
+ 
+-use std::process::{Child, Command, Output, Stdio};
++use std::process::{Child, Command, Output};
+ use std::thread::sleep;
+ use std::time::Duration;
+ 
++use rasp_write::{Pipes, Start as _};
++
+ use super::served::Served;
+ use super::{Limits, Outcome, ask};
+ 
+@@ -16,7 +18,7 @@ struct Paused(Option<Child>);
+ impl Paused {
+     fn signal(&self, name: &str) {
+         let id = self.0.as_ref().unwrap().id().to_string();
+-        let sent = Command::new("kill").args([name, &id]).status().unwrap();
++        let sent = Command::new("kill").args([name, &id]).finish().unwrap();
+         assert!(sent.success());
+     }
+ 
+@@ -41,9 +43,7 @@ fn paused_while(work: impl FnOnce()) {
+     let child = Command::new(std::env::current_exe().unwrap())
+         .args(["--exact", std::thread::current().name().unwrap()])
+         .env(PAUSED, "1")
+-        .stdout(Stdio::piped())
+-        .stderr(Stdio::piped())
+-        .spawn()
++        .start_with(Pipes::OUT)
+         .unwrap();
+     let paused = Paused(Some(child));
+     sleep(LIMIT / 4);
+diff --git a/src/child/served.rs b/src/child/served.rs
+index 11b06a4c4..2a3099952 100644
+--- a/src/child/served.rs
++++ b/src/child/served.rs
+@@ -6,6 +6,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+ use std::thread;
+ use std::time::{Duration, Instant};
+ 
++use rasp_write::Pipes;
++
+ use super::{GRACE, Limits, MEMORY_EVERY, MIB, Reason, Stopped, pause};
+ use crate::process_tree::ProcessTree;
+ use rasp_write::watched_time;
+@@ -131,11 +133,12 @@ impl Served {
+             return Err(std::io::Error::other(reason));
+         }
+         let profile = Profile::of(command);
+-        _ = command
+-            .stdin(Stdio::piped())
+-            .stdout(Stdio::piped())
+-            .stderr(Stdio::null());
+-        let mut tree = crate::tools::managed::spawn_now(command)?;
++        _ = command.stderr(Stdio::null());
++        let both = Pipes {
++            stderr: false,
++            ..Pipes::ALL
++        };
++        let mut tree = crate::tools::managed::spawn_now(command, both)?;
+         let pipes = tree.take_stdin().zip(tree.take_stdout());
+         let Some((requests, replies)) = pipes else {
+             tree.kill();
+diff --git a/src/ci/record.rs b/src/ci/record.rs
+index f00eff1db..fc83506c4 100644
+--- a/src/ci/record.rs
++++ b/src/ci/record.rs
+@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
+ 
+ use anyhow::{Context as _, Result, anyhow, bail};
+ use clap::Args;
++use rasp_write::Start as _;
+ use serde_json::Value;
+ use sha2::{Digest as _, Sha256};
+ 
+@@ -487,7 +488,7 @@ fn after_the_push(taken: &Snapshot, repo: &Repo, root: &Path) -> Result<PathBuf>
+         .stderr(log);
+     apart(&mut command);
+     keep_own_output();
+-    drop(command.spawn().context("cannot start rasp again")?);
++    drop(command.start().context("cannot start rasp again")?);
+     Ok(path)
+ }
+ 
+diff --git a/src/crash/handover.rs b/src/crash/handover.rs
+index 43a4d019d..eb8e48071 100644
+--- a/src/crash/handover.rs
++++ b/src/crash/handover.rs
+@@ -62,7 +62,7 @@ impl Handover {
+ }
+ 
+ fn keep(state: &[u8]) -> std::io::Result<OwnedFd> {
+-    let (reader, mut writer) = std::io::pipe()?;
++    let (reader, mut writer) = rasp_write::pipe()?;
+     _ = fcntl(&writer, FcntlArg::F_SETFL(OFlag::O_NONBLOCK))?;
+     if writer.write_all(state).is_ok() {
+         return Ok(reader.into());
+diff --git a/src/crash/handover_in_a_folder.rs b/src/crash/handover_in_a_folder.rs
+index 8e5b712c5..d0fbbe6e3 100644
+--- a/src/crash/handover_in_a_folder.rs
++++ b/src/crash/handover_in_a_folder.rs
+@@ -21,7 +21,7 @@ impl Handover {
+     }
+ 
+     pub(super) fn replace_with(self, command: &mut Command) -> std::io::Error {
+-        let ended = crate::process_tree::ProcessTree::foreground(command)
++        let ended = crate::process_tree::ProcessTree::foreground(command, rasp_write::Pipes::NONE)
+             .and_then(|mut restarted| restarted.wait());
+         match ended {
+             Ok(status) => {
+diff --git a/src/daemon/client.rs b/src/daemon/client.rs
+index d0da9f589..de4c00bdf 100644
+--- a/src/daemon/client.rs
++++ b/src/daemon/client.rs
+@@ -6,6 +6,7 @@ use std::thread::Builder;
+ use std::time::{Duration, Instant};
+ 
+ use anyhow::{Result, bail};
++use rasp_write::Start as _;
+ 
+ use super::Stopped;
+ use super::place::{self, Place};
+@@ -180,7 +181,7 @@ fn start(top: &Path, request: &Request<'_>) -> Result<()> {
+         .stdin(Stdio::piped())
+         .stdout(Stdio::null())
+         .stderr(Stdio::null())
+-        .spawn()?;
++        .start()?;
+     if let Some(mut stdin) = child.stdin.take() {
+         serde_json::to_writer(&mut stdin, &Job::of(request)?)?;
+         stdin.flush()?;
+diff --git a/src/daemon/server.rs b/src/daemon/server.rs
+index 7ab7ca560..cbb2b69b4 100644
+--- a/src/daemon/server.rs
++++ b/src/daemon/server.rs
+@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
+ 
+ use anyhow::{Context as _, Result, bail};
+ use notify::Watcher as _;
++use rasp_write::Start as _;
+ use serde_json::value::RawValue;
+ 
+ use super::place::{self, Place};
+@@ -520,7 +521,7 @@ impl Server {
+             .stdin(Stdio::piped())
+             .stdout(Stdio::piped())
+             .stderr(Stdio::piped())
+-            .spawn()?;
++            .start()?;
+         let (stdin, stdout, stderr) =
+             (child.stdin.take(), child.stdout.take(), child.stderr.take());
+         let output = std::thread::scope(|scope| {
+diff --git a/src/deploy/follow.rs b/src/deploy/follow.rs
+index 52086cc2b..93e879d9f 100644
+--- a/src/deploy/follow.rs
++++ b/src/deploy/follow.rs
+@@ -5,6 +5,7 @@ use std::process::{Command, ExitCode, ExitStatus, Stdio};
+ use std::time::{Duration, Instant};
+ 
+ use anyhow::{Context as _, Result, bail};
++use rasp_write::Pipes;
+ 
+ use super::config::ANY_BRANCH;
+ use super::record::Book;
+@@ -64,7 +65,7 @@ fn wait(command: Command, limit: Option<Duration>) -> Result<Option<ExitStatus>>
+     let own = crate::child::in_own_session(&command);
+     let is_own = own.is_some() || cfg!(windows);
+     let mut command = own.unwrap_or(command);
+-    let mut child = Session::start(command.stdin(Stdio::null()), is_own)?;
++    let mut child = Session::start(command.stdin(Stdio::null()), is_own, Pipes::NONE)?;
+     let started = Instant::now();
+     loop {
+         if let Some(status) = child.try_wait()? {
+diff --git a/src/deploy/repo.rs b/src/deploy/repo.rs
+index ad000ef07..a9765cfb2 100644
+--- a/src/deploy/repo.rs
++++ b/src/deploy/repo.rs
+@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
+ use std::process::{Command, Stdio};
+ 
+ use anyhow::{Context as _, Result, bail};
++use rasp_write::Start as _;
+ 
+ use crate::hooks::git::LOCAL_VARIABLES;
+ 
+@@ -45,7 +46,7 @@ pub(crate) fn git(dir: &Path) -> Command {
+ }
+ 
+ pub(crate) fn told(dir: &Path, args: &[&str]) -> Result<String> {
+-    let out = git(dir).args(args).output().context("cannot run git")?;
++    let out = git(dir).args(args).capture().context("cannot run git")?;
+     if !out.status.success() {
+         bail!(
+             "git {} failed: {}",
+diff --git a/src/doctor/base.rs b/src/doctor/base.rs
+index 897216b9b..92435ec91 100644
+--- a/src/doctor/base.rs
++++ b/src/doctor/base.rs
+@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
+ use std::process::{Command, Stdio};
+ 
+ use anyhow::{Context as _, Result, bail};
++use rasp_write::Start as _;
+ 
+ use super::report::Finding;
+ 
+@@ -18,7 +19,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
+         .args(args)
+         .current_dir(dir)
+         .stdin(Stdio::null())
+-        .output()
++        .capture()
+         .context("cannot run git")?;
+     if !output.status.success() {
+         bail!(
+@@ -117,7 +118,7 @@ fn extract(top: &Path, sha: &str, into: &Path) -> Result<()> {
+         .stdin(Stdio::null())
+         .stdout(Stdio::piped())
+         .stderr(Stdio::null())
+-        .spawn()
++        .start()
+         .context("cannot run git archive")?;
+     let stdout = child.stdout.take().context("git archive has no output")?;
+     let unpacked = tar::Archive::new(stdout).unpack(into);
+diff --git a/src/doctor/engines.rs b/src/doctor/engines.rs
+index fa4eacde8..cf48947f9 100644
+--- a/src/doctor/engines.rs
++++ b/src/doctor/engines.rs
+@@ -5,6 +5,7 @@ use std::io::Write as _;
+ use std::path::{Path, PathBuf};
+ 
+ use anyhow::{Context as _, Result, anyhow, bail};
++use rasp_write::Start as _;
+ use serde::Serialize;
+ use serde_json::{Map, Value};
+ 
+@@ -593,7 +594,7 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Linted>
+             )
+             .current_dir(root)
+             .stdin(std::process::Stdio::null())
+-            .output()?;
++            .capture()?;
+         let text = String::from_utf8_lossy(&output.stdout);
+         let reason = String::from_utf8_lossy(&output.stderr);
+         if !output.status.success() && text.trim().is_empty() {
+diff --git a/src/files/exec/command.rs b/src/files/exec/command.rs
+index 4f93945d9..1fd38a356 100644
+--- a/src/files/exec/command.rs
++++ b/src/files/exec/command.rs
+@@ -1,5 +1,6 @@
+ use std::io;
+ use std::io::Write;
++use std::process::{Child, Stdio};
+ use std::sync::Once;
+ 
+ use argmax::Command;
+@@ -59,11 +60,13 @@ pub(crate) fn execute_commands<I: Iterator<Item = io::Result<Command>>>(
+             Err(e) => return handle_cmd_error(None, e),
+         };
+ 
+-        let output = if enable_output_buffering {
+-            cmd.output()
+-        } else {
+-            cmd.spawn().and_then(std::process::Child::wait_with_output)
+-        };
++        if enable_output_buffering {
++            _ = cmd
++                .stdin(Stdio::null())
++                .stdout(Stdio::piped())
++                .stderr(Stdio::piped());
++        }
++        let output = rasp_write::starting(|| cmd.spawn()).and_then(Child::wait_with_output);
+ 
+         match output {
+             Ok(output) => {
+diff --git a/src/files/exec/mod.rs b/src/files/exec/mod.rs
+index efaa7e74c..e01aa8707 100644
+--- a/src/files/exec/mod.rs
++++ b/src/files/exec/mod.rs
+@@ -198,7 +198,7 @@ impl CommandBuilder {
+     fn finish(&mut self) -> io::Result<()> {
+         if self.count > 0 {
+             _ = self.cmd.try_args(&self.post_args)?;
+-            if !self.cmd.status()?.success() {
++            if !rasp_write::starting(|| self.cmd.spawn())?.wait()?.success() {
+                 self.exit_code = ExitCode::GeneralError;
+             }
+ 
+diff --git a/src/files/mod.rs b/src/files/mod.rs
+index 23b283161..6785b2c39 100644
+--- a/src/files/mod.rs
++++ b/src/files/mod.rs
+@@ -24,6 +24,7 @@ use std::sync::Arc;
+ use anyhow::{Context, Result, anyhow, bail};
+ use lscolors::LsColors;
+ use patterns::PatternType;
++use rasp_write::Start as _;
+ use regex::bytes::RegexSetBuilder;
+ 
+ use crate::files::config::Config;
+@@ -326,7 +327,7 @@ fn determine_ls_command(colored_output: bool) -> Result<Vec<&'static str>> {
+                 .arg("--version")
+                 .stdout(Stdio::null())
+                 .stderr(Stdio::null())
+-                .status()
++                .finish()
+                 .is_ok();
+ 
+             if gnu_ls_exists {
+@@ -350,7 +351,7 @@ fn determine_ls_command(colored_output: bool) -> Result<Vec<&'static str>> {
+             .arg("--version")
+             .stdout(Stdio::null())
+             .stderr(Stdio::null())
+-            .status()
++            .finish()
+             .is_ok();
+ 
+         if gnu_ls_exists {
+diff --git a/src/hooks/git.rs b/src/hooks/git.rs
+index 81faf4ea1..7dac48f03 100644
+--- a/src/hooks/git.rs
++++ b/src/hooks/git.rs
+@@ -5,6 +5,7 @@ use std::process::{Command, Output};
+ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+ 
+ use anyhow::{Context as _, Result, bail};
++use rasp_write::Start as _;
+ 
+ pub(crate) fn git(dir: &Path) -> Command {
+     let mut command = Command::new("git");
+@@ -27,7 +28,7 @@ fn own_repository(dir: &Path) -> Option<(PathBuf, PathBuf)> {
+         .args(["rev-parse", "--absolute-git-dir", "--show-toplevel"])
+         .env_remove("GIT_DIR")
+         .env_remove("GIT_WORK_TREE")
+-        .output()
++        .capture()
+         .ok()
+         .filter(|found| found.status.success())?;
+     let mut lines = found.stdout.split(|byte| *byte == b'\n').map(name);
+@@ -92,7 +93,7 @@ pub(crate) fn add(top: &Path, index: Option<&Path>, files: &[PathBuf]) -> Result
+         if let Some(index) = index {
+             _ = command.env("GIT_INDEX_FILE", index);
+         }
+-        command.output().context("cannot run git")
++        command.capture().context("cannot run git")
+     };
+     for part in batches(files, LONGEST_COMMAND) {
+         let out = add(&[], part)?;
+@@ -167,7 +168,7 @@ fn programs_of_the_project(dir: &Path) -> Result<Vec<String>> {
+             .arg("config")
+             .args(scope)
+             .args(["-z", "--get-regexp", PROGRAMS])
+-            .output()
++            .capture()
+             .context("cannot run git")
+     };
+     let mut found = ask(&["--show-scope"])?;
+@@ -249,7 +250,7 @@ fn answered<S: AsRef<OsStr>>(mut command: Command, args: &[S]) -> Result<Output>
+     let out = command
+         .arg("--literal-pathspecs")
+         .args(args)
+-        .output()
++        .capture()
+         .context("cannot run git")?;
+     if !out.status.success() {
+         let args: Vec<_> = args
+@@ -270,7 +271,7 @@ pub(crate) fn merge(dir: &Path, [ours, base, theirs]: [&Path; 3]) -> Result<Vec<
+     let out = git(dir)
+         .args(["merge-file", "--quiet", "--stdout"])
+         .args(sides)
+-        .output()
++        .capture()
+         .context("cannot run git")?;
+     if !out.status.success() {
+         bail!("the edits touch the same lines");
+@@ -314,7 +315,7 @@ pub(crate) fn ignored_or_filtered(top: &Path, file: &Path) -> Result<bool> {
+         .arg(Path::new(".").join(file))
+         .env_remove("GIT_LITERAL_PATHSPECS")
+         .stderr(std::process::Stdio::null())
+-        .status()
++        .finish()
+         .context("cannot run git")?;
+     let named = ["filter", "working-tree-encoding"].map(OsStr::new);
+     let attributes = look(
+@@ -385,7 +386,7 @@ pub(crate) fn succeeds(dir: &Path, args: &[&str]) -> bool {
+         .args(args)
+         .stdout(std::process::Stdio::null())
+         .stderr(std::process::Stdio::null())
+-        .status()
++        .finish()
+         .is_ok_and(|status| status.success())
+ }
+ 
+@@ -468,7 +469,7 @@ pub(crate) fn ignored(dir: &Path, files: &[&str]) -> Result<Vec<String>> {
+         .stdin(std::process::Stdio::piped())
+         .stdout(std::process::Stdio::piped())
+         .stderr(std::process::Stdio::piped())
+-        .spawn()
++        .start()
+         .context("cannot run git")?;
+     if let Some(mut stdin) = asked.stdin.take() {
+         let mut all = files.join("\0");
+@@ -501,7 +502,7 @@ pub(crate) fn paths_of_a_submodule(dir: &Path, args: &[&str]) -> Result<Vec<Stri
+     for name in LOCAL_VARIABLES {
+         _ = command.env_remove(name);
+     }
+-    let out = command.args(args).output().context("cannot run git")?;
++    let out = command.args(args).capture().context("cannot run git")?;
+     if !out.status.success() {
+         bail!("git {} failed in {}", args.join(" "), dir.display());
+     }
+diff --git a/src/hooks/run.rs b/src/hooks/run.rs
+index a0f96f469..be6e11bdf 100644
+--- a/src/hooks/run.rs
++++ b/src/hooks/run.rs
+@@ -6,13 +6,14 @@ use std::ffi::OsStr;
+ use std::fmt::Write as _;
+ use std::io::{IsTerminal as _, Read, Write as _};
+ use std::path::{Path, PathBuf};
+-use std::process::{Command, ExitCode, ExitStatus, Stdio};
++use std::process::{Command, ExitCode, ExitStatus};
+ use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::{Arc, LazyLock};
+ use std::time::{Duration, Instant};
+ 
+ use anyhow::{Context as _, Result, bail};
+ use globset::GlobSet;
++use rasp_write::{Pipes, Start as _};
+ use regex::Regex;
+ 
+ use super::config::{GIT_HOOKS, HookCommand, HookConfig, Skip, SkipWhen};
+@@ -789,7 +790,7 @@ pub(crate) fn shell() -> PathBuf {
+     }
+     Command::new("git")
+         .arg("--exec-path")
+-        .output()
++        .capture()
+         .ok()
+         .map(|out| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+         .and_then(|exec| {
+@@ -867,16 +868,15 @@ fn spawn(
+         _ = command.env("PATH", path);
+     }
+     _ = command.envs(prepared.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+-    if ctx.stdin.is_some() {
+-        _ = command.stdin(Stdio::piped());
+-    }
+-    if capture {
+-        _ = command.stdout(Stdio::piped()).stderr(Stdio::piped());
+-    }
++    let pipes = Pipes {
++        stdin: ctx.stdin.is_some(),
++        stdout: capture,
++        stderr: capture,
++    };
+     let started = if capture {
+-        ProcessTree::spawn(&mut command)
++        ProcessTree::spawn(&mut command, pipes)
+     } else {
+-        ProcessTree::foreground(&mut command)
++        ProcessTree::foreground(&mut command, pipes)
+     };
+     let mut child = started.with_context(|| {
+         if script.len() > LONG_SCRIPT {
+diff --git a/src/i18n/translate.rs b/src/i18n/translate.rs
+index 17a26fb70..330cb8368 100644
+--- a/src/i18n/translate.rs
++++ b/src/i18n/translate.rs
+@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
+ use std::process::{Command, Stdio};
+ 
+ use anyhow::{Context, Result, bail};
++use rasp_write::Start as _;
+ use serde::Serialize;
+ use serde_json::{Value, json};
+ 
+@@ -623,7 +624,7 @@ pub(crate) fn run_agent(agent: &Agent, prompt: &str, root: &Path) -> Result<Stri
+         .stdout(Stdio::piped())
+         .stderr(Stdio::inherit());
+     let mut child = command
+-        .spawn()
++        .start()
+         .with_context(|| format!("cannot start {}", agent.program.display()))?;
+     if agent.stdin
+         && let Some(mut input) = child.stdin.take()
+diff --git a/src/lsp/pool.rs b/src/lsp/pool.rs
+index 77359bf70..ac2dbe4d2 100644
+--- a/src/lsp/pool.rs
++++ b/src/lsp/pool.rs
+@@ -2,11 +2,11 @@ use std::collections::{BTreeMap, VecDeque};
+ use std::ffi::OsString;
+ use std::fmt;
+ use std::io::{self, Read, Write as _};
+-use std::process::Stdio;
+ use std::thread::{self, JoinHandle};
+ use std::time::{Duration, Instant};
+ 
+ use crossbeam_channel::{Receiver, Sender, TryRecvError, after, bounded, never, select, unbounded};
++use rasp_write::Pipes;
+ 
+ use super::worker::{Job, Kind, Source};
+ use crate::child::Patience;
+@@ -292,12 +292,7 @@ fn start(work: &Work) -> io::Result<ProcessTree> {
+                 .current_dir(&job.folder);
+         }
+     }
+-    ProcessTree::spawn(
+-        command
+-            .stdin(Stdio::piped())
+-            .stdout(Stdio::piped())
+-            .stderr(Stdio::piped()),
+-    )
++    ProcessTree::spawn(&mut command, Pipes::ALL)
+ }
+ 
+ const fn limit(waits_for_others: bool) -> Duration {
+@@ -385,10 +380,11 @@ fn follow(
+ 
+ #[cfg(test)]
+ mod tests {
+-    use std::process::{Command, Stdio};
++    use std::process::Command;
+     use std::time::{Duration, Instant};
+ 
+     use crossbeam_channel::bounded;
++    use rasp_write::Pipes;
+ 
+     use super::{Ended, Patience, follow};
+     use crate::process_tree::ProcessTree;
+@@ -430,10 +426,8 @@ mod tests {
+         let child = ProcessTree::spawn(
+             command
+                 .args(["--exact", "lsp::pool::tests::a_part_of_the_tests_below"])
+-                .env(PART, part)
+-                .stdin(Stdio::piped())
+-                .stdout(Stdio::piped())
+-                .stderr(Stdio::piped()),
++                .env(PART, part),
++            Pipes::ALL,
+         );
+         let (_cancel, cancelled) = bounded(0);
+         let patience = Patience::new(LIMIT, waits_for_others);
+diff --git a/src/main.rs b/src/main.rs
+index 945520ea7..85c6148bf 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -24,6 +24,7 @@
+         reason = "a lean build compiles engines out"
+     )
+ )]
++#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+ 
+ mod agents;
+ mod audit;
+diff --git a/src/migrate/eslint.rs b/src/migrate/eslint.rs
+index 31854f617..45513399c 100644
+--- a/src/migrate/eslint.rs
++++ b/src/migrate/eslint.rs
+@@ -2,6 +2,7 @@ use std::path::PathBuf;
+ use std::process::{Command, Stdio};
+ 
+ use anyhow::{Context as _, Result, bail};
++use rasp_write::Start as _;
+ use serde_json::{Map, Value as Json};
+ 
+ use super::{Files, Removal, Source};
+@@ -732,7 +733,7 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
+         .args(args)
+         .current_dir(files.path(""))
+         .stdout(Stdio::from(std::io::stderr()))
+-        .status()
++        .finish()
+         .with_context(|| format!("cannot run `{shown}`"))?;
+     if !status.success() {
+         bail!(
+diff --git a/src/pipeline/exec.rs b/src/pipeline/exec.rs
+index e94f7e899..b76576ed7 100644
+--- a/src/pipeline/exec.rs
++++ b/src/pipeline/exec.rs
+@@ -9,6 +9,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
+ use std::time::{Duration, Instant};
+ 
+ use anyhow::{Context as _, Result};
++use rasp_write::{Pipes, Start as _};
+ use serde::de::{SeqAccess, Visitor};
+ use serde::{Deserialize, Deserializer as _};
+ use serde_json::Value;
+@@ -146,7 +147,7 @@ fn capture(
+         .flatten();
+     let is_own = own.is_some() || ends != Ends::Nothing && cfg!(windows);
+     let mut command = own.unwrap_or(command);
+-    let (mut reader, writer) = std::io::pipe().context("cannot create a pipe")?;
++    let (mut reader, writer) = rasp_write::pipe().context("cannot create a pipe")?;
+     _ = notes
+         .tell(&mut command)
+         .stdin(std::process::Stdio::null())
+@@ -164,7 +165,7 @@ fn capture(
+     };
+     let started = std::thread::Builder::new().spawn(listen);
+     drop(started.context("cannot start a thread that reads what the task prints")?);
+-    let mut child = Session::start(&mut command, is_own)
++    let mut child = Session::start(&mut command, is_own, Pipes::NONE)
+         .with_context(|| format!("cannot start the task with {}", program.display()))?;
+     drop(command);
+     let mut bytes = Vec::new();
+@@ -230,8 +231,7 @@ struct Split {
+ fn split(mut command: Command, notes: Notes<'_>) -> Result<Split> {
+     let output = notes
+         .tell(&mut command)
+-        .stdin(std::process::Stdio::null())
+-        .output()
++        .capture()
+         .context("cannot start rasp")?;
+     Ok(Split {
+         code: output.status.code(),
+diff --git a/src/pipeline/secrets.rs b/src/pipeline/secrets.rs
+index d95eee002..0e2981c17 100644
+--- a/src/pipeline/secrets.rs
++++ b/src/pipeline/secrets.rs
+@@ -2,7 +2,7 @@ use std::borrow::Cow;
+ use std::collections::{BTreeMap, BTreeSet};
+ use std::ops::Range;
+ use std::path::{Path, PathBuf};
+-use std::process::{Command, Stdio};
++use std::process::Command;
+ use std::sync::Arc;
+ 
+ use aho_corasick::AhoCorasick;
+@@ -10,6 +10,7 @@ use anyhow::{Result, bail};
+ use base64::Engine as _;
+ use base64::prelude::{BASE64_STANDARD_NO_PAD, BASE64_URL_SAFE_NO_PAD};
+ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
++use rasp_write::Start as _;
+ use sha2::{Digest as _, Sha256};
+ 
+ use super::Loaded;
+@@ -287,9 +288,7 @@ pub(crate) fn is_tracked(file: &Path) -> bool {
+         .args(["--literal-pathspecs", "ls-files", "-z", "--"])
+         .arg(name)
+         .current_dir(folder)
+-        .stdin(Stdio::null())
+-        .stderr(Stdio::null())
+-        .output()
++        .capture()
+         .is_ok_and(|found| !found.stdout.is_empty())
+ }
+ 
+diff --git a/src/pipeline/serve.rs b/src/pipeline/serve.rs
+index 112ddd64b..9584ccd61 100644
+--- a/src/pipeline/serve.rs
++++ b/src/pipeline/serve.rs
+@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
+ use std::time::{Duration, Instant};
+ 
+ use anyhow::{Context as _, Result, bail};
++use rasp_write::Pipes;
+ 
+ use super::graph::Node;
+ use crate::child::Session;
+@@ -78,7 +79,7 @@ impl Servers {
+         let own = crate::child::in_own_session(&command);
+         let is_own = own.is_some() || cfg!(windows);
+         let mut command = own.unwrap_or(command);
+-        let (mut reader, writer) = std::io::pipe().context("cannot create a pipe")?;
++        let (mut reader, writer) = rasp_write::pipe().context("cannot create a pipe")?;
+         _ = command
+             .stdin(Stdio::null())
+             .stdout(writer.try_clone()?)
+@@ -96,7 +97,8 @@ impl Servers {
+         };
+         let thread = std::thread::Builder::new().spawn(listen);
+         drop(thread.context("cannot start a thread that reads what the task prints")?);
+-        let session = Session::start(&mut command, is_own).context("cannot start the task")?;
++        let session =
++            Session::start(&mut command, is_own, Pipes::NONE).context("cannot start the task")?;
+         drop(command);
+         let mut server = Server {
+             id: node.id.clone(),
+diff --git a/src/process_tree.rs b/src/process_tree.rs
+index 96637cc93..8b0d0e168 100644
+--- a/src/process_tree.rs
++++ b/src/process_tree.rs
+@@ -1,6 +1,9 @@
+ use std::io::Result;
+ use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus};
+ 
++use rasp_write::Pipes;
++#[cfg(unix)]
++use rasp_write::Start as _;
+ #[cfg(unix)]
+ use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, WaitIdStatus};
+ 
+@@ -13,14 +16,14 @@ pub(crate) struct ProcessTree {
+ 
+ #[cfg(unix)]
+ impl ProcessTree {
+-    pub(crate) fn spawn(command: &mut Command) -> Result<Self> {
++    pub(crate) fn spawn(command: &mut Command, pipes: Pipes) -> Result<Self> {
+         use std::os::unix::process::CommandExt as _;
+-        Self::foreground(command.process_group(0))
++        Self::foreground(command.process_group(0), pipes)
+     }
+ 
+-    pub(crate) fn foreground(command: &mut Command) -> Result<Self> {
++    pub(crate) fn foreground(command: &mut Command, pipes: Pipes) -> Result<Self> {
+         Ok(Self {
+-            leader: command.spawn()?,
++            leader: command.start_with(pipes)?,
+             ended: None,
+         })
+     }
+@@ -237,13 +240,14 @@ impl process_wrap::std::CommandWrapper for EndWithRasp {
+ 
+ #[cfg(windows)]
+ impl ProcessTree {
+-    pub(crate) fn spawn(command: &mut Command) -> Result<Self> {
++    pub(crate) fn spawn(command: &mut Command, pipes: Pipes) -> Result<Self> {
+         use process_wrap::std::{CommandWrap, JobObject};
+         let mut limits = win32job::ExtendedLimitInfo::new();
+         _ = limits.limit_kill_on_job_close();
+         let job = win32job::Job::create_with_limit_info(&limits).map_err(std::io::Error::other)?;
+         let ends_with_rasp = std::sync::Arc::new(job);
+-        let mut wrapped = CommandWrap::from(std::mem::replace(command, Command::new("")));
++        let mut wrapped =
++            CommandWrap::from(std::mem::replace(pipes.ask_for(command), Command::new("")));
+         _ = wrapped
+             .wrap(EndWithRasp(std::sync::Arc::clone(&ends_with_rasp)))
+             .wrap(JobObject);
+@@ -257,8 +261,8 @@ impl ProcessTree {
+         })
+     }
+ 
+-    pub(crate) fn foreground(command: &mut Command) -> Result<Self> {
+-        Self::spawn(command)
++    pub(crate) fn foreground(command: &mut Command, pipes: Pipes) -> Result<Self> {
++        Self::spawn(command, pipes)
+     }
+ 
+     pub(crate) fn id(&self) -> u32 {
+diff --git a/src/python.rs b/src/python.rs
+index 07e7a4237..558b45a62 100644
+--- a/src/python.rs
++++ b/src/python.rs
+@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
+ use anyhow::Result;
+ use clap::parser::ValueSource;
+ use clap::{CommandFactory, FromArgMatches};
++use rasp_write::Start as _;
+ use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
+ use ruff::args::Args;
+ use ruff::{Applicability, ExitStatus};
+@@ -1743,7 +1744,7 @@ fn relay(invocation: &Invocation, args: &[OsString]) -> Result<u8> {
+         .stdin(std::process::Stdio::piped())
+         .stdout(std::process::Stdio::piped())
+         .stderr(std::process::Stdio::inherit())
+-        .spawn()?;
++        .start()?;
+     if let Some(mut stdin) = child.stdin.take() {
+         drop(stdin.write_all(&input));
+     }
+@@ -1787,8 +1788,11 @@ pub(crate) fn explain(rule: &str, rest: &[OsString]) -> Result<ExitCode> {
+             .args(["lint", "--explain", rule])
+             .args(rest)
+             .env(CHILD, "1")
++            .stdin(std::process::Stdio::null())
++            .stdout(std::process::Stdio::piped())
+             .stderr(std::process::Stdio::inherit())
+-            .output()?;
++            .start()?
++            .wait_with_output()?;
+         let text = String::from_utf8_lossy(&output.stdout);
+         let relative = SOURCE_PREFIX.as_ref().map_or_else(
+             || text.to_string(),
+diff --git a/src/slash.rs b/src/slash.rs
+index 379e74085..302bee8b6 100644
+--- a/src/slash.rs
++++ b/src/slash.rs
+@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
+ use std::process::{ExitCode, Stdio};
+ use std::sync::LazyLock;
+ 
++use rasp_write::Pipes;
+ use regex::{Captures, Regex};
+ 
+ const RELAYED: &str = "RASP_SLASH_CHILD";
+@@ -190,12 +191,17 @@ pub(crate) fn relay(command: &str, args: &[OsString]) -> anyhow::Result<Option<E
+         .args(args)
+         .env(RELAYED, "1")
+         .stdin(Stdio::inherit())
+-        .stdout(Stdio::piped())
+         .stderr(Stdio::inherit());
+     if crate::style::Style::stdout().color {
+         _ = child.env("CLICOLOR_FORCE", "1");
+     }
+-    let mut child = crate::process_tree::ProcessTree::foreground(&mut child)?;
++    let mut child = crate::process_tree::ProcessTree::foreground(
++        &mut child,
++        Pipes {
++            stdout: true,
++            ..Pipes::NONE
++        },
++    )?;
+     let passed_on = child.take_stdout().map_or(Ok(()), |output| {
+         pass_on(output, &mut rasp_write::stdout().lock())
+     });
+diff --git a/src/tools/managed.rs b/src/tools/managed.rs
+index abda69520..0e6882e35 100644
+--- a/src/tools/managed.rs
++++ b/src/tools/managed.rs
+@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
+ 
+ use anyhow::{Context as _, Result, anyhow, bail};
+ use etcetera::BaseStrategy as _;
++use rasp_write::Pipes;
+ 
+ use super::install;
+ use crate::process_tree::ProcessTree;
+@@ -665,11 +666,11 @@ fn unpack<R: std::io::Read>(
+ const BUSY_RETRIES: u32 = 6;
+ const CANNOT_START: &str = "it cannot start here, because it was built for another system or the program in its first line is missing";
+ 
+-pub(crate) fn spawn_now(command: &mut Command) -> std::io::Result<ProcessTree> {
++pub(crate) fn spawn_now(command: &mut Command, pipes: Pipes) -> std::io::Result<ProcessTree> {
+     let spawned = retry(
+         Duration::from_millis(10),
+         ErrorKind::ExecutableFileBusy,
+-        || ProcessTree::spawn(command),
++        || ProcessTree::spawn(command, pipes),
+     );
+     spawned.map_err(|error| {
+         let there = Path::new(command.get_program()).is_file()
+@@ -1035,6 +1036,8 @@ mod tests {
+         use std::os::unix::fs::PermissionsExt as _;
+         use std::process::Command;
+ 
++        use rasp_write::Pipes;
++
+         use crate::process_tree::ProcessTree;
+ 
+         let dir = tempfile::tempdir().unwrap();
+@@ -1055,7 +1058,7 @@ mod tests {
+             if attempts == 3 {
+                 drop(writer.take());
+             }
+-            ProcessTree::spawn(&mut Command::new(&tool))
++            ProcessTree::spawn(&mut Command::new(&tool), Pipes::NONE)
+         })
+         .unwrap();
+         assert!(attempts >= 3, "{attempts} attempts");
+@@ -1076,7 +1079,7 @@ mod tests {
+         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+         let writer = std::fs::OpenOptions::new().write(true).open(&tool).unwrap();
+         let started = std::time::Instant::now();
+-        let spawned = super::spawn_now(&mut std::process::Command::new(&tool));
++        let spawned = super::spawn_now(&mut std::process::Command::new(&tool), super::Pipes::NONE);
+         assert_eq!(
+             spawned.err().map(|error| error.kind()),
+             Some(ErrorKind::ExecutableFileBusy)
+@@ -1095,7 +1098,11 @@ mod tests {
+         }
+         std::fs::create_dir_all(&deep).unwrap();
+         let mut command = std::process::Command::new("cmd");
+-        let error = super::spawn_now(command.args(["/c", "ver"]).current_dir(&deep)).unwrap_err();
++        let error = super::spawn_now(
++            command.args(["/c", "ver"]).current_dir(&deep),
++            super::Pipes::NONE,
++        )
++        .unwrap_err();
+         assert!(
+             error
+                 .to_string()

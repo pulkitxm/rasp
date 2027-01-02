@@ -34,11 +34,11 @@ GROWTH = ("bin:rasp", "fmt::tests::addresses_in_addresses_are_formatted_in_a_str
 FOUND = pathlib.Path("target/steadier.json")
 
 
-def build():
+def build(tests=CHANGED, crates=CRATES):
     found = {}
     for words in [
-        ["-p", "rasp-cli", "--bin", "rasp", *[word for name in CHANGED for word in ("--test", name)]],
-        [word for name in CRATES for word in ("-p", name)],
+        [word for name in crates for word in ("-p", name)],
+        ["-p", "rasp-cli", "--bin", "rasp", *[word for name in tests for word in ("--test", name)]],
     ]:
         done = subprocess.run(["cargo", "test", *CONFIG, *words], stdout=subprocess.PIPE, text=True, check=True)
         for line in done.stdout.splitlines():
@@ -109,6 +109,22 @@ def growth(count):
             process.kill()
 
 
+def ninth():
+    subprocess.run(["git", "apply", ".github/steadier/ninth.patch"], check=True)
+    chosen = pathlib.Path("target/steadier-pool")
+    size = chosen.read_text() if chosen.exists() else "16"
+    source = pathlib.Path("crates/rasp-write/src/start.rs")
+    text = source.read_text()
+    assert "const AT_ONCE: usize = 16;" in text
+    source.write_text(text.replace("const AT_ONCE: usize = 16;", f"const AT_ONCE: usize = {size};"))
+    print(f"RESULT the ninth change with a pool of {size} pipes", flush=True)
+    build(["child_limits", "lsp", "watch", "sql_crash", "fmt_php"], ["rasp-write"])
+    bad = changed()
+    bad += rounds("rasp-write", "start::tests::", 40, False)
+    bad += sum(rounds(key, name, 10, "::tests::" in name or "::" not in name) for key, name in TIMING if key in ("bin:rasp", "child_limits", "rasp-write", "rasp-write:watched"))
+    return bad
+
+
 what, *rest = sys.argv[1:]
 number = int(rest[0]) if rest else 0
-sys.exit(1 if {"build": build, "changed": changed, "timing": lambda: timing(number), "growth": lambda: growth(number)}[what]() else 0)
+sys.exit(1 if {"build": build, "changed": changed, "ninth": ninth, "timing": lambda: timing(number), "growth": lambda: growth(number)}[what]() else 0)
