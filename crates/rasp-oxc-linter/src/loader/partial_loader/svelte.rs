@@ -1,9 +1,12 @@
+use memchr::memmem;
+
 use oxc_span::SourceType;
 
 use crate::loader::JavaScriptSource;
 
 use super::{
-    AttributeValue, find_attribute, find_script_closing_angle, find_script_end, find_script_start,
+    AttributeValue, SCRIPT_CLOSE, Unclosed, find_attribute, find_script_closing_angle,
+    find_script_end, find_script_start, holds_data, length_of_data,
 };
 
 pub struct SveltePartialLoader<'a> {
@@ -31,20 +34,28 @@ impl<'a> SveltePartialLoader<'a> {
     ///    <https://github.com/sveltejs/svelte.dev/blob/ba7ad256f786aa5bc67eac3a58608f3f50b59e91/apps/svelte.dev/content/tutorial/02-advanced-svelte/08-script-module/02-module-exports/index.md>
     fn parse_scripts(&self) -> Vec<JavaScriptSource> {
         let mut pointer = 0;
-        let Some(result1) = self.parse_script(&mut pointer) else {
-            return vec![];
-        };
-        let Some(result2) = self.parse_script(&mut pointer) else {
-            return vec![result1];
-        };
-        vec![result1, result2]
+        let mut unclosed = Unclosed::default();
+        let mut scripts = Vec::new();
+        let mut with_code = 0;
+        while with_code < 2
+            && let Some(script) = self.parse_script(&mut pointer, &mut unclosed)
+        {
+            let code = &self.source_text[script.start as usize..script.end as usize];
+            with_code += usize::from(!code.trim().is_empty());
+            scripts.push(script);
+        }
+        scripts
     }
 
     /// Find the next `<script>` block, starting at offset `pointer`, and advance `pointer` past it.
-    fn parse_script(&self, pointer: &mut usize) -> Option<JavaScriptSource> {
+    fn parse_script(
+        &self,
+        pointer: &mut usize,
+        unclosed: &mut Unclosed<'a>,
+    ) -> Option<JavaScriptSource> {
         loop {
             // find opening "<script"
-            *pointer += find_script_start(self.source_text, *pointer)?;
+            *pointer += find_script_start(self.source_text, *pointer, unclosed)?;
 
             // skip `<script-...>` tags and keep searching for a real `<script>` block
             let is_script_tag_boundary = self.source_text[*pointer..]
@@ -75,8 +86,13 @@ impl<'a> SveltePartialLoader<'a> {
             }
             let js_start = *pointer;
 
+            if holds_data(content) {
+                *pointer += length_of_data(&self.source_text[js_start..]);
+                continue;
+            }
+
             // find "</script>"
-            let (offset, end) = find_script_end(&self.source_text[*pointer..])?;
+            let (offset, end) = Self::find_script_end(&self.source_text[*pointer..])?;
             let js_end = *pointer + offset;
             *pointer += end;
 
@@ -84,6 +100,15 @@ impl<'a> SveltePartialLoader<'a> {
             #[expect(clippy::cast_possible_truncation)]
             return Some(JavaScriptSource::partial(source_type, js_start as u32, js_end as u32));
         }
+    }
+
+    fn find_script_end(text: &str) -> Option<(usize, usize)> {
+        memmem::find_iter(text.as_bytes(), SCRIPT_CLOSE)
+            .find_map(|start| {
+                let rest = text[start + SCRIPT_CLOSE.len()..].trim_start();
+                rest.starts_with('>').then(|| (start, text.len() - rest.len() + 1))
+            })
+            .or_else(|| find_script_end(text))
     }
 
     fn extract_lang_attribute(content: &str) -> &str {
@@ -351,5 +376,26 @@ let browser = true;
         let sources = parse_svelte_sections(source_text);
         assert_eq!(sources.len(), 1);
         assert_eq!(sources[0].source_text, "");
+    }
+
+    #[test]
+    fn a_script_below_structured_data_in_an_expression_is_read() {
+        let closings = ["<\\/script>", "${\"<\"}/script>", "</${\"script\"}>", "</script>"];
+        for closing in closings {
+            let source_text = format!(
+                "<svelte:head>\n  {{@html `<script type=\"application/ld+json\">${{JSON.stringify(a)}}{closing}`}}\n</svelte:head>\n<script>\n  debugger\n</script>\n"
+            );
+            let sources = parse_svelte_sections(&source_text);
+            assert_eq!(sources.len(), 1, "{closing}");
+            assert_eq!(sources[0].source_text.trim(), "debugger", "{closing}");
+        }
+    }
+
+    #[test]
+    fn structured_data_without_an_end_hides_no_script() {
+        let source_text = "<script>\n  debugger\n</script>\n{@html `<script type=\"application/ld+json\">${a}<\\/script>`}\n";
+        let sources = parse_svelte_sections(source_text);
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].source_text.trim(), "debugger");
     }
 }

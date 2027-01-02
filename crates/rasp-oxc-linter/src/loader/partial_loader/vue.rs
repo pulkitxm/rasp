@@ -3,8 +3,8 @@ use oxc_span::SourceType;
 use crate::frameworks::FrameworkOptions;
 
 use super::{
-    AttributeValue, JavaScriptSource, find_attribute, find_script_closing_angle, find_script_end,
-    find_script_start,
+    AttributeValue, JavaScriptSource, Unclosed, find_attribute, find_script_closing_angle,
+    find_script_end, find_script_start, holds_data, length_of_data,
 };
 
 pub struct VuePartialLoader<'a> {
@@ -32,20 +32,28 @@ impl<'a> VuePartialLoader<'a> {
     ///    <https://vuejs.org/api/sfc-spec.html#script>
     fn parse_scripts(&self) -> Vec<JavaScriptSource> {
         let mut pointer = 0;
-        let Some(result1) = self.parse_script(&mut pointer) else {
-            return vec![];
-        };
-        let Some(result2) = self.parse_script(&mut pointer) else {
-            return vec![result1];
-        };
-        vec![result1, result2]
+        let mut unclosed = Unclosed::default();
+        let mut scripts = Vec::new();
+        let mut with_code = 0;
+        while with_code < 2
+            && let Some(script) = self.parse_script(&mut pointer, &mut unclosed)
+        {
+            let code = &self.source_text[script.start as usize..script.end as usize];
+            with_code += usize::from(!code.trim().is_empty());
+            scripts.push(script);
+        }
+        scripts
     }
 
     /// Find the next `<script>` block, starting at offset `pointer`, and advance `pointer` past it.
-    fn parse_script(&self, pointer: &mut usize) -> Option<JavaScriptSource> {
+    fn parse_script(
+        &self,
+        pointer: &mut usize,
+        unclosed: &mut Unclosed<'a>,
+    ) -> Option<JavaScriptSource> {
         loop {
             // find opening "<script"
-            *pointer += find_script_start(self.source_text, *pointer)?;
+            *pointer += find_script_start(self.source_text, *pointer, unclosed)?;
 
             // skip `<script-`
             if !self.source_text[*pointer..]
@@ -65,6 +73,11 @@ impl<'a> VuePartialLoader<'a> {
                 continue;
             }
             let js_start = *pointer;
+
+            if holds_data(content) {
+                *pointer += length_of_data(&self.source_text[js_start..]);
+                continue;
+            }
 
             // find "</script>"
             let (offset, end) = find_script_end(&self.source_text[*pointer..])?;
@@ -319,5 +332,13 @@ mod test {
                 assert_eq!(sources.len(), 0, "Expected 0 sources for: {source_text}");
             }
         }
+    }
+
+    #[test]
+    fn a_script_below_structured_data_in_an_attribute_is_read() {
+        let source_text = "<template>\n  <p v-html=\"`<script type='application/ld+json'>${a}<\\/script>`\" />\n</template>\n<script setup>\n  debugger\n</script>\n";
+        let sources = parse_vue_sections(source_text);
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].source_text.trim(), "debugger");
     }
 }

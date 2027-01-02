@@ -5,8 +5,8 @@ use oxc_span::SourceType;
 use crate::loader::JavaScriptSource;
 
 use super::{
-    AttributeValue, COMMENT_END, COMMENT_START, find_attribute, find_script_closing_angle,
-    find_script_end, find_script_start,
+    AttributeValue, COMMENT_START, Unclosed, find_attribute, find_script_closing_angle,
+    find_script_end, find_script_start, length_of_comment, length_of_data,
 };
 
 const ASTRO_SPLIT: &str = "---";
@@ -60,9 +60,8 @@ impl<'a> AstroPartialLoader<'a> {
 
     fn opening_fence(&self) -> Option<usize> {
         let mut rest = self.source_text.trim_start_matches('\u{feff}').trim_start();
-        while let Some(comment) = rest.strip_prefix(COMMENT_START) {
-            let end = comment.find(COMMENT_END)?;
-            rest = comment[end + COMMENT_END.len()..].trim_start();
+        while rest.starts_with(COMMENT_START) {
+            rest = rest[length_of_comment(rest)?..].trim_start();
         }
         rest.starts_with(ASTRO_SPLIT).then(|| self.source_text.len() - rest.len())
     }
@@ -77,10 +76,12 @@ impl<'a> AstroPartialLoader<'a> {
                 (at, before, after.split('\n').next().unwrap_or_default())
             })
         };
-        let is_alone =
-            |before: &str, after: &str| before.trim().is_empty() && after.trim().is_empty();
+        let ends_the_code = |before: &str, after: &str| {
+            let after = after.trim_start();
+            before.trim().is_empty() && (after.is_empty() || after.starts_with('<'))
+        };
         fences()
-            .find(|(_, before, after)| is_alone(before, after))
+            .find(|(_, before, after)| ends_the_code(before, after))
             .or_else(|| {
                 fences()
                     .find(|(_, before, after)| before.trim().is_empty() && !after.starts_with('-'))
@@ -100,11 +101,12 @@ impl<'a> AstroPartialLoader<'a> {
     fn parse_scripts(&self, start: usize) -> Vec<JavaScriptSource> {
         let mut results = vec![];
         let mut pointer = start;
+        let mut unclosed = Unclosed::default();
 
         loop {
             let js_end;
             // find opening "<script"
-            if let Some(offset) = find_script_start(self.source_text, pointer) {
+            if let Some(offset) = find_script_start(self.source_text, pointer, &mut unclosed) {
                 pointer += offset;
             } else {
                 break;
@@ -129,6 +131,9 @@ impl<'a> AstroPartialLoader<'a> {
                 self.source_text.as_bytes().get(slash_offset) == Some(&b'/')
             }) {
                 js_end = pointer;
+            } else if !is_javascript_script {
+                pointer += length_of_data(&self.source_text[pointer..]);
+                continue;
             // find "</script>" if no self closing tag was found
             } else if let Some((offset, end)) = find_script_end(&self.source_text[pointer..]) {
                 js_end = pointer + offset;
@@ -361,5 +366,14 @@ mod test {
             sources[1].source_text.trim(),
             "const marker = \"---\";\n            console.log(marker);"
         );
+    }
+
+    #[test]
+    fn a_script_below_structured_data_in_an_expression_is_read() {
+        let source_text = "---\nconst a = 1;\n---\n<Fragment set:html={`<script type=\"application/ld+json\">${a}<\\/script>`} />\n<script>\n  debugger\n</script>\n";
+        let sources = parse_astro(source_text);
+        assert_eq!(sources.len(), 2);
+        assert_eq!(sources[0].source_text.trim(), "const a = 1;");
+        assert_eq!(sources[1].source_text.trim(), "debugger");
     }
 }
