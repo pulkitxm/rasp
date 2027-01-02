@@ -14,8 +14,8 @@ exclude = ["parity/", "PARITY.md"]
 dunce = "1.0"
 globset = "0.4"
 indexmap = "2"
-rasp-crash = { version = "=0.1.10", path = "../rasp-crash" }
-rasp-write = { version = "=0.1.10", path = "../rasp-write" }
+rasp-crash = { version = "=0.1.11", path = "../rasp-crash" }
+rasp-write = { version = "=0.1.11", path = "../rasp-write" }
 regex = "1.13"
 unicode-width = "0.2"
 
