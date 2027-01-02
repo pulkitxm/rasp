@@ -49,9 +49,10 @@ export const ruleDocs: Record<string, RuleDoc> = {
       {
         list: [
           "Shebangs and `/*! ... */` license blocks.",
-          "`SPDX-` license lines and `@license`, `@preserve`, `@generated`, `@jsx` and similar pragmas.",
+          "`SPDX-` license lines and `@license`, `@preserve`, `@generated`, `@jsx` and similar pragmas. In JavaScript and TypeScript a block comment is kept when such a pragma starts one of its lines.",
           "Lint and format directives: `eslint-disable`, `oxlint-disable`, `biome-ignore`, `prettier-ignore`, `deno-lint-ignore`, `stylelint-disable`, `markdownlint-disable`, `[html-validate-disable-next ...]`, `rasp-ignore` and more.",
           "TypeScript directives such as `@ts-expect-error` and `/// <reference ... />`.",
+          "What JavaScript tools read: `#__PURE__`, `sourceMappingURL=`, `webpackChunkName:`, `@vite-ignore`, `istanbul ignore`, `node:coverage`, `$FlowFixMe`, `@vue-ignore`, and the block comments `/* global x */`, `/* exported x */` and `/* eslint rule: ... */`.",
           "Python and other tool pragmas: `noqa`, `type: ignore`, `pyright:`, `mypy:`, `ruff:`, `fmt: off`, `isort:`, `pylint:`, `pragma:`, `nosec`.",
           "Go and Rust directives such as `go:generate`, `nolint`, `rustfmt::skip` and `clippy::`.",
           "Tool markers like `shellcheck`, `yaml-language-server:`, `swiftlint:`, `hadolint`, `tflint-ignore`, `region` and `endregion`.",
@@ -333,7 +334,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "todo-comments": {
     flags: [
-      "`TODO`, `FIXME`, `XXX` and `HACK` markers inside comments. The same words in strings or code are not reported. Off in recommended and a warning in strict.",
+      "`TODO`, `FIXME`, `XXX` and `HACK` markers inside comments. The same words in strings or code are not reported. A long comment gives one finding for each line that holds a marker. Off in recommended and a warning in strict.",
     ],
     example: {
       path: "src/cart.py",

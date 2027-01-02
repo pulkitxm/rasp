@@ -350,7 +350,7 @@ impl Lexer<'_> {
     fn code(&mut self) {
         let (bytes, syntax) = (self.bytes, self.syntax);
         let rust = syntax.literals == Literals::Rust;
-        let mut i = 0;
+        let mut i = self.after_shebang();
         loop {
             i = self.marks.next(bytes, i, &mut self.last);
             let Some(&byte) = bytes.get(i) else { break };
@@ -432,6 +432,20 @@ impl Lexer<'_> {
         }
     }
 
+    fn after_shebang(&self) -> usize {
+        let bytes = self.bytes;
+        let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+        if self.syntax.javascript && text.starts_with(b"#!") {
+            line_end_of_a_script(
+                bytes,
+                0,
+                memchr::memchr(b'\n', bytes).unwrap_or(bytes.len()),
+            )
+        } else {
+            0
+        }
+    }
+
     fn string(&mut self, start: usize, end: usize) -> usize {
         self.found.strings.push((start, end));
         self.last = end.checked_sub(1);
@@ -501,6 +515,9 @@ impl Lexer<'_> {
         loop {
             let line = bytes.get(end..).unwrap_or(&[]);
             end += memchr::memchr(b'\n', line).unwrap_or(line.len());
+            if syntax.javascript {
+                return Some(line_end_of_a_script(bytes, i, end));
+            }
             let comment = bytes.get(i..end).unwrap_or(&[]);
             let comment = comment.strip_suffix(b"\r").unwrap_or(comment);
             if syntax.literals != Literals::Cpp || !comment.ends_with(b"\\") || end >= bytes.len() {
@@ -584,6 +601,17 @@ const REGEX_KEYWORDS: &[&[u8]] = &[
     b"await",
     b"default",
 ];
+
+fn line_end_of_a_script(bytes: &[u8], start: usize, end: usize) -> usize {
+    let line = bytes.get(start..end).unwrap_or(&[]);
+    let is_an_end = |at: usize| match line.get(at) {
+        Some(b'\r') => at + 1 < line.len(),
+        _ => matches!(line.get(at + 1..at + 3), Some(b"\x80\xa8" | b"\x80\xa9")),
+    };
+    memchr::memchr2_iter(b'\r', 0xe2, line)
+        .find(|at| is_an_end(*at))
+        .map_or(end, |at| start + at)
+}
 
 fn starts_regex(bytes: &[u8], i: usize, last: Option<usize>) -> bool {
     let is_next = |set: &[u8]| bytes.get(i + 1).is_some_and(|next| set.contains(next));
@@ -1154,6 +1182,32 @@ mod tests {
     fn ignores_comment_markers_inside_strings() {
         let src = "const url = \"https://x.dev\"; // real\nconst r = /a\\/\\//;";
         assert_eq!(bodies(src, Lang::JavaScript), vec!["// real"], "js");
+    }
+
+    #[test]
+    fn a_comment_of_a_script_ends_where_its_line_ends() {
+        let src = "// a\r// b\u{2028}/* c */ x; // d\u{2029}y; // e \u{201c}f\u{201d}\r\n// g";
+        assert_eq!(
+            bodies(src, Lang::JavaScript),
+            [
+                "// a",
+                "// b",
+                "/* c */",
+                "// d",
+                "// e \u{201c}f\u{201d}",
+                "// g"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_shebang_holds_no_comment() {
+        let src = "#!/usr/bin/env -S node // x /* y 'z\n// a";
+        assert_eq!(bodies(src, Lang::JavaScript), ["// a"]);
+        assert_eq!(
+            bodies(&format!("\u{feff}{src}"), Lang::TypeScript),
+            ["// a"]
+        );
     }
 
     #[test]
