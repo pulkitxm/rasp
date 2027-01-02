@@ -527,3 +527,69 @@ fn a_page_with_template_tags_is_named_and_makes_no_error() {
     assert_eq!(run.code, Some(0), "{}", run.both());
     assert!(run.stdout.contains("is not checked"), "{}", run.both());
 }
+
+#[test]
+fn an_attribute_that_a_template_fills_is_not_judged() {
+    nothing_found(
+        "html-valid-aria-values",
+        &[
+            "<p aria-busy=\"{{ busy }}\">Tea</p>\n",
+            "<p aria-busy=\"{% if a %}true{% endif %}\">Tea</p>\n",
+        ],
+    );
+    each_found(
+        "html-valid-aria-values",
+        &[("<p aria-busy=\"tea\">Tea</p>\n", "1:14")],
+    );
+}
+
+#[test]
+fn an_attribute_that_a_template_adds_is_not_missing() {
+    nothing_found(
+        "html-button-type",
+        &[
+            "<button {{ attributes }}>Tea</button>\n",
+            "<button <?php echo $a; ?>>Tea</button>\n",
+            "<button :type=\"kind\">Tea</button>\n",
+            "<button v-bind=\"all\">Tea</button>\n",
+        ],
+    );
+    each_found(
+        "html-button-type",
+        &[
+            (
+                "<button {% if a %}disabled{% endif %}>Tea</button>\n",
+                "1:1",
+            ),
+            ("<button class=\"{{ a }}\">Tea</button>\n", "1:1"),
+        ],
+    );
+}
+
+#[test]
+fn an_attribute_in_two_branches_of_a_template_is_no_duplicate() {
+    nothing_found(
+        "html-duplicate-attributes",
+        &["<p {% if a %}class=\"a\"{% else %}class=\"b\"{% endif %}>Tea</p>\n"],
+    );
+    each_found(
+        "html-duplicate-attributes",
+        &[("<p class=\"{{ a }}\" class=\"b\">Tea</p>\n", "1:20")],
+    );
+}
+
+#[test]
+fn a_bound_alternative_text_counts() {
+    nothing_found(
+        "html-alt-text",
+        &[
+            "<img [alt]=\"tea\" src=\"a.png\">\n",
+            "<img ng-attr-alt=\"tea\" src=\"a.png\">\n",
+            "<img th:alt=\"tea\" src=\"a.png\">\n",
+        ],
+    );
+    each_found(
+        "html-alt-text",
+        &[("<img src=\"a.png\" data-alt=\"tea\">\n", "1:1")],
+    );
+}

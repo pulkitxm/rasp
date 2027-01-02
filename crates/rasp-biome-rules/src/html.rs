@@ -1,6 +1,7 @@
 mod a11y;
 pub mod lint;
 pub mod services;
+mod template;
 
 use biome_diagnostics::PrintDescription;
 use std::ops::Range;
@@ -93,10 +94,12 @@ const END_TAG_ERRORS: [&str; 4] = [
 pub fn problems(text: &str, path: &Utf8Path, rules: &Rules) -> Result<Vec<Found>, Problem> {
     let source = HtmlFileSource::try_from(path).unwrap_or_else(|_| HtmlFileSource::html());
     let parsed = read(text, &source)?;
-    Ok(run(parsed.tree(), rules, |services| {
+    let mut found = run(parsed.tree(), rules, |services| {
         services.insert_service(source);
         services.insert_service(Arc::new(AriaRoles));
-    }))
+    });
+    template::keep_what_is_certain(parsed.tree().syntax(), text, &mut found);
+    Ok(found)
 }
 
 pub fn styles(text: &str, path: &Utf8Path) -> Result<Vec<(Range<usize>, Place)>, Problem> {
