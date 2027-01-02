@@ -52,7 +52,3 @@ Nothing has to be done for the cache, the background process and the git hooks. 
 - Comments that another program reads no longer count for `no-comments`: `/*rtl:ignore*/`, the `#MISE` and `#USAGE` lines of mise tasks, and the conditions of .NET templates and server-side includes.
 - `no-comments` no longer misses comments inside of a `<style>` element of an XML file, such as `styles.xml` of an Android app.
 - A package that another package names by its path counts as one of its dependencies, and a task that names a package below it runs again only when something in that package changed.
-
-## Speed
-
-SPEED
