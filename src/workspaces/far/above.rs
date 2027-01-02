@@ -616,7 +616,9 @@ impl Reader<'_> {
                 let mut names = BTreeSet::new();
                 let own = sources_of_uv(&table)
                     .into_iter()
-                    .flat_map(toml::Table::keys);
+                    .flatten()
+                    .filter(|(_, source)| source.get("workspace").is_none())
+                    .map(|(name, _)| name);
                 let itself = table.get("project").and_then(|project| project.get("name"));
                 let itself = itself.and_then(toml::Value::as_str);
                 let own: BTreeSet<String> = own
