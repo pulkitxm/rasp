@@ -147,6 +147,16 @@ pub(super) fn text(value: &Yaml, key: &str) -> Option<String> {
         .filter(|text| !text.is_empty())
 }
 
+pub(super) fn steps(value: Option<&Yaml>) -> Vec<&Yaml> {
+    let listed = value.and_then(Yaml::as_sequence).into_iter().flatten();
+    listed
+        .flat_map(|step| match step.get("parallel") {
+            Some(inner @ Yaml::Sequence(_)) if step.get("if").is_none() => steps(Some(inner)),
+            _ => vec![step],
+        })
+        .collect()
+}
+
 pub(super) fn strings(value: Option<&Yaml>) -> Vec<String> {
     match value {
         Some(Yaml::Sequence(items)) => items.iter().filter_map(scalar).collect(),
