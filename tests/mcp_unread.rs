@@ -452,22 +452,27 @@ fn lint_names_what_it_did_not_look_at() {
     }
 }
 
-#[test]
-fn a_call_for_changed_files_says_when_nothing_changed() {
-    let project = project(&[("a.py", b"import os\n")]);
-    let git = |args: &[&str]| {
+fn commit_all(dir: &Path) {
+    for args in [
+        &["init", "-q"][..],
+        &["add", "-A"],
+        &["commit", "-qm", "start"],
+    ] {
         let output = Command::new("git")
             .args(["-c", "user.name=dev", "-c", "user.email=dev@example.com"])
             .args(["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false"])
             .args(args)
-            .current_dir(project.path())
+            .current_dir(dir)
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
-    };
-    git(&["init", "-q"]);
-    git(&["add", "-A"]);
-    git(&["commit", "-qm", "start"]);
+    }
+}
+
+#[test]
+fn a_call_for_changed_files_says_when_nothing_changed() {
+    let project = project(&[("a.py", b"import os\n")]);
+    commit_all(project.path());
     let changed = json!({ "changed": true });
     let calls = ["check", "lint", "spell", "format"].map(|tool| (tool, changed.clone()));
     for answer in &answers(project.path(), &calls)[1..] {
@@ -479,6 +484,27 @@ fn a_call_for_changed_files_says_when_nothing_changed() {
         let content = &answer["result"]["structuredContent"];
         assert!(content.get("note").is_none(), "{answer}");
     }
+}
+
+#[test]
+fn a_call_for_changed_files_counts_what_the_call_before_it_changed() {
+    let project = project(&[("a.py", b"import os\nx  =  1\n")]);
+    commit_all(project.path());
+    let changed = json!({ "changed": true });
+    let calls = [
+        ("format", json!({})),
+        ("lint", changed.clone()),
+        ("check", changed),
+        ("format", json!({ "changed": true, "dry_run": true })),
+    ];
+    let answers = answers(project.path(), &calls);
+    for answer in &answers[2..] {
+        let content = &answer["result"]["structuredContent"];
+        assert!(content.get("note").is_none(), "{answer}");
+    }
+    let linted = &answers[2]["result"]["structuredContent"];
+    assert_eq!(linted["files_checked"], 1, "{linted}");
+    assert_eq!(linted["diagnostics"][0]["rule"], "ruff/F401", "{linted}");
 }
 
 #[test]

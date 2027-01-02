@@ -171,6 +171,7 @@ pub(super) fn tools() -> Vec<Value> {
 struct Runner<'a> {
     root: PathBuf,
     scope: Vec<String>,
+    only_changed: bool,
     is_unchanged: bool,
     cancelled: &'a AtomicBool,
     preview: Option<PathBuf>,
@@ -180,13 +181,8 @@ impl<'a> Runner<'a> {
     fn new(args: &Value, cancelled: &'a AtomicBool) -> Result<Self, ToolError> {
         let (root, _) = project()?;
         let mut scope = Vec::new();
-        let mut is_unchanged = false;
-        if bool_arg(args, "changed")? {
-            is_unchanged = changed_files(&root).map_err(|error| {
-                ToolError(format!(
-                    "{error:#}; `changed` needs a git repository, call without it to look at everything"
-                ))
-            })?.is_empty();
+        let only_changed = bool_arg(args, "changed")?;
+        if only_changed {
             scope.push("--changed=HEAD".to_owned());
         }
         for path in path_args(args, &root)? {
@@ -196,10 +192,24 @@ impl<'a> Runner<'a> {
         Ok(Self {
             root,
             scope,
-            is_unchanged,
+            only_changed,
+            is_unchanged: false,
             cancelled,
             preview: None,
         })
+    }
+
+    fn turn(&mut self, files: Use) -> Result<turns::Turn, ToolError> {
+        let turn = turns::wait(files, self.cancelled)?;
+        if self.only_changed {
+            let changed = changed_files(&self.root).map_err(|error| {
+                ToolError(format!(
+                    "{error:#}; `changed` needs a git repository, call without it to look at everything"
+                ))
+            })?;
+            self.is_unchanged = changed.is_empty();
+        }
+        Ok(turn)
     }
 
     fn run(&self, args: &[&str], writes: bool) -> Result<child::Finished, ToolError> {
@@ -339,7 +349,7 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
     let mut previewed = None;
     let (report, warnings) = if dry_run {
         let unusable = |error| ToolError(format!("cannot keep the diff: {error}"));
-        let _reading = turns::wait(Use::Reads, cancelled)?;
+        let _reading = runner.turn(Use::Reads)?;
         let report = runner.report(&looks, false)?;
         let folder = child::private_temp_folder().map_err(unusable)?;
         let file = folder.path().join("fixes.diff");
@@ -349,10 +359,10 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
         diff = Some(shorten(&String::from_utf8_lossy(&text), DIFF_BUDGET));
         report
     } else if fix {
-        let _writing = turns::wait(Use::Writes, cancelled)?;
+        let _writing = runner.turn(Use::Writes)?;
         runner.report(&[command, "--fix", format, "json"], true)?
     } else {
-        let _reading = turns::wait(Use::Reads, cancelled)?;
+        let _reading = runner.turn(Use::Reads)?;
         runner.report(&looks, false)?
     };
     let fixes = previewed.as_ref().unwrap_or(&report);
@@ -429,7 +439,9 @@ fn untold(
 }
 
 fn no_file(report: &Value, runner: &Runner<'_>) -> Option<String> {
-    if runner.is_unchanged {
+    let has_looked = report.get("filesChecked").and_then(Value::as_u64) > Some(0)
+        || !items(report.get("diagnostics")).is_empty();
+    if runner.is_unchanged && !has_looked {
         return Some("no file changed since HEAD, so none was looked at".to_owned());
     }
     let message = report.pointer("/noFileChecked/message")?.as_str()?;
@@ -438,9 +450,9 @@ fn no_file(report: &Value, runner: &Runner<'_>) -> Option<String> {
 
 pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let dry_run = bool_arg(args, "dry_run")?;
-    let runner = Runner::new(args, cancelled)?;
+    let mut runner = Runner::new(args, cancelled)?;
     let files = if dry_run { Use::Reads } else { Use::Writes };
-    let _turn = turns::wait(files, cancelled)?;
+    let _turn = runner.turn(files)?;
     let report = runner.json(&["fmt", "--check", "--output-format", "json"], false)?;
     let mut files: Vec<String> = Vec::new();
     let mut failed = Vec::new();
