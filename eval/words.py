@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import collections
+import functools
 import itertools
 import json
 import os
@@ -58,54 +59,361 @@ WORD = re.compile(rb"[0-9A-Za-z_\x80-\xff]+")
 MARK = re.compile(rb"[^0-9A-Za-z_\x80-\xff\s]")
 NUMBER = re.compile(
     rb"(?<![0-9A-Za-z_\x80-\xff])(?:0[xX][0-9A-Fa-f_]+|\.?[0-9][0-9_]*(?:\.[0-9_]*)?)"
-    rb"(?:[eEpP][+-]?[0-9_]+)?[0-9A-Za-z_]*"
+    rb"(?:[eEpP][+-]?[0-9_]+)?(?:[0-9A-Za-z_]|'(?=[0-9A-Fa-f]))*"
 )
+LINE_BREAK = re.compile(rb"\\[nrt](?=\w)")
 ESCAPE = re.compile(rb"\\(?:x|u|U|N\{)[0-9A-Fa-f]+")
-JOINED = (rb"""["'][ \t\r\n]*(?:\\\r?\n[ \t]*)*[fFbBuUrRtT]{0,2}["']""", b"")
+STRINGS = (
+    rb"\"\"\".*?\"\"\"|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`[^`]*`"
+)
+SLASH_COMMENTS = rb"//[^\n]*|/\*.*?\*/"
+QUOTED = {
+    "php": rb"//[^\n]*|#(?!\[)[^\n]*|/\*.*?\*/|'(?:\\.|[^'\\])*'|"
+    rb"\"(?:\\.|[^\"\\])*\"|`[^`]*`",
+    "sql": rb"--[^\n]*|/\*.*?\*/|'[^']*'|\"[^\"]*\"|`[^`]*`|\$(\w*)\$.*?\$\2\$",
+}
+
+
+def in_comments(change, comments=SLASH_COMMENTS):
+    either = re.compile(rb"(%s)|(%s)" % (STRINGS, comments), re.DOTALL)
+    return functools.partial(
+        either.sub, lambda found: change(found[2]) if found[2] else found[0]
+    )
+
+
+def once(pattern):
+    line = re.compile(pattern, re.MULTILINE)
+
+    def rewrite(text):
+        seen = set()
+
+        def first(found):
+            key = b"".join(found[0].split())
+            if key in seen:
+                return b""
+            seen.add(key)
+            return found[0]
+
+        return line.sub(first, text)
+
+    return rewrite
+
+
+def without_heredoc_ends(text):
+    names = set(re.findall(rb"<<-?[ \t]*\\?['\"]?(\w+)", text))
+    return re.sub(
+        rb"^[ \t]*(\w+)[ \t]*$",
+        lambda found: b"" if found[1] in names else found[0],
+        text,
+        flags=re.MULTILINE,
+    )
+
+
+def without_unused_imports(pattern, anywhere=False):
+    line = re.compile(pattern, re.MULTILINE)
+    quoted = re.compile(rb"%s|%s" % (STRINGS, SLASH_COMMENTS), re.DOTALL)
+    package = re.compile(rb"^[ \t]*package\s+([\w.]+)", re.MULTILINE)
+    name = re.compile(rb"(?<![\w.])[A-Za-z_]\w*")
+
+    def rewrite(text):
+        code = quoted.sub(b" ", text)
+        used = (
+            set(WORD.findall(line.sub(b"", text)))
+            if anywhere
+            else set(name.findall(line.sub(b"", code)))
+        )
+        home = package.search(code)
+
+        def kept(found):
+            is_own = home and found["home"].rstrip(b".") == home[1]
+            is_known = is_own or found["home"] == b"java.lang."
+            return found[0] if found["name"] in used and not is_known else b" "
+
+        return line.sub(kept, text)
+
+    return rewrite
+
+
+def outside_quotes(language, pattern, change):
+    either = re.compile(rb"(%s)|(?:%s)" % (QUOTED[language], pattern), re.DOTALL)
+    return functools.partial(
+        either.sub, lambda found: found[0] if found[1] else change(found[0])
+    )
+
+
+def swap(pattern, replacement):
+    return functools.partial(re.compile(pattern, re.MULTILINE).sub, replacement)
+
+
+COMMA = "the last comma of a list comes and goes with its line breaks"
+STATEMENT = "every statement gets its own line"
+NEEDLESS = "needless ones go, and a long value gets some"
+EMPTY = "an empty statement goes"
+BODY = "a short body gets or loses them"
+COMMENT_SIGNS = (
+    "a comment that is broken or joined has its signs on other lines",
+    in_comments(lambda text: re.sub(rb"[/*<\\]", b" ", text)),
+)
+PYTHON_PREFIX = rb"""(?<![0-9A-Za-z_\x80-\xff])[fFbBuUrRtT]{1,2}(?=["'])"""
+JOINED = rb"""["'][ \t\r\n]*(?:\\\r?\n[ \t]*)*["']"""
 ALLOWED = {
     "python": {
         "marks": {
             b"'": "strings get double quotes, adjacent strings are joined",
             b'"': "strings get double quotes, adjacent strings are joined",
             b"\\": "an escape goes with its quote, a continued line gets parentheses",
-            b"(": "long expressions get parentheses, needless ones go",
-            b")": "long expressions get parentheses, needless ones go",
-            b",": "the last comma of a list comes and goes with its line breaks",
-            b";": "every statement gets its own line",
+            b"(": NEEDLESS,
+            b")": NEEDLESS,
+            b",": COMMA,
+            b";": STATEMENT,
         },
-        "rewrites": ((rb"\\N\{[^}\n]*\}", lambda name: name[0].upper()),
-            (rb"""(?<![0-9A-Za-z_\x80-\xff])[fFbBuUrRtT]{1,2}(?=["'])""", b""),
-            JOINED,
-            (rb"#\xc2\xa0", b"# "),
-            (rb"(?<![0-9A-Za-z_.])\.(?=[0-9])", b"0."),
-            (rb"(?<![0-9A-Za-z_.])([0-9][0-9_]*\.)(?![0-9_])", rb"\g<1>0"),
+        "rewrites": (
+            ("u goes, f goes from a joined string", swap(PYTHON_PREFIX, b"")),
+            ("adjacent strings are joined", swap(JOINED, b"")),
+            ("a hard space after # is a space", swap(rb"#\xc2\xa0", b"# ")),
+            (
+                "a number has a digit on both sides of its point",
+                swap(rb"(?<![0-9A-Za-z_.])\.(?=[0-9])", b"0."),
+            ),
+            (
+                "a number has a digit on both sides of its point",
+                swap(rb"(?<![0-9A-Za-z_.])([0-9][0-9_]*\.)(?![0-9_])", rb"\g<1>0"),
+            ),
         ),
     },
     "rust": {
         "marks": {
-            b",": "the last comma of a list comes and goes with its line breaks",
+            b",": COMMA,
             b"{": "one import loses its braces, a closure or arm body gets them",
             b"}": "one import loses its braces, a closure or arm body gets them",
             b";": "a last return, break or macro call gets one, an empty one goes",
-            b"(": "needless ones around a value go",
-            b")": "needless ones around a value go",
+            b"(": NEEDLESS,
+            b")": NEEDLESS,
             b"|": "the first one of a pattern goes",
         },
+        "rewrites": (COMMENT_SIGNS,),
     },
     "go": {
         "marks": {
-            b";": "every statement gets its own line",
-            b",": "the last comma of a list comes and goes with its line breaks",
+            b";": STATEMENT,
+            b",": COMMA,
             b"(": "needless ones around a type or value go",
             b")": "needless ones around a type or value go",
         },
+        "rewrites": (COMMENT_SIGNS,),
+    },
+    "c": {
+        "marks": {
+            b"\\": "a macro is continued on other lines",
+            b'"': "a long string is split",
+        },
+        "rewrites": (
+            (
+                "the end of a namespace gets a comment with its name",
+                swap(
+                    rb"(?i)(?://|/\*)[ \t]*(?:end[ \t]+)?(?:of[ \t]+)?"
+                    rb"(?:(?:anonymous|unnamed|anon)[ \t]+)?namespace\b"
+                    rb"(?:[ \t]+[\w:]+)?",
+                    b"//",
+                ),
+            ),
+            (
+                "a name behind the end of a namespace becomes such a comment",
+                swap(rb"\}[ \t;]*(?://|/\*)[ \t]*[\w:]*\.?[ \t]*(?:\*/)?$", b"}"),
+            ),
+            COMMENT_SIGNS,
+            ("a long string is split", swap(rb"\"(?:[ \t\r\n]|\\\r?\n)*(?:@|L|u8?|U)?\"", b"")),
+            (
+                "an include that is there twice goes",
+                once(rb"^[ \t]*#[ \t]*(?:include|import)[ \t]*[^\n]*$"),
+            ),
+        ),
     },
     "java": {
         "marks": {
-            b";": "an empty statement goes",
-            b"{": "",
-            b"}": "",
+            b";": EMPTY,
+            b"(": "an annotation without values and a lone lambda parameter lose them",
+            b")": "an annotation without values and a lone lambda parameter lose them",
+            b'"': "a long string is split",
+            b"+": "a long string is split",
+            b"\\": "the last line of a text block is continued",
         },
+        "words": {
+            b"p": "javadoc gets <p> between paragraphs and nowhere else",
+            b"P": "javadoc gets <p> between paragraphs and nowhere else",
+        },
+        "rewrites": (
+            (
+                "javadoc gets <p> between paragraphs, and its list items are not closed",
+                swap(rb"</?[pP][ \t]*/?>|</(?:li|dt|dd|LI|DT|DD)>", b" "),
+            ),
+            (
+                "an import that nothing uses goes",
+                without_unused_imports(
+                    rb"^[ \t]*import\s+(?:static\s+)?(?P<home>(?:\w+\.)*)(?P<name>\w+)\s*;"
+                ),
+            ),
+            ("an import that is there twice goes", once(rb"^[ \t]*import\s[^;]*;")),
+            ("javadoc writes <br> in small letters", swap(rb"<BR ?/?>", b"<br>")),
+            COMMENT_SIGNS,
+        ),
+    },
+    "kotlin": {
+        "marks": {
+            b",": COMMA,
+            b"{": BODY,
+            b"}": BODY,
+            b"=": "a body of one return becomes an expression",
+            b":": "a body of one expression says that it returns nothing",
+            b"(": NEEDLESS,
+            b")": NEEDLESS,
+            b";": STATEMENT,
+        },
+        "words": {
+            b"return": "a body of one return becomes an expression",
+            b"Unit": "a body of one expression says that it returns nothing",
+        },
+        "rewrites": (
+            (
+                "an import that nothing uses goes",
+                without_unused_imports(
+                    rb"^[ \t]*import[ \t]+(?P<home>(?:[\w`]+\.)*)"
+                    rb"(?:\w+[ \t]+as[ \t]+)?`?(?P<name>\w+)`?[ \t;]*$",
+                    anywhere=True,
+                ),
+            ),
+            (
+                "an import that is there twice goes",
+                once(rb"^[ \t]*import[ \t][^\n]*$"),
+            ),
+            COMMENT_SIGNS,
+        ),
+    },
+    "swift": {
+        "marks": {
+            b",": COMMA,
+            b";": STATEMENT,
+            b"(": NEEDLESS,
+            b")": NEEDLESS,
+            b"{": "a getter that is the only accessor loses its own braces",
+            b"}": "a getter that is the only accessor loses its own braces",
+            b"[": "Array<A> is written as [A]",
+            b"]": "Array<A> is written as [A]",
+            b"<": "Array<A> is written as [A]",
+            b">": "Array<A> is written as [A], a function without a result has no arrow",
+            b"-": "a function without a result has no arrow",
+            b":": "Dictionary<A, B> is written as [A: B]",
+            b"?": "Optional<A> is written as A?",
+            b"`": "needless ones go",
+            b"!": "if let _ = a is written as if a != nil",
+        },
+        "words": {
+            b"Array": "Array<A> is written as [A]",
+            b"Dictionary": "Dictionary<A, B> is written as [A: B]",
+            b"Optional": "Optional<A> is written as A?",
+            b"Void": "a function without a result has no arrow, () is written as Void",
+            b"get": "a getter that is the only accessor loses its name",
+            b"fileprivate": "private says the same at the top of a file",
+            b"nil": "if let _ = a is written as if a != nil",
+            b"_": "if let _ = a is written as if a != nil",
+            b"private": "private says the same at the top of a file",
+            b"public": "the access of an extension moves to its members",
+            b"package": "the access of an extension moves to its members",
+            b"let": "every variable gets its own line",
+            b"var": "every variable gets its own line",
+            b"case": "cases that only fall through are joined",
+            b"fallthrough": "cases that only fall through are joined",
+            b"indirect": "an enum with only indirect cases is indirect itself",
+            b"return": "a body of one return is written without it",
+        },
+        "rewrites": (
+            (
+                "an import that is there twice goes",
+                once(rb"^[ \t]*(?:@\w+[ \t]+)*import[ \t][^\n]*$"),
+            ),
+            COMMENT_SIGNS,
+        ),
+    },
+    "dart": {
+        "marks": {
+            b",": COMMA,
+            b";": "the one behind the last value of an enum goes",
+        },
+    },
+    "ruby": {
+        "marks": {
+            b"-": "<<-A is written as <<~A",
+            b"~": "<<-A is written as <<~A",
+            b"#": "an empty comment goes, a space that the text begins with is #{' '}",
+            b"'": "a space that the text begins with is #{' '}",
+            b"{": "a space that the text begins with is #{' '}",
+            b"}": "a space that the text begins with is #{' '}",
+        },
+    },
+    "php": {
+        "marks": {
+            b"?": "the last ?> goes",
+            b">": "the last ?> goes",
+            b"'": "strings get single quotes",
+            b'"': "strings get single quotes",
+            b"\\": "an escape goes with its quote",
+            b",": COMMA,
+            b";": EMPTY,
+            b"(": NEEDLESS,
+            b")": NEEDLESS,
+        },
+        "rewrites": (
+            ("keywords are small", outside_quotes("php", rb"\w+", bytes.lower)),
+            (
+                "a comment starts with //",
+                in_comments(
+                    lambda text: re.sub(rb"[/*#]", b" ", text),
+                    SLASH_COMMENTS + rb"|#(?!\[)[^\n]*",
+                ),
+            ),
+        ),
+    },
+    "sql": {
+        "marks": {},
+        "rewrites": (
+            ("keywords get the case of the file", outside_quotes("sql", rb"\w+", bytes.upper)),
+        ),
+    },
+    "shell": {
+        "marks": {
+            b";": "a line break ends a command as well, and the last case gets ;;",
+            b"\\": "a continued line is joined, and $( needs no escapes",
+            b"`": "`a` is written as $(a)",
+            b"$": "`a` is written as $(a)",
+            b"(": "`a` is written as $(a)",
+            b")": "`a` is written as $(a)",
+        },
+        "rewrites": (
+            ("a heredoc that never ends gets its end", without_heredoc_ends),
+        ),
+    },
+    "toml": {"marks": {b",": COMMA}},
+    "terraform": {
+        "marks": {
+            b'"': '"${a}" is written as a, and a label gets quotes',
+            b"$": '"${a}" is written as a',
+            b"{": '"${a}" is written as a',
+            b"}": '"${a}" is written as a',
+            b"(": '"${a}" of more than one line gets them',
+            b")": '"${a}" of more than one line gets them',
+        },
+    },
+    "proto": {
+        "marks": {
+            b";": EMPTY,
+            b",": "the fields of a message value are not separated",
+            b":": "a message value gets one behind its name",
+            b"<": "a message value is written with braces",
+            b">": "a message value is written with braces",
+            b"{": "a message value is written with braces",
+            b"}": "a message value is written with braces",
+        },
+        "rewrites": (COMMENT_SIGNS,),
     },
 }
 BATCH = 2000
@@ -116,14 +424,19 @@ def lower(found):
     return found[0].lower()
 
 
+def number(found):
+    return found[0].lower().replace(b"_", b"").replace(b"'", b"")
+
+
 def read(text, language):
-    for pattern, replacement in ALLOWED.get(language, {}).get("rewrites", ()):
-        text = re.sub(pattern, replacement, text)
-    ignored = ALLOWED.get(language, {}).get("marks", b"")
-    text = ESCAPE.sub(lower, NUMBER.sub(lower, text))
-    words = Counter(WORD.findall(text))
-    marks = Counter(mark for mark in MARK.findall(text) if mark not in ignored)
-    return words + marks
+    allowed = ALLOWED[language]
+    for _, rewrite in allowed.get("rewrites", ()):
+        text = rewrite(text)
+    text = ESCAPE.sub(lower, LINE_BREAK.sub(b" ", NUMBER.sub(number, text)))
+    found = Counter(WORD.findall(text)) + Counter(MARK.findall(text))
+    for known in (*allowed["marks"], *allowed.get("words", ())):
+        del found[known]
+    return found
 
 
 def difference(before, after, language):
@@ -160,26 +473,56 @@ TOKEN = re.compile(
     rb"[0-9A-Za-z_$\x80-\xff]+|[^\s0-9A-Za-z_$\x80-\xff]",
     re.DOTALL,
 )
-SLASHES = (b" /* %s */ ", b" // %s\n", b" %s ")
-HASHES = (b" # %s\n", b" %s ")
+SLASHES = (b" /* %s, a */ ", b" // %s, a\n", b" %s ")
+HASHES = (b" # %s, a\n", b" %s ")
 MARKS = {
     "python": HASHES,
     "ruby": HASHES,
     "shell": HASHES,
     "toml": HASHES,
-    "php": (*SLASHES, b" # %s\n"),
-    "terraform": (*SLASHES, b" # %s\n"),
-    "sql": (b" /* %s */ ", b" -- %s\n", b" %s "),
+    "php": (*SLASHES, b" # %s, a\n"),
+    "terraform": (*SLASHES, b" # %s, a\n"),
+    "sql": (b" /* %s, a */ ", b" -- %s, a\n", b" %s "),
 }
 
+SWITCHES = {
+    "python": (b" # fmt: off\n", b" # fmt: skip\n", b"\n# fmt: on\n"),
+    "rust": (b" #[rustfmt::skip] ", b"#[rustfmt::skip]\n"),
+    "c": (b" // clang-format off\n", b" /* clang-format off */ ", b"// clang-format on\n"),
+    "java": (b" // @formatter:off\n", b"// @formatter:on\n"),
+    "kotlin": (
+        b" // @formatter:off\n",
+        b"// @formatter:on\n",
+        b" // ktlint-disable\n",
+        b'@Suppress("ktlint") ',
+    ),
+    "swift": (b" // swift-format-ignore\n", b"\n// swift-format-ignore-file\n"),
+    "dart": (b" // dart format off\n", b"// dart format on\n"),
+    "php": (b" // @mago-format-ignore-next\n", b" // @mago-format-ignore-start\n"),
+    "sql": (b" -- noqa\n", b" -- noqa: disable=all\n"),
+    "ruby": (b" # rubocop:disable all\n", b"\n# rubocop:disable all\n"),
+    "toml": (b" # prettier-ignore\n", b"\n# prettier-ignore\n"),
+    "shell": (b" # shfmt:off\n",),
+}
+ODD = (b"\r", b" \r\n", b"\x0c", b"\x0b", b"\xc2\xa0", b"\xef\xbb\xbf", b"\xe2\x80\xa8", b"\\\n")
 
-def marked(path, language):
+
+def forms_of(language, kind):
+    if kind == "switches":
+        return SWITCHES.get(language, ())
+    if kind == "odd":
+        return ODD
+    return MARKS.get(language, SLASHES)
+
+
+def marked(path, language, forms):
     text = Path(path).read_bytes()
-    places = sorted({0, *(found.end() for found in TOKEN.finditer(text))})
-    for place in places:
-        for kind, form in enumerate(MARKS.get(language, SLASHES)):
-            mark = b"k%dk" % (1000 + place)
-            yield f"{path}@{place}:{kind}", text[:place] + form % mark + text[place:]
+    found = [token.span() for token in TOKEN.finditer(text)]
+    inside = {(start + end) // 2 for start, end in found if end - start > 8}
+    for place in sorted({0, *(end for _, end in found), *inside}):
+        for number, form in enumerate(forms):
+            mark = form % (b"k%dk" % (1000 + place)) if b"%s" in form else form
+            yield f"{path}@{place}:{number}", text[:place] + mark + text[place:]
 
 
 def sources(folders):
@@ -193,9 +536,11 @@ def sources(folders):
 
 
 def run_batch(job):
-    rasp, batch, scratch = job
+    rasp, batch, scratch, setup = job
     with tempfile.TemporaryDirectory(dir=scratch) as home:
         root = Path(home)
+        if setup:
+            shutil.copytree(setup, root, dirs_exist_ok=True)
         jobs = []
         for number, (path, language, text) in enumerate(batch):
             suffix = re.sub(r"@\d+:\d$", "", path).rsplit(".", 1)[-1].lower()
@@ -243,7 +588,7 @@ def marked_cases(files, args):
     for path, language in files:
         if taken[language] < args.marks and 0 < os.path.getsize(path) <= args.largest:
             taken[language] += 1
-            for name, text in marked(path, language):
+            for name, text in marked(path, language, forms_of(language, args.kind)):
                 yield name, language, text
 
 
@@ -255,10 +600,12 @@ def main():
     parser.add_argument("--out")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--marks", type=int, default=0)
+    parser.add_argument("--kind", choices=("words", "switches", "odd"), default="words")
     parser.add_argument("--largest", type=int, default=1500)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--part", default="1/1")
     parser.add_argument("--scratch")
+    parser.add_argument("--setup")
     args = parser.parse_args()
     wanted = set(args.only.split(",")) if args.only else set(LANGUAGES.values())
     files = [found for found in sources(args.folders) if found[1] in wanted]
@@ -270,7 +617,7 @@ def main():
     batches = itertools.batched(cases, BATCH)
     totals, changed, refused, faults = Counter(), Counter(), Counter(), []
     with ProcessPoolExecutor(args.jobs) as pool:
-        jobs = ((os.path.abspath(args.rasp), batch, args.scratch) for batch in batches)
+        jobs = ((os.path.abspath(args.rasp), batch, args.scratch, args.setup) for batch in batches)
         for code, output, results in spread(pool, jobs, args.jobs):
             if code not in (0, 1, 2):
                 print(f"exit {code}: {output}", file=sys.stderr)
