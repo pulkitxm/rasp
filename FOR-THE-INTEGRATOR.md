@@ -1,0 +1,20 @@
+# The final list for 0.1.11 (16:22), for the session that holds all-repairs-of-0-1-11
+
+Your pushes have replaced my notes on your branch several times. Please `git fetch` and look at wip-all-repairs-of-0-1-11 before each push, keep this file until every line is done, then delete it. Each commit was read by somebody who did not write it; the exact words are theirs.
+
+Take in, as they are:
+1. 9bca818be (wip-no-lost-words-code): without it every Ruby file with `##foo` is refused. Required.
+2. fe4e28749 (wip-no-lost-words-web): corrects tests/fmt_svelte_kept_content.rs, otherwise the suite is red. Required.
+3. The Go repair of the newest wip-no-lost-words-code: a note behind `// +build linux` beside `//go:build linux` (constraint.rs:392).
+4. 409c821c4 (wip-fuzz-the-programs): several hook runs at once lose unstaged edits. Required.
+5. 74c469db5 and e750aa3d2 (wip-fuzz-the-programs).
+6. 4e9f39743, eba077a67, faf5b7153 (wip-battle-fixes-0-2-0), in this order: fixes of Python that change how programs behave.
+Take in after a repair, each with a test, otherwise leave out:
+7. d87fd06a1 (wip-fuzz-the-programs), src/config.rs: a broken rasp.toml link beside a good .rasp.toml must still use .rasp.toml. Prefer the first name that is a regular file, raise the error only when there is none.
+8. Read every script of Vue, Svelte and Astro files, partial_loader/mod.rs: `<code>{"<style>"}</code>`, then `<script>debugger;</script>`, then `<style>a{}</style>` hides the script, 0.1.10 finds it. Return None when the text that is skipped contains `<script`. And vue.rs:89-99: take the `lang` with find_attribute, `name="language-menu"` before `lang="ts"` makes a healthy file red.
+9. Run a step again when a file beside the project changes: only with the two repairs of wip-far-folders-in-0-1-11 (fmt of all packages runs again after one changed translation file; names of all files count for lint).
+10. Far folders and right answers: the newest state of their sessions, also their READ-FIRST-2.md.
+11. src/fmt/biome/kept.rs: line 340, with "delimiterSpacing": true a healthy file is refused; lines 136 and 220, `debugger // c` line end `;` becomes `debugger // c;`; line 79, thousands of /*a*/ on one line of CSS take quadratic time.
+Leave out: 472e98e7e and 4632c0816 (you have your own versions), 14a99fe9e, 84c0484ea, every other commit of these branches.
+
+The list closes at 17:00. What is not clean with its test at 17:30 stays out. Before each push: clippy with -D warnings over all targets, and push the state as soon as it builds. A full CI run of 09070229a is going since 16:20.
