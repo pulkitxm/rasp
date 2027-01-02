@@ -44,14 +44,27 @@ Number 9 is the one to take along in any case: it is valid code, and the result 
 
 Harmless differences are, for example, numbers written shorter (`1.50` to `1.5`), entities replaced by their character in links, renumbered lists, `*a*` to `_a_`, and `{{&a}}` to `{{{a}}}`.
 
-Each repair started with a test that failed: a file in `tests/fixtures/fuzz/` that the fuzz tests replay, or a test in `tests/fmt_ts_ambient.rs`, `tests/fmt_svelte_await_blocks.rs`, `tests/fmt_yaml_empty_keys.rs` or the new `tests/fmt_biome_style_comments.rs`.
+Each repair started with a test that failed: a file in `tests/fixtures/fuzz/` that the fuzz tests replay, or a test in `tests/fmt_ts_ambient.rs`, `tests/fmt_svelte_await_blocks.rs`, `tests/fmt_yaml_empty_keys.rs` `tests/fmt_svelte_kept_content.rs`, or the new `tests/fmt_html_srcset_numbers.rs`, `tests/fmt_biome_style_comments.rs` and `tests/fmt_text_is_kept.rs`.
+
+## Checks on the finished code
+
+| Check                                                                                                                                     | Result                                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`                                                                    | Clean                                                                                                                         |
+| `cargo check --all-targets --target x86_64-pc-windows-msvc`                                                                               | Clean. The C compiler for Windows is missing here, so an empty stand-in took its place; that is enough to check the Rust code |
+| All 943 test programs of `cargo test --workspace`, four at a time, with the tools of `scripts/install-parity-tools.sh`, and the doc tests | 12,566 passed, 1 failed. That one looked for the message in the wrong output; it is corrected and passes                      |
+| Tests that take permissions away, as a normal user                                                                                        | 30 of 30 in `tests/honest_files.rs`, and the 23 other test programs that do so pass                                           |
+| `scripts/bench.py count --limit 3` against the base, built as in the job "No command gets slower"                                         | 31 commands, at most 0.1% more instructions (`fmt warm`), `fmt cold` 0.7% less, program size the same                         |
+| Number 11 with a comment at up to 12 places of 132 small files (4,872 files)                                                              | No comment is lost                                                                                                            |
+| `cargo test --test hard_inputs -- --ignored` with the release program                                                                     | 5 of 5 passed, without the group `every_case`                                                                                 |
+
+Nothing was run on macOS.
 
 ## Open
 
 - `import a, {} from "b"` is printed as `import a from "b"`. Same meaning, and a comment in the braces is kept. Prettier keeps the braces.
 - Not in this area, so not changed: **`rasp fmt --help` formats the current folder** instead of printing help. `rasp help fmt` prints it. 0.1.10 and this branch do the same. It should be repaired soon, because nobody expects `--help` to write files.
-
-- **Not done: the second request in `READ-FIRST.md` on the wip branch** (116c6262: repairs in the scripts of components, migrations and fixes, to be pushed to `wip-group-three-scripts`). The task of this session allows pushes to its own two branches only and stays within the formatter of the web languages. Somebody else has to take that list over.
+- **Not done: the first half of group three of 0.1.11, "scripts of components".** `READ-FIRST.md` on the wip branch (116c6262) asked for it: in `crates/rasp-oxc-linter/src/loader/partial_loader`, first point 8 of the tester (worse than 0.1.10: a text that names `<style>` above a script hides the script from lint), then H with its addition, G, points 5 and 9, the `lang` of a script tag, and point E, to be pushed to `wip-group-three-scripts`. The task of this session allows pushes to its own two branches only and stays within the formatter of the web languages, so nobody has worked on this half here. All points are written out in `READ-FIRST.md` of `wip-no-lost-words-code`.
 
 ## For the release notes
 
@@ -63,3 +76,5 @@ Each repair started with a test that failed: a file in `tests/fixtures/fuzz/` th
 - YAML: a directive that starts with `%%` keeps both signs.
 - TypeScript: code that the parser reads only in part (`static const a`, `(...a?: b[])`, `in constructor()`) is refused instead of printed without the word.
 - `style = "biome"`: imports and test tables keep their comments and text; a file is left as it is when the Biome printer would drop a comment elsewhere.
+
+READY 87d939b4d18921cfc3f58c74ca281613d9d9a890
