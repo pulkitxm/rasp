@@ -280,6 +280,45 @@ fn a_config_above_the_project_is_part_of_the_key() {
     });
 }
 
+#[test]
+fn a_task_in_a_folder_runs_again_when_a_config_above_it_changes() {
+    for (run, more) in [
+        ("true mypy .", "cache = true\n"),
+        ("true mypy .", "inputs = [\"*.py\"]\n"),
+    ] {
+        let dir = repo();
+        let root = dir.path();
+        write(root, "api/tea/app.py", "x = 1\n");
+        write(
+            root,
+            "rasp.toml",
+            &format!("[tasks.types]\nrun = \"{run}\"\ncwd = \"api/tea\"\n{more}"),
+        );
+        for name in [
+            "mypy.ini",
+            "pyproject.toml",
+            "api/setup.cfg",
+            "pyrightconfig.json",
+            "tsconfig.base.json",
+            "gradle.properties",
+        ] {
+            for text in ["{}", "{ }"] {
+                write(root, name, text);
+                let said = self::run(root, &["run", "types"]);
+                assert!(!is_cached(&said, "types"), "{name}: {said}");
+                let said = self::run(root, &["run", "types"]);
+                assert!(is_cached(&said, "types"), "{name}: {said}");
+            }
+            std::fs::remove_file(root.join(name)).unwrap();
+        }
+        drop(self::run(root, &["run", "types"]));
+        write(root, "README.md", "Tea\n");
+        write(root, "web/app.js", "export const a = 1;\n");
+        let said = self::run(root, &["run", "types"]);
+        assert!(is_cached(&said, "types"), "{said}");
+    }
+}
+
 fn workspace(config: &str) -> tempfile::TempDir {
     let dir = repo();
     let root = dir.path();
