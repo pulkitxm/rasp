@@ -226,6 +226,16 @@ fn the_directives_of_html_validate_stay_and_other_comments_do_not() {
 }
 
 #[test]
+fn the_marks_of_a_comment_in_an_attribute_or_a_title_are_text() {
+    let page = "<title>How <!-- a --> works</title>\n<p title=\"<!-- b -->\" data-x='<!--'>Tea</p>\n<!-- real -->\n<textarea>\n<!-- c -->\n</textarea>\n<p don't=1><!-- real --></p>\n<svg><title><!-- real --></title></svg>\n<script>\n<!-- real\na();\n// -->\n</script>\n<b title=\"<!-- d -->\">a < b <!-- real --></b>\n";
+    assert_eq!(found_in("", "a.html", page), ["3", "7", "8", "10", "14"]);
+    for open in ["<title>", "<p title=\""] {
+        let page = format!("{open}\n<!-- real -->\n");
+        assert_eq!(found_in("", "a.html", &page), ["2"], "{open}");
+    }
+}
+
+#[test]
 fn a_script_in_another_language_has_no_comments_of_javascript() {
     let page = "<script language=\"VBScript\">\na = \"// x\" /* b */\n</script>\n<script language=\"JavaScript\">\n// real\n</script>\n";
     assert_eq!(found_in("", "a.html", page), ["5"]);
