@@ -1960,3 +1960,17 @@ fn a_locale_may_name_a_variant_of_its_language() {
     let out = code(d, &["i18n", "check"], 0);
     assert!(out.contains("de-informal"), "a name of its own: {out}");
 }
+
+#[test]
+fn explain_knows_the_rules_of_the_check() {
+    let dir = project();
+    let said = code(dir.path(), &["explain", "i18n/unused-key"], 0);
+    for part in [
+        "The source locale defines a key no code uses",
+        "level: warn",
+        "[i18n.rules]\nunused-key = \"error\"",
+    ] {
+        assert!(said.contains(part), "{said}");
+    }
+    drop(code(dir.path(), &["explain", "i18n/no-such-rule"], 2));
+}

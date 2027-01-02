@@ -314,8 +314,10 @@ fn explain_knows_every_id_that_a_tool_answers_with() {
         ("b.js", b"debugger;\nlegacy();\n"),
         ("Dockerfile", b"FROM alpine\n"),
         ("c.txt", b"recieve\n"),
+        ("locales/en.json", b"{ \"a\": \"Hello\" }\n"),
+        ("locales/fr.json", b"{}\n"),
     ]);
-    let calls = ["check", "lint", "spell"].map(|tool| (tool, json!({})));
+    let calls = ["check", "lint", "spell", "i18n_check"].map(|tool| (tool, json!({})));
     let found = answers(project.path(), &calls);
     let mut ids: Vec<String> = found
         .iter()
@@ -328,7 +330,7 @@ fn explain_knows_every_id_that_a_tool_answers_with() {
         .collect();
     ids.sort();
     ids.dedup();
-    for family in ["ruff/", "oxlint/", "hadolint/", "typos", "custom/"] {
+    for family in ["ruff/", "oxlint/", "hadolint/", "typos", "custom/", "i18n/"] {
         assert!(ids.iter().any(|id| id.starts_with(family)), "{ids:?}");
     }
     ids.push("F401".to_owned());
