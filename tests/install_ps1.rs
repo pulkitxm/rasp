@@ -212,3 +212,23 @@ fn a_server_that_is_busy_is_asked_three_times() {
     let new = std::fs::read(dir.path().join("bin/rasp.exe")).unwrap();
     assert_ne!(new, b"old", "{text}");
 }
+
+#[test]
+fn a_broken_file_ends_with_its_reason_and_keeps_the_old_rasp() {
+    let Some(shell) = shell() else {
+        return;
+    };
+    let page = b"<html>Sign in to this network</html>\n".as_slice();
+    for (file, content, reason) in [
+        ("SHA256SUMS", page, "has no checksum for"),
+        ("SHA256SUMS", b"", "has no checksum for"),
+        (ASSET, page, "checksum mismatch for"),
+        (ASSET, b"", "checksum mismatch for"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        release(dir.path());
+        std::fs::write(dir.path().join(file), content).unwrap();
+        let text = failed_install(installer(&shell, dir.path()), dir.path());
+        assert!(text.contains(reason), "{file}: {text}");
+    }
+}

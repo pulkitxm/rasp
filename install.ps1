@@ -39,8 +39,11 @@
     $line = Get-Content (Join-Path $tmp 'SHA256SUMS') | Where-Object { $_ -match "\s\*?$([regex]::Escape($asset))$" } | Select-Object -First 1
     $expected = if ($line) { ($line -split '\s+')[0].ToLowerInvariant() } else { '' }
     $actual = (Get-FileHash -Algorithm SHA256 -Path (Join-Path $tmp $asset)).Hash.ToLowerInvariant()
-    if (-not $expected -or $expected -ne $actual) {
-      throw "rasp: checksum mismatch for $asset"
+    if (-not $expected) {
+      throw "rasp: $base/SHA256SUMS has no checksum for $asset; a proxy or a login page may have answered instead of GitHub"
+    }
+    if ($expected -ne $actual) {
+      throw "rasp: checksum mismatch for ${asset}: the download is $actual, SHA256SUMS says $expected"
     }
 
     Expand-Archive -Force -Path (Join-Path $tmp $asset) -DestinationPath (Join-Path $tmp 'unpacked')
