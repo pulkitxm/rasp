@@ -1003,6 +1003,23 @@ fn kept_as(folder: &Path, relative: &str) -> PathBuf {
     folder.join(format!("{relative}~"))
 }
 
+fn link_on_the_way(dir: &Path, relative: &Path) -> Option<PathBuf> {
+    let mut way = PathBuf::new();
+    relative.components().find_map(|part| {
+        way.push(part);
+        dir.join(&way).is_symlink().then(|| way.clone())
+    })
+}
+
+fn link_in_the_way(node: &Node, record: &Record) -> Option<PathBuf> {
+    let plain = record.outputs.iter().chain(&record.empty_folders);
+    let around_links = record.links.keys().map(Path::new);
+    let mut places = plain
+        .map(Path::new)
+        .chain(around_links.filter_map(Path::parent));
+    places.find_map(|place| link_on_the_way(&node.dir, place))
+}
+
 impl Cache {
     pub(crate) fn new(root: &Path) -> Self {
         let dir = crate::cache::configured_dir(root).unwrap_or_else(|| root.join(DIR));
@@ -1130,8 +1147,16 @@ impl Cache {
         Ok(Some(target))
     }
 
-    pub(crate) fn store(&self, node: &Node, record: &mut Record) -> Result<()> {
-        let replaced = self.load(&record.key).and_then(|replaced| replaced.folder);
+    pub(crate) fn store(&self, node: &Node, record: &mut Record, is_forced: bool) -> Result<()> {
+        let replaced = self.load(&record.key);
+        if let Some(kept) = replaced.as_ref().filter(|_| !is_forced)
+            && link_in_the_way(node, kept).is_some()
+        {
+            record.outputs.clone_from(&kept.outputs);
+            record.links.clone_from(&kept.links);
+            return Ok(());
+        }
+        let replaced = replaced.and_then(|replaced| replaced.folder);
         let stored = self.store_new(node, record, replaced.as_deref());
         let changed = stored.as_ref().map_or_else(
             |_| std::fs::remove_file(self.record_path(&record.key)).is_ok(),
@@ -1163,6 +1188,12 @@ impl Cache {
     }
 
     pub(crate) fn restore(&self, node: &Node, record: &Record) -> Result<usize> {
+        if let Some(link) = link_in_the_way(node, record) {
+            anyhow::bail!(
+                "{} is a link now, so the stored result is not put back and the task runs",
+                link.display()
+            );
+        }
         let source = self.outputs_dir(&record.key);
         let source = source.join(record.folder.as_deref().unwrap_or_default());
         let mut restored = 0;
