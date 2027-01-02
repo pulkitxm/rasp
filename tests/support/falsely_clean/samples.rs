@@ -315,7 +315,7 @@ pub(crate) const SAMPLES: &[Sample] = &[
         "#!/bin/sh\n",
         "echo a\n",
         "# ".."",
-        "",
+        "a=1\n",
         "  echo b\n",
         "if true; then\n"
     ),

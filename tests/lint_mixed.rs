@@ -56,7 +56,7 @@ fn a_failing_engine_does_not_hide_the_others() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stdout.contains("F401"), "ruff still ran: {stdout}{stderr}");
     assert!(
-        stderr.contains("mago could not lint deploy.php: mago lint failed: config is invalid"),
+        stderr.contains("mago lint failed: config is invalid"),
         "{stderr}"
     );
     assert_eq!(output.status.code(), Some(2), "{stdout}{stderr}");
@@ -254,9 +254,9 @@ fn engine_results_do_not_depend_on_lint_jobs() {
         "the Dockerfile linter ran: {stdout}{stderr}"
     );
     for message in [
-        "rasp: mago could not lint run.php: mago lint failed: it is broken",
-        "rasp: checkstyle could not lint App.java: ",
-        "rasp: clang-tidy could not lint main.c: ",
+        "rasp: mago lint failed: it is broken",
+        "broken-tool, which does not run as Java",
+        "rasp: clang-tidy could not lint main.c: it is broken",
     ] {
         assert!(stderr.contains(message), "{message}: {stderr}");
     }

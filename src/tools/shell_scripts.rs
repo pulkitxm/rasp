@@ -39,6 +39,23 @@ pub(super) struct Answer<T = Issue> {
     pub(super) failed: Vec<FileFailure>,
 }
 
+impl Answer<Placed> {
+    fn without(files: &[Embedded<'_>], reason: &str) -> Self {
+        let of_file = |file: &Embedded<'_>| file.scripts.iter().map(|_| Vec::new()).collect();
+        let with_scripts = files.iter().filter(|file| !file.scripts.is_empty());
+        Self {
+            issues: files.iter().map(of_file).collect(),
+            failed: with_scripts
+                .map(|file| FileFailure {
+                    tool: NAME,
+                    path: file.path.to_owned(),
+                    reason: reason.to_owned(),
+                })
+                .collect(),
+        }
+    }
+}
+
 impl Shellcheck<'_> {
     pub(super) fn check_files(&self, files: &[Embedded<'_>]) -> Result<Answer> {
         let Answer { issues, failed } = self.check_pieces(files)?;
@@ -56,7 +73,10 @@ impl Shellcheck<'_> {
         rasp_write::pause_at("checking scripts");
         let mut options = Settings::default();
         if self.follow_sources {
-            options = from_options()?.0;
+            options = match from_options() {
+                Ok((options, _)) => options,
+                Err(error) => return Ok(Answer::without(files, &error.to_string())),
+            };
             options.external_sources = true;
         }
         let lookup = Lookup::new((

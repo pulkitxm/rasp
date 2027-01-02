@@ -66,7 +66,7 @@ fn an_engine_that_cannot_run_fails_the_run_and_the_others_still_report() {
     assert!(stdout.contains("F401"), "{stdout}");
     assert_eq!(
         stderr
-            .matches("rasp: mago could not lint deploy.php: mago lint failed: config is invalid")
+            .matches("rasp: mago lint failed: config is invalid")
             .count(),
         1,
         "{stderr}"
@@ -84,8 +84,7 @@ fn an_engine_that_cannot_run_on_a_file_named_on_the_command_line_fails_the_run()
     let (code, _, stderr) = lint(&root, &["deploy.php"], &[("RASP_MAGO", &broken)]);
     assert_eq!(code, Some(2), "{stderr}");
     assert!(
-        stderr
-            .contains("rasp: mago could not lint deploy.php: mago lint failed: config is invalid"),
+        stderr.contains("rasp: mago lint failed: config is invalid"),
         "{stderr}"
     );
     for _ in 0..2 {

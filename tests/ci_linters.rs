@@ -271,14 +271,14 @@ fn a_script_with_a_changed_sourced_file_is_checked_again() {
         let env = [("RASP_CACHE_DIR", cache.to_str().unwrap())];
         let (before, _) = lint(&root, &env);
         for name in SOURCED {
-            std::fs::write(root.join(name), "other=1\n").unwrap();
+            std::fs::write(root.join(name), "marked=(a b)\n").unwrap();
         }
         let (cached, _) = lint(&root, &env);
         let (after, _) = lint(&root, &[("RASP_NO_CACHE", "1")]);
-        let is_told = |text: &str| text.contains("SC2154");
-        assert!(is_told(&after), "{script}: {after}");
-        assert!(is_told(&cached), "{script}: {cached}");
-        read += usize::from(!is_told(&before));
+        let is_told = |text: &str| text.contains("SC2128");
+        assert!(!is_told(&before), "{script}: {before}");
+        assert_eq!(is_told(&cached), is_told(&after), "{script}: {cached}");
+        read += usize::from(is_told(&after));
     }
     assert!(read > 20, "only {read} scripts read the file");
 }
@@ -325,7 +325,7 @@ fn a_file_changed_while_the_scripts_are_checked_is_looked_at_again() {
 
 #[test]
 fn a_script_that_cannot_be_followed_does_not_hide_the_others() {
-    let deep = format!("{}:{}", "( ".repeat(3_000), " )".repeat(3_000));
+    let deep = format!("{}:{}", "( ".repeat(30_000), " )".repeat(30_000));
     let workflow = run_steps("bash", &["echo $a", &deep, "echo $b"]);
     let (_dir, root) = project(&[(".github/workflows/a.yml", &workflow)]);
     let (stdout, stderr) = lint(&root, &[]);
@@ -394,8 +394,12 @@ fn an_environment_that_is_not_utf8_is_accepted() {
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("no-such-label"), "{stdout}{output:?}");
+    let (stdout, stderr) = texts(&output);
+    assert!(stdout.contains("no-such-label"), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("could not lint .github/workflows/a.yml: SHELLCHECK_OPTS cannot be used"),
+        "{stdout}{stderr}"
+    );
 }
 
 #[cfg(feature = "python")]

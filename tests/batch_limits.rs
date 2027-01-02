@@ -355,6 +355,47 @@ fn a_tool_that_fails_on_one_file_keeps_the_findings_of_the_others() {
     );
 }
 
+fn lint_many(script: &'static str, files: usize) -> (serde_json::Value, usize) {
+    let project = Project::new(&Tool { script, ..MAGO }, 1);
+    for name in 0..files {
+        write(&project.dir.path().join(format!("N{name}.php")), "<?php\n");
+    }
+    let output = project.rasp(&["lint", "--output-format", "json", "."]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let report = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}"));
+    let log = std::fs::read_to_string(project.tools.path().join("tool.log"));
+    (report, log.map_or(0, |log| log.lines().count()))
+}
+
+#[test]
+fn a_tool_that_always_hangs_is_given_up_soon() {
+    let (report, calls) = lint_many("echo run >> \"$0.log\"\nsleep 600\n", 200);
+    assert!((1..=40).contains(&calls), "{calls} calls: {report}");
+    assert_eq!(report["summary"]["complete"], false, "{report}");
+    let failed = report["failed"].to_string();
+    assert!(failed.contains(" timed out after "), "{report}");
+}
+
+#[test]
+fn files_that_crash_a_tool_do_not_hide_the_others() {
+    let script = r#"
+case "$*" in *N3.php*|*N7.php*|*N12.php*) kill -9 $$ ;; esac
+echo '{"issues":[]}'
+"#;
+    let (report, _) = lint_many(script, 40);
+    assert_eq!(report["filesChecked"], 39, "{report}");
+    let mut failed: Vec<&str> = report["failed"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|failure| failure["message"].as_str())
+        .collect();
+    failed.sort_unstable();
+    let expected = ["N12", "N3", "N7"]
+        .map(|name| format!("mago could not lint {name}.php: killed by signal 9"));
+    assert_eq!(failed, expected, "{report}");
+}
+
 #[test]
 fn a_batch_that_failed_is_not_cached_as_clean() {
     let names: Vec<String> = (0..300).map(|name| format!("N{name:03}.java")).collect();
@@ -377,7 +418,7 @@ fn a_batch_that_failed_is_not_cached_as_clean() {
     for (run, output) in outputs.iter().enumerate() {
         let text = String::from_utf8_lossy(&output.stderr);
         assert!(
-            text.contains("could not lint Bad.java: pmd failed: broken"),
+            text.contains("could not lint Bad.java and 255 more: pmd failed: broken"),
             "{run}: {output:?}"
         );
     }

@@ -614,14 +614,27 @@ fn an_answer_for_an_older_text_is_refused() {
 #[cfg(unix)]
 const UNQUOTED: &str = r#"{"issues":[{"level":"Error","code":"unquoted","message":"Double quote it.","annotations":[{"kind":"Primary","span":{"file_id":{"path":"a.php"},"start":{"line":2,"column":6},"end":{"line":2,"column":8}}}]}]}"#;
 
+const DEAD_LINK: &str = r#"{"error_map":{"a.md":[{"url":"no.md","status":{"text":"File not found"},"span":{"line":2,"column":5}}]}}"#;
+
 #[cfg(unix)]
 fn fake_mago(dir: &Path, found: &str) -> std::path::PathBuf {
+    fake_tool(dir, &format!("echo '{found}'\nexit 1\n"))
+}
+
+#[cfg(unix)]
+fn fake_lychee(dir: &Path, found: &str) -> std::path::PathBuf {
+    let script = "for arg; do case \"$arg\" in --output=*) printf '%s' 'FOUND' > \"${arg#--output=}\" ;; esac; done\nexit 2\n";
+    fake_tool(dir, &script.replace("FOUND", found))
+}
+
+#[cfg(unix)]
+fn fake_tool(dir: &Path, answer: &str) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt as _;
-    let path = dir.join("mago");
+    let path = dir.join("tool");
     std::fs::write(
         &path,
         format!(
-            "#!/bin/sh\ncd '{}'\necho run >> log\nif mv hold held 2> /dev/null; then\nwhile [ -e held ]; do sleep 0.01; done\nfi\necho '{found}'\nexit 1\n",
+            "#!/bin/sh\ncd '{}'\necho run >> log\nif mv hold held 2> /dev/null; then\nwhile [ -e held ]; do sleep 0.01; done\nfi\n{answer}",
             dir.display()
         ),
     )
@@ -656,12 +669,12 @@ fn a_mark_in_only_the_editor_or_only_the_file_moves_no_fix_of_a_script() {
 }
 
 #[cfg(unix)]
-const EDITED: &str = "<?php\n# note\necho $1;\n";
+const EDITED: &str = "# A\n# note\n[x](no.md)\n";
 #[cfg(unix)]
-const WHERE_THE_TOOL_ALWAYS_MARKS: &str = "e";
+const WHERE_THE_TOOL_ALWAYS_MARKS: &str = "te";
 
 #[cfg(unix)]
-struct Shell {
+struct Page {
     dir: tempfile::TempDir,
     tools: tempfile::TempDir,
     path: std::path::PathBuf,
@@ -669,27 +682,27 @@ struct Shell {
 }
 
 #[cfg(unix)]
-impl Shell {
+impl Page {
     fn open() -> Self {
-        let text = "<?php\necho $1;\n";
-        let dir = project(&[("a.php", text)]);
-        let path = dir.path().join("a.php");
+        let text = "# A\n[x](no.md)\n";
+        let dir = project(&[("a.md", text)]);
+        let path = dir.path().join("a.md");
         let tools = tempfile::tempdir().unwrap();
-        let tool = fake_mago(tools.path(), UNQUOTED);
+        let tool = fake_lychee(tools.path(), DEAD_LINK);
         let cache = tools.path().join("cache");
         let mut client = Client::start_with(
             dir.path(),
             &json!({}),
             &[
-                ("RASP_MAGO", &tool),
+                ("RASP_LYCHEE", &tool),
                 ("RASP_CACHE_DIR", &cache),
                 ("RASP_PAUSE_SAVES", tools.path()),
             ],
         );
         client.open(&path, text);
-        assert_eq!(Self::unquoted(&client.published(&path, 1)), None);
+        assert_eq!(Self::dead(&client.published(&path, 1)), None);
         let found = client.published(&path, 1);
-        assert_eq!(slice(text, &Self::unquoted(&found).unwrap()), "$1");
+        assert_eq!(Self::behind(text, &Self::dead(&found).unwrap()), "no.md)");
         Self {
             dir,
             tools,
@@ -698,12 +711,15 @@ impl Shell {
         }
     }
 
-    fn unquoted(found: &[Value]) -> Option<Value> {
-        let is_unquoted = |item: &&Value| item["code"].as_str().unwrap().contains("unquoted");
-        found
-            .iter()
-            .find(is_unquoted)
-            .map(|item| item["range"].clone())
+    fn dead(found: &[Value]) -> Option<Value> {
+        let is_dead = |item: &&Value| item["code"].as_str().unwrap().contains("missing-file");
+        found.iter().find(is_dead).map(|item| item["range"].clone())
+    }
+
+    fn behind(text: &str, range: &Value) -> String {
+        let at = |key: &str| usize::try_from(range["start"][key].as_u64().unwrap()).unwrap();
+        let line = text.lines().nth(at("line")).unwrap();
+        line.chars().skip(at("character")).collect()
     }
 
     fn edit_until(&mut self, point: &str) -> std::path::PathBuf {
@@ -714,7 +730,7 @@ impl Shell {
             2,
             &json!([{ "range": { "start": start, "end": start }, "text": "# note\n" }]),
         );
-        assert_eq!(self.marked(), "$1");
+        assert_eq!(self.marked(), "no.md)");
         self.wait_for(&format!("{point}.reached"))
     }
 
@@ -730,7 +746,7 @@ impl Shell {
 
     fn marked(&mut self) -> String {
         let found = self.client.published(&self.path, 2);
-        slice(EDITED, &Self::unquoted(&found).unwrap()).to_owned()
+        Self::behind(EDITED, &Self::dead(&found).unwrap())
     }
 
     fn runs_until_the_end(self) -> usize {
@@ -744,34 +760,34 @@ impl Shell {
 #[cfg(unix)]
 #[test]
 fn an_outside_tool_reads_the_saved_file_and_its_findings_move_with_edits() {
-    let mut shell = Shell::open();
-    let old_file_is_read = shell.edit_until("read a saved file");
+    let mut page = Page::open();
+    let old_file_is_read = page.edit_until("read a saved file");
     std::fs::remove_file(old_file_is_read).unwrap();
-    std::fs::write(&shell.path, EDITED).unwrap();
-    shell.client.save(&shell.path);
-    assert_eq!(shell.marked(), WHERE_THE_TOOL_ALWAYS_MARKS);
-    assert_eq!(shell.runs_until_the_end(), 2);
+    std::fs::write(&page.path, EDITED).unwrap();
+    page.client.save(&page.path);
+    assert_eq!(page.marked(), WHERE_THE_TOOL_ALWAYS_MARKS);
+    assert_eq!(page.runs_until_the_end(), 2);
 }
 
 #[cfg(unix)]
 #[test]
 fn a_save_runs_an_outside_tool_again_that_it_stops_but_not_one_that_is_done() {
     for (is_stopped, runs) in [(false, 2), (true, 3)] {
-        let mut shell = Shell::open();
-        let check_starts = shell.edit_until("reading a saved file");
-        std::fs::write(&shell.path, EDITED).unwrap();
+        let mut page = Page::open();
+        let check_starts = page.edit_until("reading a saved file");
+        std::fs::write(&page.path, EDITED).unwrap();
         if is_stopped {
-            std::fs::write(shell.tools.path().join("hold"), "").unwrap();
+            std::fs::write(page.tools.path().join("hold"), "").unwrap();
         }
         std::fs::remove_file(check_starts).unwrap();
         if is_stopped {
-            drop(shell.wait_for("held"));
+            drop(page.wait_for("held"));
         } else {
-            assert_eq!(shell.marked(), WHERE_THE_TOOL_ALWAYS_MARKS);
+            assert_eq!(page.marked(), WHERE_THE_TOOL_ALWAYS_MARKS);
         }
-        shell.client.save(&shell.path);
-        assert_eq!(shell.marked(), WHERE_THE_TOOL_ALWAYS_MARKS);
-        assert_eq!(shell.runs_until_the_end(), runs, "{is_stopped}");
+        page.client.save(&page.path);
+        assert_eq!(page.marked(), WHERE_THE_TOOL_ALWAYS_MARKS);
+        assert_eq!(page.runs_until_the_end(), runs, "{is_stopped}");
     }
 }
 
@@ -2475,7 +2491,7 @@ fn a_linter_that_a_config_change_stopped_is_still_owed() {
     let tools = tempfile::tempdir().unwrap();
     let tool = tools.path().join("mago");
     let log = tools.path().join("log");
-    let script = format!("<?php\necho >> '{}'\nexec sleep 600\n", log.display());
+    let script = format!("#!/bin/sh\necho >> '{}'\nexec sleep 600\n", log.display());
     std::fs::write(&tool, script).unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = dir.path().join("a.php");

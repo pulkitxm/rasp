@@ -51,7 +51,8 @@ fn a_config_that_held_another_text_during_the_run_is_forgotten() {
 #[test]
 fn a_file_that_another_one_reads_was_there_only_during_the_run() {
     let change = format!("printf '{LIST}' > lib.sh");
-    is_told_again(&[MAIN], "SC2128", &change, "rm lib.sh");
+    let follow = (".shellcheckrc", "external-sources=true\n");
+    is_told_again(&[MAIN, follow], "SC2128", &change, "rm lib.sh");
     let word = WORD.replace("\\n", "\n");
     is_told_again(
         &[MAIN, ("lib.sh", &word)],

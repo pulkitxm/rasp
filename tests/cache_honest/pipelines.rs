@@ -138,17 +138,20 @@ fn a_config_above_a_package_that_was_another_during_a_step_is_forgotten() {
     let config =
         "[tasks.lint]\nstep = \"lint\"\nworkspaces = true\n\n[pipelines.ci]\ntasks = [\"lint\"]\n";
     for (change, back) in [
-        ("echo good > .shellcheckrc", "echo bad > .shellcheckrc"),
+        (
+            "echo '# good' > .shellcheckrc",
+            "echo '# bad' > .shellcheckrc",
+        ),
         ("echo good > b/file.sh", "echo bad > b/file.sh"),
         ("echo good > b/new.sh", "rm b/new.sh"),
     ] {
         let stage = Stage::new(&[
             ("package.json", "{\"workspaces\": [\"a\", \"b\"]}"),
             ("a/package.json", "{\"name\": \"a\"}"),
-            ("a/run.sh", "echo\n"),
+            ("a/run.sh", "#!/bin/sh\necho\n"),
             ("b/package.json", "{\"name\": \"b\"}"),
             ("b/file.sh", "bad\n"),
-            (".shellcheckrc", "bad\n"),
+            (".shellcheckrc", "# bad\n"),
             ("rasp.toml", config),
         ]);
         let during = stage.between(SCRIPTS, &["run", "lint#a"], change, back);
@@ -165,7 +168,7 @@ fn settings_below_a_task_with_inputs_that_were_others_during_a_step_are_forgotte
     let config = "[tasks.lint]\nstep = \"lint\"\ninputs = [\"**/*.sh\"]\n\n[pipelines.ci]\ntasks = [\"lint\"]\n";
     for name in [".raspignore", "a/.raspignore", "a/rasp.toml"] {
         let stage = Stage::new(&[
-            ("a/run.sh", "echo\n"),
+            ("a/run.sh", "#!/bin/sh\necho\n"),
             ("a/rasp.toml", "# own\n"),
             (".raspignore", "bad\n"),
             ("a/.raspignore", "bad\n"),
@@ -308,7 +311,7 @@ fn a_config_above_a_step_that_was_another_meanwhile_is_forgotten() {
     let config =
         "[tasks.unit]\nstep = \"lint\"\ncwd = \"pk/a\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\n";
     for path in [".shellcheckrc", "pk/.shellcheckrc", "lib/names.sh"] {
-        let stage = Stage::new(&[("pk/a/main.sh", "echo 1\n"), (path, "# quiet\n")]);
+        let stage = Stage::new(&[("pk/a/main.sh", "#!/bin/sh\necho 1\n"), (path, "# quiet\n")]);
         stage.write("rasp.toml", config);
         stage.sh("mkdir .git");
         let change = format!("cp {path} ../kept; echo '# other' > {path}");
