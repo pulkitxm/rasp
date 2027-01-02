@@ -1,4 +1,4 @@
-The repair for 0.2.0 is done: three commits on 0b1a0b578, last one ab8588d3092815af8adc737f9f8d67ce2fc329f3. The whole suite still has to run on it. For 0.1.11: take patches/pipeline_far_during-for-0-1-11.rs (five tests, all pass with 0b1a0b578, clean for clippy and fmt; the version in d80fda739 has two places that clippy refuses, `named` and `create_dir`), not the newest tests/pipeline_far_during.rs: its sixth test needs the repair and fails with 0b1a0b578.
+The repair for 0.2.0 is done: three commits on 0b1a0b578, last one 11e5ca57f31af0b6c70af6e0346a92bcd996e5e5. The whole suite still has to run on it. For 0.1.11: take patches/pipeline_far_during-for-0-1-11.rs (five tests, all pass with 0b1a0b578, clean for clippy and fmt; the version in d80fda739 has two places that clippy refuses, `named` and `create_dir`), not the newest tests/pipeline_far_during.rs: its sixth test needs the repair and fails with 0b1a0b578.
 
 # State of 15:02 UTC, answers to READ-FIRST-9.md
 
