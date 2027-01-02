@@ -813,12 +813,15 @@ fn go_back(loaded: &Loaded, target: &Target<'_>, mut state: State, by: &str) -> 
         if !finished.success {
             bail!(ended_with(&finished));
         }
-        state.out = release.map(|release| Release {
-            since: record::now(),
-            run,
-            by: by.to_owned(),
-            ..release
-        });
+        state.out = None;
+        if let Some(release) = release {
+            state.put_out(Release {
+                since: record::now(),
+                run,
+                by: by.to_owned(),
+                ..release
+            });
+        }
         state.back_from = Some(bad.clone()).filter(|bad| !bad.is_empty());
         way.check(&commit.id)
     };

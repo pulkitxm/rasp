@@ -202,12 +202,12 @@ pub(super) fn status(loaded: &Loaded, name: Option<&str>, as_json: bool) -> Resu
     Ok(ExitCode::SUCCESS)
 }
 
-fn back(target: &Target<'_>, state: &State) -> String {
+fn back(target: &Target<'_>, state: &State, commit: &str) -> String {
     let deployment = target.deployment;
     if let Some(rollback) = &deployment.rollback {
         return format!("$ {rollback}");
     }
-    match state.way_back() {
+    match state.way_back_from(commit) {
         Some(release)
             if release.version.is_some()
                 && deployment.recipe == Some(Recipe::CloudflareWorkers) =>
@@ -279,7 +279,7 @@ pub(super) fn plan(loaded: &Loaded, repo: &Repo, name: &str, as_json: bool) -> R
                 "text": check.text,
                 "timeout": check.timeout,
             })),
-            "rollback": back(&target, &state),
+            "rollback": back(&target, &state, &place.commit.id),
             "agents": deployment.agents,
             "refused": plan.refused,
         });
@@ -350,7 +350,7 @@ pub(super) fn plan(loaded: &Loaded, repo: &Repo, name: &str, as_json: bool) -> R
     writeln!(
         out,
         "  way back   {}",
-        visible_lines(&back(&target, &state))
+        visible_lines(&back(&target, &state, &place.commit.id))
     )?;
     for refusal in &plan.refused {
         writeln!(out, "{} {}", style.red("✗"), visible_lines(refusal))?;
