@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use oxc_ast::{
-    AstKind,
+    AstKind, Comment,
     ast::{
         TSMappedType, TSMappedTypeModifierOperator, TSSignature, TSType, TSTypeName,
         TSTypeOperatorOperator,
@@ -467,6 +467,16 @@ impl Rule for ConsistentIndexedObjectStyle {
                             else {
                                 return fixer.noop();
                             };
+
+                            if ctx
+                                .comments_range(key_span.end..first_type_arg_comma_start)
+                                .chain(
+                                    ctx.comments_range(params.params[1].span().end..tref.span.end),
+                                )
+                                .any(Comment::is_line)
+                            {
+                                return fixer.noop();
+                            }
 
                             let key_span = Span::new(
                                 opening_angle_bracket_start + 1,

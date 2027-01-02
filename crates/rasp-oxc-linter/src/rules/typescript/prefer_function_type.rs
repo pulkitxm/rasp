@@ -209,11 +209,9 @@ fn check_type_literal<'a>(literal: &TSTypeLiteral<'a>, node: &AstNode<'a>, ctx: 
                 Span::new(span.start, comment.span.start)
             };
             replacement.push_str(ctx.source_range(comment.span));
-            replacement.push(if ctx.source_range(between).contains(is_line_terminator) {
-                '\n'
-            } else {
-                ' '
-            });
+            let ends_line =
+                comment.is_line() || ctx.source_range(between).contains(is_line_terminator);
+            replacement.push(if ends_line { '\n' } else { ' ' });
         }
         if needs_parens {
             replacement.push('(');
