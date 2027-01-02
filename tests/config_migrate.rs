@@ -1592,3 +1592,32 @@ fn the_other_configs_move_when_the_eslint_config_cannot() {
     assert!(repo.exists("eslint.config.js"), "{out}");
     assert!(!repo.exists(".prettierrc"), "{out}");
 }
+
+#[test]
+fn a_prettier_plugin_that_is_built_in_is_not_named_as_left_out() {
+    for (plugins, left_out) in [
+        (r#"["prettier-plugin-svelte"]"#, None),
+        (
+            r#"["./node_modules/prettier-plugin-astro/dist/index.js"]"#,
+            None,
+        ),
+        (
+            r#"["prettier-plugin-astro", "prettier-plugin-sh"]"#,
+            Some("plugins prettier-plugin-sh"),
+        ),
+    ] {
+        let config = format!("{{ \"semi\": false, \"plugins\": {plugins} }}\n");
+        let repo = Repo::new(&[(".prettierrc", &config), ("a.js", "let a = 1\n")]);
+        let out = repo.rasp(&["fmt"]);
+        assert_eq!(
+            out.contains("option `plugins` is not supported"),
+            left_out.is_some(),
+            "{plugins}: {out}"
+        );
+        let out = repo.rasp(&["config", "migrate"]);
+        match left_out {
+            Some(named) => assert!(out.contains(&format!("left out {named}:")), "{out}"),
+            None => assert!(!out.contains("plugins"), "{out}"),
+        }
+    }
+}

@@ -74,7 +74,9 @@ use self::external_cache::Found;
 pub(crate) use self::mdx::place_panic_hook;
 #[cfg(feature = "js")]
 use self::options::AstroCompressHtml;
-pub(crate) use self::options::{EndOfLine, FmtOptions, Options, PRETTIER_KEYS, Parser, Style};
+pub(crate) use self::options::{
+    EndOfLine, FmtOptions, Options, PRETTIER_KEYS, Parser, Style, unread_plugins,
+};
 #[cfg(feature = "js")]
 use self::oxc::verbatim_lines;
 pub(crate) use self::range::Span;
