@@ -91,7 +91,7 @@ fn pipeline(path: &Path, name: &str) -> Option<Kind> {
     if matches!(name, "action.yml" | "action.yaml") {
         return Some(Kind::Action);
     }
-    if !by_name::holds(path, "gitlab") && !by_name::holds(path, ".circleci") {
+    if !by_name::GITLAB.is_in(path) && !by_name::CIRCLECI.is_in(path) {
         return None;
     }
     let names: Vec<_> = folder.iter().collect();
