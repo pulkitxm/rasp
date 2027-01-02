@@ -52,7 +52,7 @@ pub(crate) fn run(agent: Agent, event: Event) -> Result<ExitCode> {
     };
     let cwd = match working_dir(&payload) {
         Some(dir) => dir,
-        None => std::env::current_dir()?,
+        None => crate::canonical::current_folder()?,
     };
     let findings = match event {
         Event::PostTool => post_tool(&cwd, &edited_files(&payload))?,

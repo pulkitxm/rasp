@@ -4,9 +4,13 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::Context as _;
 
+pub(crate) fn current_folder() -> anyhow::Result<PathBuf> {
+    std::env::current_dir()
+        .context("cannot find the current folder; it was removed or cannot be read")
+}
+
 pub(crate) fn working_folder() -> anyhow::Result<PathBuf> {
-    let folder = std::env::current_dir()
-        .context("cannot find the current folder; it was removed or cannot be read")?;
+    let folder = current_folder()?;
     folder.canonicalize().with_context(|| {
         format!(
             "cannot enter the current folder {}; make it and every folder above it readable",
