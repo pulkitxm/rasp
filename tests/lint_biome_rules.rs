@@ -210,8 +210,8 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "useNodeAssertStrict",
             "a.ts",
-            "import assert from \"node:assert\";\nassert.equal(1, \"1\");\n",
-            "import assert from \"node:assert/strict\";\nassert.equal(1, \"1\");\n",
+            "import assert from \"node:assert\";\nassert.strictEqual(1, 1);\n",
+            "import assert from \"node:assert/strict\";\nassert.strictEqual(1, 1);\n",
         ),
     ] {
         let repo = Repo::new(rule, "");
@@ -622,4 +622,19 @@ fn an_optional_chain_is_written_only_where_null_and_undefined_mean_the_same() {
     ] {
         assert_eq!(repaired("useOptionalChain", "a.js", before), after);
     }
+}
+
+#[test]
+fn a_loose_comparison_is_not_made_strict() {
+    let text = "import assert from \"node:assert\";\nassert.deepEqual([1], [\"1\"]);\n";
+    assert_eq!(places("useNodeAssertStrict", &[("a.js", text)]).len(), 1);
+    assert_eq!(repaired("useNodeAssertStrict", "a.js", text), text);
+    assert_eq!(
+        repaired(
+            "useNodeAssertStrict",
+            "a.js",
+            "import assert from \"node:assert\";\nassert.ok(1);\n"
+        ),
+        "import assert from \"node:assert/strict\";\nassert.ok(1);\n"
+    );
 }
