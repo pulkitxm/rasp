@@ -296,18 +296,13 @@ fn chosen(loaded: &Loaded, name: Option<&str>) -> Result<String> {
     let known: Vec<&str> = loaded.config.deploy.keys().map(String::as_str).collect();
     match (name, known.as_slice()) {
         (_, []) => {
-            let example = suggest::for_project(&loaded.root).map_or_else(
-                || {
-                    "add one that says what to run: https://rasp.pulkit.page/docs/deployments/"
-                        .to_owned()
-                },
-                |table| format!("this one fits what is here:\n\n{table}"),
-            );
+            let example = suggest::an_example(&loaded.root);
             bail!("rasp.toml has no [deploy.NAME] table; {example}")
         }
         (Some(name), _) if known.contains(&name) => Ok(name.to_owned()),
         (Some(name), _) => bail!(
-            "no deployment is named `{name}`; there are {}",
+            "no deployment is named `{name}`; there {} {}",
+            if known.len() == 1 { "is" } else { "are" },
             known.join(", ")
         ),
         (None, [only]) => Ok((*only).to_owned()),

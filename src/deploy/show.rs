@@ -56,10 +56,8 @@ pub(super) fn list(loaded: &Loaded, as_json: bool) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     if deployments.is_empty() {
-        writeln!(out, "rasp.toml has no [deploy.NAME] table")?;
-        if let Some(table) = suggest::for_project(&loaded.root) {
-            writeln!(out, "this one fits what is here:\n\n{table}")?;
-        }
+        let example = suggest::an_example(&loaded.root);
+        writeln!(out, "rasp.toml has no [deploy.NAME] table; {example}")?;
     }
     let style = Style::stdout();
     let width = deployments.keys().map(String::len).max().unwrap_or(0);
