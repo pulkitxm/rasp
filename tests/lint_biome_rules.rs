@@ -267,6 +267,12 @@ fn a_fix_that_keeps_what_code_does_is_written_by_fix_alone() {
             "exports.bell = \"\\7a\";\n",
             "exports.bell = \"\\x07a\";\n",
         ),
+        (
+            "noOctalEscape",
+            "a.cjs",
+            "exports.bells = \"\\1\\2\\3\\4\\5\\6\\7\\1\\2\\3\\4\\5\";\n",
+            "exports.bells = \"\\x01\\x02\\x03\\x04\\x05\\x06\\x07\\x01\\x02\\x03\\x04\\x05\";\n",
+        ),
     ] {
         let repo = Repo::new(rule, "");
         repo.write(file, before);
