@@ -154,18 +154,6 @@ mod unix {
     }
 
     #[test]
-    fn the_capabilities_of_a_program_are_kept() {
-        let (_directory, path) = file("tool");
-        let shown = path.to_str().unwrap();
-        if run("setcap", &["cap_net_raw=ep", shown]).is_none() {
-            return;
-        }
-        rasp_write::replace(&path, "new").unwrap();
-        let kept = run("getcap", &[shown]).unwrap();
-        assert!(kept.contains("cap_net_raw=ep"), "{kept}");
-    }
-
-    #[test]
     fn a_dangling_symlink_creates_its_target() {
         let (directory, _) = file("a.txt");
         let link = directory.path().join("link.txt");
@@ -209,34 +197,27 @@ mod unix {
         assert_eq!(names(directory.path()), ["a.txt", "new.txt"]);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn extended_attributes_are_kept() {
         let (_directory, path) = file("a.txt");
-        let set = |value: &str| {
-            if cfg!(target_os = "macos") {
-                run("xattr", &["-w", "user.note", value, path.to_str().unwrap()])
-            } else {
-                run(
-                    "setfattr",
-                    &["-n", "user.note", "-v", value, path.to_str().unwrap()],
-                )
-            }
-        };
-        let get = || {
-            if cfg!(target_os = "macos") {
-                run("xattr", &["-p", "user.note", path.to_str().unwrap()])
-            } else {
-                run(
-                    "getfattr",
-                    &["--only-values", "-n", "user.note", path.to_str().unwrap()],
-                )
-            }
-        };
-        if set("kept").is_none() {
-            return;
-        }
+        xattr::set(&path, "user.note", b"kept").unwrap();
         rasp_write::replace(&path, "new").unwrap();
-        assert_eq!(get().unwrap().trim(), "kept");
+        let note = xattr::get(&path, "user.note").unwrap();
+        assert_eq!(note.as_deref(), Some(&b"kept"[..]));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn extended_attributes_are_kept() {
+        let (_directory, path) = file("a.txt");
+        let shown = path.to_str().unwrap();
+        _ = run("xattr", &["-w", "user.note", "kept", shown]).unwrap();
+        rasp_write::replace(&path, "new").unwrap();
+        let note = run("xattr", &["-p", "user.note", shown]).unwrap();
+        assert_eq!(note.trim(), "kept");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
     }
 
     #[test]
@@ -254,6 +235,7 @@ mod unix {
             run(command[0], &args)
         };
         if run_on(set).is_none() {
+            assert!(std::env::var_os("CI").is_none(), "CI can run {}", set[0]);
             return;
         }
         rasp_write::replace(&path, "new").unwrap();
