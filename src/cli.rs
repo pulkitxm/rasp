@@ -1533,11 +1533,6 @@ fn explain_ruff(raw: &[OsString], at: usize) -> Result<ExitCode> {
     python::explain(rule, &rest)
 }
 
-fn oxlint_may_answer(setup: &Setup) -> bool {
-    let asked = format_value(&setup.extras.rest).is_none_or(lint_formats::is_of_oxlint);
-    asked && !setup.exits_zero() && !setup.extras.scoped()
-}
-
 fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     crash::may_restart(true);
     let raw = fmt_output::apart(raw, fmt_output::LINT_LETTERS);
@@ -1613,7 +1608,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         (None, None) => &[],
     };
     let missing = |path: &PathBuf| !look::exists(&setup.cwd.join(path));
-    let nothing_given = oxlint_may_answer(&setup) && given.iter().all(missing);
+    let nothing_given = !setup.exits_zero() && !setup.extras.scoped() && given.iter().all(missing);
     let left_to_oxlint = nothing_given
         || setup.flag("--no-error-on-unmatched-pattern")
         || script.as_ref().is_some_and(oxlint::Invocation::standalone);

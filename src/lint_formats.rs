@@ -68,10 +68,6 @@ pub(crate) fn only_of(name: &str) -> Option<Engine> {
     }
 }
 
-pub(crate) fn is_of_oxlint(name: &str) -> bool {
-    OF_OXLINT.contains(&name)
-}
-
 pub(crate) fn why_unprinted(name: &str, by: Engine) -> Option<String> {
     let owner = only_of(name).filter(|owner| *owner != by && name != "json-lines")?;
     Some(format!(
