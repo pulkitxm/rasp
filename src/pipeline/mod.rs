@@ -1844,7 +1844,12 @@ impl Scheduler<'_> {
             return Some(Machine::holding(tools));
         }
         let (task, notes) = ((node, own.as_ref()), &mut Notes::none());
-        look_at_the_machine(ring, task, content, &beyond.read, notes)
+        let mut machine = look_at_the_machine(ring, task, content, &beyond.read, notes)?;
+        for (step, node) in own.iter().flat_map(|own| &own.steps) {
+            let tools = step::tools(*step, self.loaded, &node.dir, &content.files, &[])?;
+            machine.tools.extend(tools);
+        }
+        Some(machine)
     }
 
     fn machines(&self, readings: &BTreeMap<usize, Reading>) -> Machines {

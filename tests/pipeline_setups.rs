@@ -647,6 +647,33 @@ const IN_A_PACKAGE: [(&str, &str); 6] = [
 
 #[cfg(unix)]
 #[test]
+fn a_command_of_rasp_behind_a_setup_is_reused_on_a_fresh_machine() {
+    let install = "#!/bin/sh\nprogram=\"$(cat name)o\"\nprintf '#!/bin/sh\\necho 1\\n' > \"$HOME/bin/$program\"\nchmod +x \"$HOME/bin/$program\"\necho tools >> \"$HOME/log\"\n";
+    let setup = "[tasks.tools]\nsetup = true\ninputs = [\"install.sh\"]\nrun = \"sh install.sh\"\n";
+    for check in ["run = \"rasp lint\"\ncache = true", "step = \"lint\""] {
+        let config = format!("{setup}\n[tasks.check]\ndeps = [\"tools\"]\n{check}\n");
+        let files = [
+            ("rasp.toml", config.as_str()),
+            ("install.sh", install),
+            ("name", "den"),
+            ("a.ts", "export const a = 1;\n"),
+        ];
+        let with_rasp = |machine: Machine| {
+            let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+            std::os::unix::fs::symlink(rasp, machine.home().join("bin/rasp")).unwrap();
+            machine
+        };
+        let first = with_rasp(Machine::new(&files));
+        first.run("check").all_ran(&BOTH);
+        first.run("check").all_cached(&BOTH);
+        let second = with_rasp(Machine::with_the_cache_of(&first, &files));
+        second.run("check").all_cached(&BOTH);
+        assert_eq!(second.installs(), 0, "{check}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn a_file_that_chooses_a_version_counts_while_the_program_is_missing() {
     for (chooses, says) in [
         (".tool-versions", "echo 1"),
