@@ -222,6 +222,12 @@ fn found(root: &Path, path: &str, link: &Link, why: &Why) -> Found {
         }
         _ => {}
     }
+    let target = target(root, link);
+    let message = if target.is_empty() {
+        why.to_string()
+    } else {
+        format!("{why}: {target}")
+    };
     Found {
         rule: rule(why).into(),
         severity: Severity::Error,
@@ -230,7 +236,7 @@ fn found(root: &Path, path: &str, link: &Link, why: &Why) -> Found {
         column: link.column,
         end_line: link.line,
         end_column: link.column,
-        message: format!("{why}: {}", target(root, link)).into(),
+        message: message.into(),
         has_fix: false,
         fixes: Vec::new(),
     }

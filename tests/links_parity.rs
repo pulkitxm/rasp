@@ -584,3 +584,16 @@ fn a_root_dir_starts_at_the_folder_of_its_rasp_toml() {
         assert_eq!(messages, wanted, "{folder}");
     }
 }
+
+#[test]
+fn a_link_without_an_address_is_told_without_a_loose_colon() {
+    let (_dir, root) = site(&[("README.md", "[a]() [b](b.md)\n")]);
+    let cache = tempfile::tempdir().unwrap();
+    assert_eq!(
+        cached(&root, cache.path()).0,
+        [
+            "README.md Empty URL found but a URL must not be empty",
+            "README.md File not found. Check if file exists and path is correct: b.md"
+        ]
+    );
+}
