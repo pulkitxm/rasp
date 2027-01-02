@@ -643,7 +643,7 @@ fn offset(error: &OxcDiagnostic) -> Option<usize> {
     Some(usize::try_from(label.offset()).unwrap_or(usize::MAX))
 }
 
-fn located(message: &str, offset: usize, text: &str) -> String {
+pub(super) fn located(message: &str, offset: usize, text: &str) -> String {
     let before = text
         .as_bytes()
         .get(..offset.min(text.len()))

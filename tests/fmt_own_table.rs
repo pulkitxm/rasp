@@ -921,3 +921,22 @@ fn json_that_does_not_parse_is_refused_in_the_words_of_json() {
         "{out}"
     );
 }
+
+#[test]
+fn a_file_that_biome_cannot_parse_is_named_with_its_place_and_reason() {
+    let files = [
+        ("biome.json", "{ \"formatter\": { \"enabled\": true } }\n"),
+        ("a.css", ".a {\n  @apply flex;\n}\n"),
+        ("b.js", "const a = 1;\nconst = 2;\n"),
+        (
+            "c.vue",
+            "<template>\n  <p />\n</template>\n<script>\nconst = 2;\n</script>\n",
+        ),
+    ];
+    let repo = Repo::new(&files);
+    let (code, out) = repo.run(&["fmt", "--check"]);
+    assert_eq!(code, 2, "{out}");
+    for wanted in ["a.css", "tailwindDirectives", "2:", "b.js", "2:7", "5:7"] {
+        assert!(out.contains(wanted), "{wanted}: {out}");
+    }
+}

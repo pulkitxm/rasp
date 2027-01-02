@@ -99,11 +99,39 @@ fn script(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
     if source.variant() == LanguageVariant::Standard && !source.is_typescript() {
         source = source.with_variant(LanguageVariant::Jsx);
     }
-    script_as(path, source, options, text)
+    script_as("", source, options, text)
+}
+
+const NO_TAILWIND: &str = "Tailwind-specific syntax is disabled";
+const ALLOW_TAILWIND: &str = "set `tailwindDirectives` to true under `css.parser` in biome.json, or `css_tailwind = true` beside `style = \"biome\"` under [fmt]";
+
+fn refused(text: &str, first: Option<(String, Option<usize>)>) -> anyhow::Error {
+    let Some((message, offset)) = first else {
+        return anyhow!("biome could not parse it");
+    };
+    let message = message.trim_end().trim_end_matches('.');
+    let place = offset.map_or_else(
+        || message.to_owned(),
+        |offset| super::oxc::located(message, offset, text),
+    );
+    if message == NO_TAILWIND {
+        anyhow!("{place}; {ALLOW_TAILWIND}")
+    } else {
+        anyhow!("{place}")
+    }
+}
+
+macro_rules! first_error {
+    ($parsed:expr) => {
+        $parsed.diagnostics().first().map(|error| {
+            let start = error.span().map(|span| usize::from(span.start()));
+            (error.message.to_string(), start)
+        })
+    };
 }
 
 pub(super) fn script_as(
-    path: &Utf8Path,
+    before: &str,
     source: JsFileSource,
     options: &Options,
     text: &str,
@@ -115,7 +143,9 @@ pub(super) fn script_as(
     let read = with_newlines(text);
     let parsed = parse(&read);
     if parsed.has_errors() {
-        bail!("biome could not parse {path}");
+        let first = first_error!(parsed)
+            .map(|(message, start)| (message, start.map(|start| before.len() + start)));
+        return Err(refused(&format!("{before}{read}"), first));
     }
     let c = common(options, text);
     let format = JsFormatOptions::new(source)
@@ -218,7 +248,7 @@ fn json(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
     let parse = |text: &str| biome_json_parser::parse_json(text, parser);
     let parsed = parse(text);
     if parsed.has_errors() {
-        bail!("biome could not parse {path}");
+        return Err(refused(text, first_error!(parsed)));
     }
     let mut c = common(options, text);
     if options.expand.is_none() && path.file_name() == Some("package.json") {
@@ -269,7 +299,7 @@ fn css(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
     let parse = |text: &str| biome_css_parser::parse_css(text, source, parser);
     let parsed = parse(text);
     if parsed.has_errors() {
-        bail!("biome could not parse {path}");
+        return Err(refused(text, first_error!(parsed)));
     }
     let c = common(options, text);
     let format = CssFormatOptions::new(source)
@@ -296,7 +326,7 @@ fn graphql(options: &Options, text: &str) -> Result<String> {
     let parse = biome_graphql_parser::parse_graphql;
     let parsed = parse(text);
     if parsed.has_errors() {
-        bail!("biome could not parse graphql");
+        return Err(refused(text, first_error!(parsed)));
     }
     let c = common(options, text);
     let format = GraphqlFormatOptions::new()

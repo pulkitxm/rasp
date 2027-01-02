@@ -3,7 +3,6 @@ use std::sync::LazyLock;
 
 use anyhow::Result;
 use biome_languages::JsFileSource;
-use camino::Utf8Path;
 use regex::Regex;
 
 use super::biome;
@@ -73,9 +72,8 @@ pub(super) fn format(path: &Path, options: &Options, text: &str) -> Result<Strin
     let Some((source, script)) = script else {
         return Ok(text.to_owned());
     };
-    let name = path.to_string_lossy();
     let formatted = biome::script_as(
-        Utf8Path::new(name.as_ref()),
+        text.get(..script.start).unwrap_or_default(),
         source,
         &options,
         text.get(script.clone()).unwrap_or_default(),
