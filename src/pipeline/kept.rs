@@ -7,7 +7,7 @@ use anyhow::Result;
 use rayon::prelude::*;
 
 use super::cache::{self, Content, LOCKS, Listed};
-use super::scene::{Look, changed, looks};
+use super::scene::{Look, changed, look, looks};
 use super::{Hashed, Listing, Read};
 use crate::cache::{Mark, mark};
 use crate::workspaces::far::{Direct, Place};
@@ -112,10 +112,13 @@ impl Kept {
     }
 
     fn is_as_before(&self) -> bool {
-        self.folders
-            .iter()
-            .all(|(path, before)| mark(path) == *before)
-            && changed(&self.files).is_none()
+        let is_same_folder = |(path, before): &(PathBuf, Mark)| mark(path) == *before;
+        let is_same_file = |(path, before): &(PathBuf, Look)| look(path) == *before;
+        if rasp_write::has_workers() {
+            self.folders.par_iter().all(is_same_folder) && self.files.par_iter().all(is_same_file)
+        } else {
+            self.folders.iter().all(is_same_folder) && self.files.iter().all(is_same_file)
+        }
     }
 }
 
@@ -264,6 +267,12 @@ impl Hashes {
         };
         self.insert(wanted, Arc::clone(&content));
         Ok(content)
+    }
+
+    pub(super) fn of_a_project(&mut self, wanted: Hashed) -> Result<Arc<Content>> {
+        let place = self.place(wanted);
+        let found = self.read_at(&[place], false)?.pop();
+        Ok(found.map_or_default(|(_, content)| content))
     }
 
     fn place(&mut self, wanted: Hashed) -> usize {
@@ -601,6 +610,38 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &next(&mut hashes, &wanted)));
         write(dir.path(), "docs/a.md", "a\n");
         assert!(Arc::ptr_eq(&first, &next(&mut hashes, &wanted)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_is_read_again_after_a_task_only_when_something_in_it_changed() {
+        let dir = repository();
+        let project = Hashed {
+            dir: dir.path().to_path_buf(),
+            ..wanted(dir.path(), &["**", "!**/drizzle.config.*"])
+        };
+        let mut hashes = Hashes::default();
+        let mut reads = Vec::new();
+        let mut after_a_task = |reads: &mut Vec<Arc<Content>>| {
+            hashes.clear();
+            let found = hashes.of_a_project(project.clone()).unwrap();
+            let known = hashes.get(&project).unwrap();
+            assert!(Arc::ptr_eq(&found, known));
+            if !reads.iter().any(|read| Arc::ptr_eq(read, &found)) {
+                reads.push(Arc::clone(&found));
+            }
+            found.hash.clone()
+        };
+        for _ in 0..50 {
+            assert_eq!(after_a_task(&mut reads), real(&project));
+        }
+        assert_eq!(reads.len(), 1);
+        write(dir.path(), "ui/src/a.js", "let a = 2;\n");
+        std::thread::sleep(Duration::from_millis(100));
+        for _ in 0..50 {
+            assert_eq!(after_a_task(&mut reads), real(&project));
+        }
+        assert_eq!(reads.len(), 2);
     }
 
     #[test]

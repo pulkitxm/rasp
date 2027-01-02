@@ -617,7 +617,7 @@ fn around_step(
         parts.extend(around::targets_outside(&loaded.root, &node.dir, files));
     }
     if let Some(project) = Hashed::project(node, loaded, files) {
-        parts.push(hashes.of(project, false)?.hash.clone());
+        parts.push(hashes.of_a_project(project)?.hash.clone());
     }
     Ok(parts)
 }
@@ -1298,11 +1298,12 @@ impl Scheduler<'_> {
             let Some(content) = self.content(&project) else {
                 continue;
             };
-            let reads = Arc::new(Reads::new(&project.inputs, &project.outputs, false)?);
-            let scene =
-                self.witness
-                    .begin_with_the_last(&project.dir, top, content, reads, Vec::new());
-            scenes.push((Arc::new(project), scene));
+            let project = Arc::new(project);
+            let reads = self.reads_of(&project)?;
+            let scene = self
+                .witness
+                .begin_upstream(&project.dir, top, content, reads);
+            scenes.push((project, scene));
         }
         for (wanted, content) in named.read {
             let reads = self.reads_of(&wanted)?;
