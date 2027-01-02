@@ -76,7 +76,8 @@ impl Rule for NoNoninteractiveTabindex {
     fn run(ctx: &RuleContext<Self>) -> Self::Signals {
         let node = ctx.query();
 
-        if !ctx.aria_roles().is_not_interactive_element(node) {
+        let scrolls = matches!(node.tag_name()?.text(), "pre" | "iframe");
+        if scrolls || !ctx.aria_roles().is_not_interactive_element(node) {
             return None;
         }
 
@@ -88,13 +89,28 @@ impl Rule for NoNoninteractiveTabindex {
             return None;
         }
 
+        let editable = node.find_attribute_or_vue_binding("contenteditable");
+        if editable.is_some_and(|attribute| {
+            let value = attribute.as_static_value();
+            !value.is_some_and(|value| value.text().trim().eq_ignore_ascii_case("false"))
+        }) {
+            return None;
+        }
+
         let role_attribute = node.find_attribute_or_vue_binding("role");
         if let Some(role_attribute) = role_attribute
             && let Some(role_value) = role_attribute.as_static_value()
         {
             let role = AriaRole::from_roles(role_value.text().trim());
             if let Some(aria_role) = role
-                && aria_role.is_interactive()
+                && (aria_role.is_interactive()
+                    || matches!(
+                        aria_role,
+                        AriaRole::Alertdialog
+                            | AriaRole::Dialog
+                            | AriaRole::Region
+                            | AriaRole::Tabpanel
+                    ))
             {
                 return None;
             }

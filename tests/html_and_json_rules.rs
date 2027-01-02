@@ -699,3 +699,27 @@ fn a_list_may_be_a_menu() {
         ],
     );
 }
+
+#[test]
+fn a_panel_takes_the_focus() {
+    nothing_found(
+        "html-noninteractive-tabindex",
+        &[
+            "<div role=\"tabpanel\" tabindex=\"0\">Tea</div>\n",
+            "<div role=\"dialog\" tabindex=\"0\">Tea</div>\n",
+            "<div role=\"region\" aria-label=\"Tea\" tabindex=\"0\">Tea</div>\n",
+            "<pre tabindex=\"0\">Tea</pre>\n",
+            "<div contenteditable=\"true\" tabindex=\"0\">Tea</div>\n",
+        ],
+    );
+    each_found(
+        "html-noninteractive-tabindex",
+        &[
+            ("<div tabindex=\"0\">Tea</div>\n", "1:6"),
+            (
+                "<div contenteditable=\"false\" tabindex=\"0\">Tea</div>\n",
+                "1:30",
+            ),
+        ],
+    );
+}
