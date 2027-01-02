@@ -347,16 +347,17 @@ fn exclude_glob(regex: &str) -> Option<String> {
     {
         return None;
     }
-    let starts_at_a_name = body.starts_with('/');
-    let before = match (is_at_the_top, plain.contains('/')) {
-        (true, _) if starts_at_a_name => "./",
-        (true, _) => return None,
-        (false, true) if starts_at_a_name => "**/",
-        (false, false) if starts_at_a_name => "",
-        (false, _) => "**/*",
+    let before = match (is_at_the_top, body.starts_with('/')) {
+        (true, true) => "./",
+        (true, false) => return None,
+        (false, true) => "**/",
+        (false, false) => "**/*",
     };
-    let is_open_after = end.len() == body.len() && !end.ends_with('/');
-    let after = if is_open_after { "*" } else { "" };
+    let after = match (end.ends_with('/'), end.len() == body.len()) {
+        (true, _) => "/**",
+        (false, true) => "*",
+        (false, false) => "",
+    };
     Some(format!("{before}{plain}{after}"))
 }
 
@@ -415,14 +416,14 @@ fn black(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>) -> Resul
             "exclude" | "extend-exclude" | "force-exclude" => {
                 match raw.text().as_deref().and_then(exclude_globs) {
                     Some(globs) => {
-                        writer.extend(&mut source, &[], "extend-exclude", &globs);
+                        writer.extend(&mut source, &["format"], "exclude", &globs);
                         if key == "force-exclude" {
                             writer.set(&mut source, &[], "force-exclude", true.into());
                         }
                     }
                     None => source.lost(
                         shown,
-                        "a regular expression with no glob equivalent; list the paths in extend-exclude",
+                        "a regular expression with no glob equivalent; list the paths in exclude of [tool.ruff.format]",
                     ),
                 }
             }
@@ -1077,9 +1078,9 @@ mod tests {
         assert_eq!(
             exclude_globs("/(\n  \\.eggs  # eggs\n  | build\n  | migrations/generated\n)/\n")
                 .unwrap(),
-            [".eggs", "build", "**/migrations/generated"]
+            ["**/.eggs/**", "**/build/**", "**/migrations/generated/**"]
         );
-        assert_eq!(exclude_globs("^/docs/").unwrap(), ["./docs"]);
+        assert_eq!(exclude_globs("^/docs/").unwrap(), ["./docs/**"]);
         assert!(exclude_globs(".*_pb2\\.py").is_none());
     }
 
@@ -1089,18 +1090,18 @@ mod tests {
             ("_pb2\\.py$", &["**/*_pb2.py"][..]),
             ("\\.pyi$", &["**/*.pyi"]),
             ("gen_", &["**/*gen_*"]),
-            ("/gen_", &["gen_*"]),
+            ("/gen_", &["**/gen_*"]),
             ("generated", &["**/*generated*"]),
             ("data/cases", &["**/*data/cases*"]),
             ("docs/conf\\.py$", &["**/*docs/conf.py"]),
             ("^/docs", &["./docs*"]),
             ("^/gen_", &["./gen_*"]),
             ("(build|dist)", &["**/*build*", "**/*dist*"]),
-            ("/(build/|a_pb2\\.py$)", &["build", "a_pb2.py"]),
-            ("/build/|_pb2\\.py$", &["build", "**/*_pb2.py"]),
-            ("(/build/|^/setup\\.py$)", &["build", "./setup.py"]),
-            ("^/docs/|/build/", &["./docs", "build"]),
-            ("^/(docs|site)/", &["./docs", "./site"]),
+            ("/(build/|a_pb2\\.py$)", &["**/build/**", "**/a_pb2.py"]),
+            ("/build/|_pb2\\.py$", &["**/build/**", "**/*_pb2.py"]),
+            ("(/build/|^/setup\\.py$)", &["**/build/**", "./setup.py"]),
+            ("^/docs/|/build/", &["./docs/**", "**/build/**"]),
+            ("^/(docs|site)/", &["./docs/**", "./site/**"]),
         ] {
             assert_eq!(exclude_globs(regex).unwrap(), globs, "{regex}");
         }
