@@ -14,6 +14,8 @@ static COMMAND: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
+const NAMES: [&str; 4] = ["::save-state", "::set-output", "::set-env", "::add-path"];
+
 pub(super) struct DeprecatedCommands;
 
 impl<'a> Rule<'a> for DeprecatedCommands {
@@ -21,7 +23,11 @@ impl<'a> Rule<'a> for DeprecatedCommands {
         let Some(Exec::Run(run)) = &step.exec else {
             return;
         };
-        let (Some(script), Some(pattern)) = (&run.run, COMMAND.as_ref()) else {
+        let holds_one = |text: &str| NAMES.iter().any(|name| text.contains(name));
+        let Some(script) = run.run.as_ref().filter(|run| holds_one(&run.value)) else {
+            return;
+        };
+        let Some(pattern) = COMMAND.as_ref() else {
             return;
         };
         let commands = pattern

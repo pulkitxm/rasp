@@ -248,7 +248,14 @@ pub(crate) fn file_in(dir: &Path) -> Option<PathBuf> {
         .iter()
         .map(|name| dir.join(name))
         .find(|path| rasp_write::is_there(path))
-        .filter(|path| read(path).is_some())
+        .filter(|path| holds_settings(path))
+}
+
+fn holds_settings(file: &Path) -> bool {
+    !matches!(
+        crate::config::table_in::<toml::Value>(file, &TABLE),
+        Ok(None)
+    )
 }
 
 pub(crate) fn read(file: &Path) -> Option<Result<String, String>> {
