@@ -74,10 +74,17 @@ impl Drop for Checkout<'_> {
     }
 }
 
-fn wait(command: Command, limit: Option<Duration>) -> Result<Option<ExitStatus>> {
+fn wait(
+    command: Command,
+    errors: Option<Stdio>,
+    limit: Option<Duration>,
+) -> Result<Option<ExitStatus>> {
     let own = crate::child::in_own_session(&command);
     let is_own = own.is_some() || cfg!(windows);
     let mut command = own.unwrap_or(command);
+    if let Some(errors) = errors {
+        _ = command.stdout(Stdio::null()).stderr(errors);
+    }
     let mut child = Session::start(command.stdin(Stdio::null()), is_own)?;
     let started = Instant::now();
     loop {
@@ -101,10 +108,9 @@ fn fetch(repo: &Repo, remote: &str, branch: &str) -> Result<()> {
     _ = command
         .env("GIT_HTTP_LOW_SPEED_LIMIT", "1000")
         .env("GIT_HTTP_LOW_SPEED_TIME", "30")
-        .args(["fetch", "--quiet", "--no-tags", "--", remote, &refs])
-        .stdout(Stdio::null())
-        .stderr(heard.reopen()?);
-    match wait(command, Some(LONGEST_FETCH))? {
+        .args(["fetch", "--quiet", "--no-tags", "--", remote, &refs]);
+    let errors = Stdio::from(heard.reopen()?);
+    match wait(command, Some(errors), Some(LONGEST_FETCH))? {
         Some(status) if status.success() => Ok(()),
         Some(_) => {
             let said = std::fs::read(heard.path()).unwrap_or_default();
@@ -145,7 +151,7 @@ pub(super) fn deploy_a_checkout(
         .env(exec::RUNNING, format!("{outer}checkout\n"))
         .env(super::BY, by)
         .current_dir(&folder);
-    let status = wait(command, None)?;
+    let status = wait(command, None, None)?;
     let code = status.and_then(|status| status.code()).unwrap_or(1);
     let has = |place: &Path| place.join(INSTALLED).is_dir();
     if code != 0 && has(&loaded.root) && !has(&folder) {
