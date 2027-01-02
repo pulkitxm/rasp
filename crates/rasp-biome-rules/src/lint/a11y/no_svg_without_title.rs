@@ -143,10 +143,10 @@ impl Rule for NoSvgWithoutTitle {
 
         // Checks if a `svg` element has a valid `title` element is in a childlist
         let jsx_element = node.parent::<JsxElement>()?;
-        if let AnyJsxElement::JsxOpeningElement(_) = node {
-            if has_valid_title_element(&jsx_element.elements()) {
-                return None;
-            }
+        if let AnyJsxElement::JsxOpeningElement(_) = node
+            && has_valid_title_element(&jsx_element.elements())
+        {
+            return None;
         }
 
         let has_name_required_role = aria_roles.has_name_required_image_role(node);
