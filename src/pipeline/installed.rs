@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::Value;
+use sha2::{Digest as _, Sha256};
 
 use super::around::Around;
 use super::graph::Node;
@@ -287,7 +288,7 @@ pub(super) fn add(around: &Around, all: &mut Vec<u8>, node: &Node, top: &Path, k
         if kind.folder == MODULES {
             let files = PLUG_AND_PLAY.iter().map(|name| folder.join(name));
             for file in files.filter(|file| file.is_file()) {
-                programs::add_file(around, all, &file);
+                add_map(around, all, &file);
             }
         }
         let state = first_file(&folder.join(kind.folder), kind.states, |_| true);
@@ -300,6 +301,28 @@ pub(super) fn add(around: &Around, all: &mut Vec<u8>, node: &Node, top: &Path, k
             programs::add_file(around, all, &state);
         }
     }
+}
+
+fn without_the_cache(map: &str) -> String {
+    let parts = map.split('"').map(|part| {
+        let is_elsewhere = part.starts_with("../") || Path::new(part).is_absolute();
+        let archive = part.find(".zip/").filter(|_| is_elsewhere);
+        let start = archive.and_then(|end| part.get(..end)?.rfind('/'));
+        start.and_then(|start| part.get(start..)).unwrap_or(part)
+    });
+    parts.collect::<Vec<_>>().join("\"")
+}
+
+fn add_map(around: &Around, all: &mut Vec<u8>, path: &Path) {
+    let Ok(digest) = around.digest_of_a_tool(path) else {
+        return programs::add_length(all, path);
+    };
+    let found = around.known(format!("{digest} without the cache"), || {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        crate::output::hex(&Sha256::digest(without_the_cache(&text)))
+    });
+    all.extend(found.as_bytes());
+    all.push(0);
 }
 
 fn is_in_step(around: &Around, lock: &Path, state: &Path, manager: Manager) -> bool {

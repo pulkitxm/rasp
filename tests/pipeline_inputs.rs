@@ -1834,6 +1834,26 @@ fn a_task_runs_again_when_yarn_maps_other_packages() {
 }
 
 #[test]
+fn the_place_of_the_cache_of_yarn_does_not_count() {
+    let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
+    let root = dir.path();
+    write(root, ".gitignore", "tools\n.pnp.*\n");
+    let map = |home: &str, version: &str| {
+        let text = format!(
+            "const DATA = '{{\"packageLocation\": \"{home}/.yarn/berry/cache/tea-npm-{version}-0a1b2c.zip/node_modules/tea/\"}}';\n"
+        );
+        write(root, ".pnp.cjs", &text);
+    };
+    map("../../..", "1.0.0");
+    assert!(!cached("types"));
+    assert!(cached("types"));
+    map("../../../../home/tea", "1.0.0");
+    assert!(cached("types"), "the same package from another home");
+    map("../../..", "2.0.0");
+    assert!(!cached("types"), "another package");
+}
+
+#[test]
 fn a_task_runs_again_when_ignored_types_that_its_settings_name_are_generated() {
     for (settings, files) in [
         (
