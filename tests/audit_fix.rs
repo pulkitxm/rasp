@@ -1631,6 +1631,41 @@ fn an_imported_google_font_with_icons_or_a_choice_stays() {
 }
 
 #[test]
+fn a_font_that_leaves_its_display_to_the_browser_gets_swap() {
+    let google = "https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=auto";
+    let icons = "https://fonts.googleapis.com/css?family=Material+Icons&display=auto";
+    let head = format!(
+        "<link rel=\"stylesheet\" href=\"{google}\">\n<link rel=\"stylesheet\" href=\"{icons}\">\n<style>@font-face{{font-family:Pen;font-display:auto;src:url(pen.woff2)}}</style>\n<link rel=\"stylesheet\" href=\"a.css\">\n"
+    );
+    let sheet = format!(
+        "@import \"{google}\";\n@font-face {{\n  font-family: Ink;\n  src: url(ink.woff2);\n  font-display : AUTO ;\n}}\n@font-face {{\n  font-family: Old;\n  src: url(old.woff2);\n  font-display: optional;\n}}\n"
+    );
+    let dir = project(&[
+        ("site/index.html", &whole(&head, "x")),
+        ("site/a.css", &sheet),
+    ]);
+    track(dir.path());
+    let args = ["site", "--static-only", "--fix"];
+    for _ in 0..2 {
+        let output = rasp(dir.path(), &args, &[]);
+        assert_eq!(
+            read(dir.path(), "site/a.css"),
+            sheet.replace("=auto", "=swap").replace("AUTO", "swap"),
+            "{}",
+            said(&output)
+        );
+        let page = read(dir.path(), "site/index.html");
+        for wanted in [
+            "Inter:wght@400;700&amp;display=swap\"",
+            "font-family:Pen;font-display:swap;src",
+            icons,
+        ] {
+            assert!(page.contains(wanted), "{wanted}: {page}");
+        }
+    }
+}
+
+#[test]
 fn a_quote_in_a_line_comment_does_not_hide_the_source() {
     let face = "@font-face{font-family:Pen;src:url(pen.woff2)}";
     let source = format!("// Don't move\r\n{face}\r\n$x: 1; // was {face}\r\n");

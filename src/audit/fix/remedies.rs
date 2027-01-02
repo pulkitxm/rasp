@@ -11,8 +11,8 @@ use super::edit::{Change, Words};
 use super::image_size::ImageSize;
 use super::origin::UNNAMED;
 use super::page::{
-    Page, asks_for_swap, attributes, blocks_parsing, google_styles, has_a_print_sheet, in_svg,
-    is_stylesheet,
+    Page, asks_for_swap, attributes, automatic_display, blocks_parsing, google_styles,
+    has_a_print_sheet, in_svg, is_stylesheet,
 };
 use super::scripts::{Script, Shape, data_key};
 use super::site::{Code, Site, SitePage};
@@ -930,7 +930,12 @@ impl<'a> Doctor<'a> {
             let Some(href) = attr(&link, "href").map(str::trim) else {
                 continue;
             };
-            let Some(more) = asks_for_swap(href) else {
+            let automatic = automatic_display(href).and_then(|span| {
+                let (before, after) = (href.get(..span.start)?, href.get(span.end..)?);
+                Some(Change::Set("href", format!("{before}swap{after}")))
+            });
+            let appended = || Some(Change::Extend("href", asks_for_swap(href)?.to_owned()));
+            let Some(change) = automatic.or_else(appended) else {
                 continue;
             };
             if attr(&link, "integrity").is_some() {
@@ -951,7 +956,7 @@ impl<'a> Doctor<'a> {
                 "font-display",
                 &link,
                 &link,
-                Change::Extend("href", more.to_owned()),
+                change,
                 "ask Google Fonts for display=swap".to_owned(),
             );
             Self::unsafe_when(step, found, WATCHED);

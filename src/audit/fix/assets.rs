@@ -1,12 +1,13 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use scraper::Selector;
 
 use super::edit::{Edit, newline};
 use super::origin::Nature;
-use super::page::{asks_for_swap, google_styles};
+use super::page::{asks_for_swap, automatic_display, google_styles};
 use super::plan::{Cure, Fix, Kept, Plan, Planned};
 use super::remedies::Kind;
 use super::remedies::PINNED;
@@ -27,6 +28,7 @@ struct Face {
     spaced: bool,
     stays: Option<&'static str>,
     asks: Option<&'static str>,
+    automatic: Option<Range<usize>>,
     imported: bool,
 }
 
@@ -251,7 +253,11 @@ fn faces(css: &str) -> Vec<Face> {
         let mut family = String::new();
         let mut files = BTreeSet::new();
         let mut shown = false;
+        let mut automatic = None;
+        let mut next = open;
         for line in body.split(';') {
+            let start = next;
+            next += line.len() + 1;
             let Some((name, value)) = line.split_once(':') else {
                 continue;
             };
@@ -260,6 +266,10 @@ fn faces(css: &str) -> Vec<Face> {
                     .trim()
                     .trim_matches(['"', '\''])
                     .clone_into(&mut family),
+                "font-display" if value.trim().eq_ignore_ascii_case("auto") => {
+                    let from = start + line.len() - value.trim_start().len();
+                    automatic = Some(from..from + value.trim().len());
+                }
                 "font-display" => shown = true,
                 "src" => files.extend(value.split("url(").skip(1).filter_map(|rest| {
                     rest.split(')')
@@ -291,6 +301,7 @@ fn faces(css: &str) -> Vec<Face> {
                 spaced: written.starts_with(' '),
                 stays: None,
                 asks: None,
+                automatic: automatic.filter(|_| !shown),
                 imported: false,
             });
         }
@@ -351,15 +362,17 @@ fn imports(css: &str, lower: &str, bare: &str) -> Vec<Face> {
             })?;
             let address = css.get(from..from + length)?.trim_end();
             let more = google_styles(address)?;
+            let automatic = automatic_display(address);
             (!address.contains(['$', '{', '#', '\\', '\n'])).then(|| Face {
                 family: format!("Google Fonts {}", families(&more.replace("&amp;", "&"))),
                 files: BTreeSet::from([more.to_owned()]),
-                shown: more.contains("display="),
+                shown: more.contains("display=") && automatic.is_none(),
                 open: from + address.len(),
                 indent: None,
                 spaced: false,
                 stays: None,
                 asks: asks_for_swap(address),
+                automatic: automatic.map(|span| from + span.start..from + span.end),
                 imported: true,
             })
         })
@@ -368,6 +381,12 @@ fn imports(css: &str, lower: &str, bare: &str) -> Vec<Face> {
 
 impl Face {
     fn swap(&self, css: &str) -> Edit {
+        if let Some(span) = &self.automatic {
+            return Edit {
+                span: span.clone(),
+                text: "swap".to_owned(),
+            };
+        }
         if let Some(more) = self.asks {
             return Edit {
                 span: self.open..self.open,
@@ -487,7 +506,9 @@ fn swap(path: &Path, shown: &str, (text, lines): (&str, &LineIndex), face: &Face
             kind: Kind::Safe,
             file: shown.to_owned(),
             line: lines.line_of(face.open) + 1,
-            message: if face.asks.is_some() {
+            message: if face.automatic.is_some() {
+                format!("swap the font in instead of auto: {}", face.family)
+            } else if face.asks.is_some() {
                 format!("ask for display=swap: {}", face.family)
             } else {
                 format!("add font-display: swap to {}", face.family)
