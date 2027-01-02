@@ -891,6 +891,7 @@ fn flake8_setting(
             let mut globs = Vec::new();
             let mut names_all = false;
             for glob in raw.list().unwrap_or_default() {
+                let glob = star_as_in_flake8(&glob);
                 let bare = glob.trim_start_matches("./").trim_end_matches('/');
                 let is_at_the_top = glob.contains('/');
                 names_all |= bare.is_empty();
@@ -898,7 +899,12 @@ fn flake8_setting(
                     continue;
                 }
                 if is_python(bare) || bare.contains('*') {
-                    globs.push(bare.to_owned());
+                    let top = if is_at_the_top && !bare.contains('/') {
+                        "./"
+                    } else {
+                        ""
+                    };
+                    globs.push(format!("{top}{bare}"));
                 }
                 if !(is_python(bare) || is_at_the_top && bare.ends_with('*')) {
                     let deep = if is_at_the_top { "" } else { "**/" };
@@ -963,6 +969,14 @@ fn flake8_setting(
         }
         _ => source.lost(shown, "ruff has no equivalent"),
     }
+}
+
+fn star_as_in_flake8(glob: &str) -> String {
+    let mut glob = glob.to_owned();
+    while glob.contains("**") {
+        glob = glob.replace("**", "*");
+    }
+    glob
 }
 
 fn is_python(glob: &str) -> bool {
