@@ -20,6 +20,7 @@ const TIDY_EVERY: Duration = Duration::from_hours(24);
 const KEEP_NEW: Duration = Duration::from_hours(1);
 const MOST: usize = 3000;
 const SPARE_LISTS: usize = 64;
+const RESULTS: &str = "runs";
 pub(super) const INSIDE: char = '\t';
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -94,13 +95,19 @@ pub(super) struct Seal {
 fn place_of_the_key() -> Option<PathBuf> {
     let base = etcetera::choose_base_strategy().ok()?;
     let dir = base.state_dir().unwrap_or_else(|| base.cache_dir());
-    Some(dir.join("rasp").join(KEY))
+    Some(dir.join("rasp").join(KEY)).filter(|path| path.is_absolute())
 }
 
 impl Seal {
     fn of(key: &str) -> Option<Self> {
+        const LENGTH: usize = 64;
+        const FEWEST_DIGITS: usize = 8;
         let key = key.trim();
-        (key.len() >= 32).then(|| {
+        let digits: BTreeSet<u8> = key.bytes().collect();
+        let is_a_key = key.len() == LENGTH
+            && digits.len() >= FEWEST_DIGITS
+            && digits.iter().all(u8::is_ascii_hexdigit);
+        is_a_key.then(|| {
             let hasher = Sha256::new_with_prefix(key);
             let mut of_the_mark = hasher.clone();
             of_the_mark.update("\0mark");
@@ -121,7 +128,7 @@ impl Seal {
         std::fs::create_dir_all(dir).ok()?;
         let mut file = tempfile::NamedTempFile::new_in(dir).ok()?;
         file.write_all(super::cache::new_salt().as_bytes()).ok()?;
-        if Self::read(path).is_none() && path.exists() {
+        if Self::read(path).is_none() && path.symlink_metadata().is_ok() {
             drop(file.persist(path));
         } else {
             drop(file.persist_noclobber(path));
@@ -527,6 +534,7 @@ pub(super) struct Store {
 pub(super) struct Differences {
     pub(super) found: Vec<Difference>,
     pub(super) sees_only_names: bool,
+    pub(super) had_no_key: bool,
 }
 
 impl Store {
@@ -544,7 +552,7 @@ impl Store {
         let store = Self::new(cache);
         _ = store
             .seal
-            .set(Seal::of(&key.repeat(32)).map(Arc::new))
+            .set(Seal::of(&short(key.as_bytes()).repeat(4)).map(Arc::new))
             .unwrap();
         store
     }
@@ -578,18 +586,26 @@ impl Store {
         self.file(&node.id).is_file()
     }
 
+    pub(super) fn has_results(&self) -> bool {
+        std::fs::read_dir(self.dir.join(RESULTS)).is_ok_and(|mut found| found.next().is_some())
+    }
+
     pub(super) fn has_to_learn(&self, node: &Node, key: &str) -> bool {
         self.cannot_write.get().is_none() && !self.is_last(node, key)
     }
 
     fn is_last(&self, node: &Node, key: &str) -> bool {
-        use std::io::Read as _;
-        let mut start = Vec::with_capacity(key.len() + 1);
-        std::fs::File::open(self.file(&node.id)).is_ok_and(|file| {
-            let length = u64::try_from(key.len() + 1).unwrap_or(u64::MAX);
-            file.take(length).read_to_end(&mut start).is_ok()
-                && start.strip_suffix(b"\n") == Some(key.as_bytes())
-        })
+        use std::io::{BufRead as _, Read as _};
+        let Ok(file) = std::fs::File::open(self.file(&node.id)) else {
+            return false;
+        };
+        let size = file.metadata().map_or(0, |found| found.len());
+        let mut start = String::new();
+        let mut file = std::io::BufReader::with_capacity(128, file.take(128));
+        file.read_line(&mut start).is_ok()
+            && size
+                .checked_sub(u64::try_from(start.len()).unwrap_or(u64::MAX))
+                .is_some_and(|rest| start == first_line(key, rest))
     }
 
     pub(super) fn load(&self, node: &Node) -> Option<LastRun> {
@@ -698,7 +714,9 @@ impl Store {
         let path = self.file(&node.id);
         let dir = self.dir.join(FOLDER);
         std::fs::create_dir_all(&dir)?;
-        let text = format!("{key}\n{}", serde_json::to_string(&last)?);
+        let text = serde_json::to_string(&last)?;
+        let length = u64::try_from(text.len())?;
+        let text = first_line(key, length) + &text;
         crate::cache::write_shared(&dir, &path, text.as_bytes()).map(drop)
     }
 
@@ -748,6 +766,7 @@ impl Store {
         Differences {
             found: all,
             sees_only_names: !is_sealed_alike,
+            had_no_key: last.mark.is_empty(),
         }
     }
 
@@ -835,9 +854,17 @@ fn files_in(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+fn first_line(key: &str, length: u64) -> String {
+    format!("{key} {length}\n")
+}
+
 fn read_last(path: &Path) -> Option<LastRun> {
     let text = crate::cache::read_shared(path).ok()?;
-    let (key, text) = text.split_once('\n')?;
+    let (start, text) = text.split_once('\n')?;
+    let (key, length) = start.split_once(' ')?;
+    if length.parse() != Ok(text.len()) {
+        return None;
+    }
     let mut last: LastRun = serde_json::from_str(text).ok()?;
     key.clone_into(&mut last.key);
     Some(last)

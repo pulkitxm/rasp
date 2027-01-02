@@ -69,7 +69,7 @@ Ran 4 commands in 137ms
 $ rasp ci -j 1
 rasp ci pipeline: 1 task, up to 1 at once
 ✓ test 321ms
-  ran: no earlier run is in the cache
+  ran: rasp knows no earlier run of it
 
 summary
   test  passed   321ms

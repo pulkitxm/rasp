@@ -132,11 +132,11 @@ fn a_task_that_runs_for_the_first_time_says_so() {
     let project = project(TEA, &[("src/a.txt", "one\n")]);
     let (_, plan) = project.rasp(&["plan", "tea"]);
     assert!(
-        plan.contains("because no earlier run is in the cache\n"),
+        plan.contains("because rasp knows no earlier run of it\n"),
         "{plan}"
     );
     let shown = project.run("tea");
-    let wanted = "\n  ran: no earlier run is in the cache\n";
+    let wanted = "\n  ran: rasp knows no earlier run of it\n";
     assert!(shown.contains(wanted), "{shown}");
     project.kept("tea");
     assert_eq!(project.planned("tea", "tea")["why"], Value::Array(vec![]));
@@ -449,7 +449,7 @@ fn a_run_on_another_machine_is_said_once() {
     project.kept("all");
     project.home = tempfile::tempdir().unwrap();
     project.write("a", "two\n");
-    let line = "an input changed, but rasp cannot say which, because the last run was on another machine\n";
+    let line = "an input changed, but rasp cannot say which, because the last run was on another machine, or its key is gone\n";
     let (_, plan) = project.rasp(&["plan", "all"]);
     assert_eq!(plan.matches(line).count(), 1, "{plan}");
     let shown = project.run("all");
@@ -752,4 +752,61 @@ fn a_patch_and_a_manifest_above_are_named() {
         "<project><artifactId>top</artifactId><version>1</version><name>t</name></project>\n",
     );
     project.says("tea", "pom.xml changed (pk/app/pom.xml names it)");
+}
+
+#[test]
+fn a_cache_without_notes_has_earlier_runs() {
+    let config = "[tasks.tea]\nrun = \"echo a\"\ninputs = [\"a\"]\n\n[tasks.milk]\nrun = \"echo b\"\ninputs = [\"b\"]\n\n[pipelines.all]\ntasks = [\"tea\", \"milk\"]\n";
+    let project = project(config, &[("a", "a\n"), ("b", "b\n")]);
+    let (_, shown) = project.rasp(&["run", "all"]);
+    let line = "no earlier run of any of them is in the cache";
+    assert!(shown.contains(line), "{shown}");
+    for folder in ["last-runs", "last-lists"] {
+        std::fs::remove_dir_all(project.root().join(".rasp/cache").join(folder)).unwrap();
+    }
+    let shown = project.run("all");
+    assert!(!shown.contains(line), "{shown}");
+    assert_eq!(shown.matches(" cached\n").count(), 2, "{shown}");
+}
+
+#[test]
+fn notes_that_were_cut_off_are_written_again_from_a_kept_result() {
+    let project = project(TEA, &[("src/a.txt", "one\n")]);
+    project.kept("tea");
+    for file in files_below(&project.root().join(".rasp/cache/last-runs")) {
+        let text = std::fs::read(&file).unwrap();
+        std::fs::write(&file, &text[..text.len() - 1]).unwrap();
+    }
+    project.kept("tea");
+    project.write("src/a.txt", "two\n");
+    project.says(
+        "tea",
+        "src/a.txt changed (`src/**` in `inputs` of tea in rasp.toml)",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_key_that_anybody_can_guess_is_replaced() {
+    let project = project(TEA, &[("src/a.txt", "one\n")]);
+    project.kept("tea");
+    let key = project.home.path().join("state/rasp/last-runs.key");
+    let is_fine = || {
+        std::fs::read_to_string(&key)
+            .is_ok_and(|text| text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
+    assert!(is_fine());
+    let bad = ["\0".repeat(64), "0".repeat(64), "abc".to_owned()];
+    for text in &bad {
+        std::fs::write(&key, text).unwrap();
+        project.write("src/a.txt", text);
+        project.kept("tea");
+        assert!(is_fine(), "{text:?} is still the key");
+        assert_ne!(&std::fs::read_to_string(&key).unwrap(), text);
+    }
+    std::fs::remove_file(&key).unwrap();
+    std::os::unix::fs::symlink("/nothing/here", &key).unwrap();
+    project.write("src/a.txt", "two\n");
+    project.kept("tea");
+    assert!(is_fine(), "a link to nothing is still the key");
 }

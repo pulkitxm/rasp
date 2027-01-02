@@ -909,7 +909,7 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     </li>
     <li>
       another version of rasp, a last run that failed, a result that was deleted
-      from the cache, or no earlier run at all.
+      from the cache, or no earlier run that rasp knows of.
     </li>
   </ul>
   <p>
@@ -941,7 +941,7 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   </p>
   <p>
     On a machine with another key, such as a fresh CI runner that restored the
-    cache, rasp still names files that are new or gone, and tasks and programs
+    cache, or after the key was deleted, rasp still names files that are new or gone, and tasks and programs
     that count now or no more. It cannot tell which content changed, and says so
     once. These files only explain. Whether a task is cached depends on the key
     of the task alone.
