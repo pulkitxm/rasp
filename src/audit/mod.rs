@@ -869,11 +869,15 @@ impl Pass<'_> {
         let (second, found) = self.audit(Some(targets))?;
         let mut report = first.clone();
         for result in second.results {
-            if let Some(slow) = report
+            let slow = report
                 .results
                 .iter_mut()
-                .find(|old| old.target == result.target && old.form_factor == result.form_factor)
-            {
+                .find(|old| old.target == result.target && old.form_factor == result.form_factor);
+            let scores = &result.median.scores;
+            let has_every_score = |old: &&mut budget::TargetResult| {
+                old.median.scores.keys().all(|key| scores.contains_key(key))
+            };
+            if let Some(slow) = slow.filter(has_every_score) {
                 *slow = result;
             }
         }
