@@ -113,6 +113,33 @@ fn a_file_is_layered_on_the_env_file_of_its_own_folder() {
     }
 }
 
+#[test]
+fn a_dollar_behind_a_backslash_in_double_quotes_stays() {
+    let env = r#"USER_NAME=bob
+PW="ab\$USER_NAME"
+BRACED="\${USER_NAME}-$USER_NAME"
+AGAIN=$PW
+PLAIN="a\$5"
+ONE='ab\$USER_NAME'
+"#;
+    let names = ["PW", "BRACED", "AGAIN", "PLAIN", "ONE"];
+    let prints = names.map(|name| format!("printenv {name} >> out.txt"));
+    let config = format!(
+        "[tasks.show]\nrun = '{}'\nenv_file = \".env\"\ncache = false\n",
+        prints.join("; ")
+    );
+    let dir = project(&[("rasp.toml", &config), (".env", env)]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["run", "show"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let got = std::fs::read_to_string(dir.path().join("out.txt")).unwrap();
+    let wanted = "ab$USER_NAME\n${USER_NAME}-bob\nab$USER_NAME\na$5\nab\\$USER_NAME\n";
+    assert_eq!(got.replace("\r\n", "\n"), wanted);
+}
+
 #[cfg(unix)]
 #[test]
 fn only_an_unreadable_folder_that_a_glob_reaches_stops_the_check() {

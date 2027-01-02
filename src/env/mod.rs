@@ -359,32 +359,34 @@ fn check_values(
 }
 
 static REFERENCE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"\\?\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^{}]*))?\}|([A-Za-z_][A-Za-z0-9_]*))")
-        .ok()
+    Regex::new(
+        r"[\\\x00]?\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^{}]*))?\}|([A-Za-z_][A-Za-z0-9_]*))",
+    )
+    .ok()
 });
 
 const MOST_REPLACED: usize = 1 << 20;
 
 fn expanded(entry: &Entry, entries: &BTreeMap<&str, &Entry>, left: &mut usize) -> String {
-    let mut value = entry.value.clone();
-    if entry.is_literal || !value.contains('$') {
-        return value;
-    }
-    let Some(reference) = REFERENCE.as_ref() else {
-        return value;
+    let Some(reference) = REFERENCE
+        .as_ref()
+        .filter(|_| !entry.is_literal && entry.value.contains('$'))
+    else {
+        return entry.value.clone();
     };
+    let mut value = entry.marked();
     for _ in 0..8 {
         let next = reference.replace_all(&value, |found: &regex::Captures<'_>| {
             let whole = found.get(0).map_or("", |whole| whole.as_str());
             let name = found.get(1).or_else(|| found.get(3));
             let name = name.map_or("", |name| name.as_str());
-            if whole.starts_with('\\') || name == entry.key {
+            if whole.starts_with(['\\', dotenv::MARK]) || name == entry.key {
                 return whole.to_owned();
             }
-            let set = entries.get(name).map(|entry| entry.value.as_str());
-            let set = set.filter(|value| !value.is_empty() || found.get(2).is_none());
+            let set = entries.get(name);
+            let set = set.filter(|set| !set.value.is_empty() || found.get(2).is_none());
             let set = set
-                .map(str::to_owned)
+                .map(|set| set.marked())
                 .or_else(|| std::env::var(name).ok())
                 .or_else(|| found.get(2).map(|text| text.as_str().to_owned()));
             let Some((set, rest)) = set.and_then(|set| {
@@ -401,7 +403,7 @@ fn expanded(entry: &Entry, entries: &BTreeMap<&str, &Entry>, left: &mut usize) -
         }
         value = next.into_owned();
     }
-    value
+    dotenv::unmarked(&value)
 }
 
 fn values_of(parsed: &[&Parsed]) -> BTreeMap<String, (String, usize)> {
