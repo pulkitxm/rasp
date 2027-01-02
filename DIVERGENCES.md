@@ -2721,6 +2721,30 @@ pattern = _a_ * b
 {{< /code-toggle >}}
 ```
 
+## Markdown: the end of a container stands below its start
+
+VitePress and Docusaurus read the lines from `::: info` to the next `:::` as a container. A `:::` that is indented to the list above it still ends the container. Prettier 3.10.3 does not know containers and reads that `:::` as text of the list. rasp prints it in the column of the line that starts the container.
+
+With the source:
+
+```text
+::: info
+
+- a
+
+  :::
+```
+
+Prettier keeps the two spaces. rasp prints:
+
+```text
+::: info
+
+- a
+
+:::
+```
+
 ## Markdown: the body of a MyST directive that is not Markdown stays as written
 
 MyST reads `:::{name}` as a directive up to the next `:::`. The body of `{code-block}`, `{toctree}` or `{math}` is not Markdown. Prettier 3.10.3 formats it as Markdown: code loses its indentation, and `*`, which adds all pages to a `{toctree}`, becomes `-`. rasp formats the body of directives that hold Markdown, such as `{note}` and `{tab-item}`, and prints any other directive as written.
