@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -386,7 +386,7 @@ struct RaspLayers {
     biome: Arc<External>,
     excluded: Gitignore,
     global: Options,
-    sections: HashMap<Group, Options>,
+    sections: FxHashMap<Group, Options>,
     overrides: Vec<(Matcher, Options)>,
 }
 
@@ -512,13 +512,13 @@ pub(crate) struct Resolver {
     tree: Arc<Tree>,
     shared: OnceLock<Arc<Home>>,
     rasp: Mutex<FxHashMap<usize, Arc<RaspLayers>>>,
-    cache: Mutex<HashMap<PathBuf, Found>>,
-    prettier_cache: Mutex<HashMap<PathBuf, Found>>,
-    python_sites: Mutex<HashMap<PathBuf, Arc<[PathBuf]>>>,
-    editorconfigs: Mutex<HashMap<PathBuf, Arc<[Arc<EditorConfig>]>>>,
-    own_editorconfigs: Mutex<HashMap<PathBuf, Option<Arc<EditorConfig>>>>,
+    cache: Mutex<FxHashMap<PathBuf, Found>>,
+    prettier_cache: Mutex<FxHashMap<PathBuf, Found>>,
+    python_sites: Mutex<FxHashMap<PathBuf, Arc<[PathBuf]>>>,
+    editorconfigs: Mutex<FxHashMap<PathBuf, Arc<[Arc<EditorConfig>]>>>,
+    own_editorconfigs: Mutex<FxHashMap<PathBuf, Option<Arc<EditorConfig>>>>,
     #[cfg(feature = "js")]
-    astro_projects: Mutex<HashMap<PathBuf, Option<AstroCompressHtml>>>,
+    astro_projects: Mutex<FxHashMap<PathBuf, Option<AstroCompressHtml>>>,
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
     left: Mutex<Option<String>>,
@@ -588,13 +588,13 @@ impl Resolver {
             tree,
             shared: OnceLock::new(),
             rasp: Mutex::new(FxHashMap::default()),
-            cache: Mutex::new(HashMap::new()),
-            prettier_cache: Mutex::new(HashMap::new()),
-            python_sites: Mutex::new(HashMap::new()),
-            editorconfigs: Mutex::new(HashMap::new()),
-            own_editorconfigs: Mutex::new(HashMap::new()),
+            cache: Mutex::new(FxHashMap::default()),
+            prettier_cache: Mutex::new(FxHashMap::default()),
+            python_sites: Mutex::new(FxHashMap::default()),
+            editorconfigs: Mutex::new(FxHashMap::default()),
+            own_editorconfigs: Mutex::new(FxHashMap::default()),
             #[cfg(feature = "js")]
-            astro_projects: Mutex::new(HashMap::new()),
+            astro_projects: Mutex::new(FxHashMap::default()),
             ignores,
             notes: Mutex::new(BTreeSet::new()),
             left: Mutex::new(None),
@@ -1431,7 +1431,7 @@ fn load(path: &Path, notes: &mut Vec<String>) -> Result<Option<External>> {
         .unwrap_or_default();
     let dir = path.parent().unwrap_or(path);
     if BIOME_FILES.contains(&name) {
-        let value = read_biome(path, &mut Read::new(), notes)?;
+        let value = read_biome(path, &mut Read::default(), notes)?;
         return biome(path, dir, &value, notes).map(Some);
     }
     if OXFMT_FILES.contains(&name) {
@@ -1761,16 +1761,16 @@ fn nested_notes(section: &str, value: &Value, known: &str, notes: &mut Vec<Strin
 }
 
 pub(crate) fn biome_settings(path: &Path) -> Option<Value> {
-    read_biome(path, &mut Read::new(), &mut Vec::new()).ok()
+    read_biome(path, &mut Read::default(), &mut Vec::new()).ok()
 }
 
 pub(crate) fn biome_with_notes(path: &Path) -> Result<(Value, Vec<String>)> {
     let mut notes = Vec::new();
-    let value = read_biome(path, &mut Read::new(), &mut notes)?;
+    let value = read_biome(path, &mut Read::default(), &mut notes)?;
     Ok((value, notes))
 }
 
-type Read = HashMap<PathBuf, Option<Value>>;
+type Read = FxHashMap<PathBuf, Option<Value>>;
 
 fn read_biome(path: &Path, read: &mut Read, notes: &mut Vec<String>) -> Result<Value> {
     let folder = path.parent().and_then(|dir| dunce::canonicalize(dir).ok());

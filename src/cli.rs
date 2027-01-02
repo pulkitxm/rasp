@@ -2065,6 +2065,10 @@ fn selected(setup: &Setup) -> Result<Option<HashSet<PathBuf>>> {
     )
 }
 
+fn as_set(paths: &[PathBuf]) -> FxHashSet<&Path> {
+    paths.iter().map(PathBuf::as_path).collect()
+}
+
 fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     if setup.stdin {
         return Ok(Scan {
@@ -2077,7 +2081,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     let only = selected(setup)?;
     let mut targets = lint_targets(setup);
     targets.retain(|target| look::exists(target));
-    let starts = LazyCell::new(|| targets.iter().map(PathBuf::as_path).collect::<HashSet<_>>());
+    let starts = LazyCell::new(|| as_set(&targets));
     let resolve = only.is_some() || targets.len() > 1;
     let mut external = Vec::new();
     let mut checked = FxHashSet::default();
@@ -3570,7 +3574,7 @@ fn languages(targets: &[PathBuf]) -> Languages {
         .iter()
         .cloned()
         .partition(|target| look::exists(target));
-    let starts = LazyCell::new(|| targets.iter().map(PathBuf::as_path).collect::<HashSet<_>>());
+    let starts = LazyCell::new(|| as_set(targets));
     let is_below = |path: &Path, leaves_out: fn(&Path) -> bool| {
         path.ancestors().skip(1).any(leaves_out)
             && path
