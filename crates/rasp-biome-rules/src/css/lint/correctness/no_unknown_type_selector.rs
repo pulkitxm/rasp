@@ -115,7 +115,9 @@ impl Rule for NoUnknownTypeSelector {
             .value_token()
             .ok()?
             .token_text_trimmed();
-        if !is_known_type_selector(&type_selector) {
+        let is_of_other_language =
+            css_type_selector.namespace().is_some() || type_selector.contains('\\');
+        if !is_of_other_language && !is_known_type_selector(&type_selector) {
             return Some(css_type_selector.clone());
         }
         None
