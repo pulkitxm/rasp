@@ -527,6 +527,10 @@ impl<'a> LintContext<'a> {
         self.finish_create_fix(rule_fix, diagnostic)
     }
 
+    pub fn applies(&self, kind: FixKind) -> bool {
+        self.parent.fix.can_apply(kind)
+    }
+
     /// Non-generic tail of [`LintContext::create_fix`].
     ///
     /// `create_fix` is generic over the fixer closure and its return type, so it
