@@ -36,6 +36,11 @@ fn is_config(path: &Path) -> bool {
         .is_some_and(|name| CONFIGS.iter().any(|config| name == *config))
 }
 
+fn may_be_extended(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension == "toml")
+}
+
 fn may_select(config: &Path) -> bool {
     let Ok(text) = rasp_write::read_to_string(config) else {
         return false;
@@ -67,7 +72,7 @@ impl PythonFiles {
         }
         let configured = delta
             .every()
-            .any(|path| depends::is_config(path) || shapes_the_walk(path));
+            .any(|path| depends::is_config(path) || shapes_the_walk(path) || may_be_extended(path));
         let moved = delta
             .created
             .iter()
@@ -176,6 +181,16 @@ mod tests {
         python.follow(root, &added, files.iter());
         assert!(matches!(python.selection(), Selection::Unknown(_)));
         python.learn(first, &paths(&["a.py"]), SystemTime::now());
+        assert!(matches!(python.selection(), Selection::Unknown(_)));
+        let Selection::Unknown(second) = python.selection() else {
+            panic!("a new file needs a selection");
+        };
+        python.learn(second, &paths(&["a.py"]), SystemTime::now());
+        let extended = Delta {
+            changed: paths(&["base.toml"]),
+            ..Delta::default()
+        };
+        python.follow(root, &extended, files.iter());
         assert!(matches!(python.selection(), Selection::Unknown(_)));
     }
 }
