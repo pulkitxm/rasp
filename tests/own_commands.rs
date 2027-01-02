@@ -311,6 +311,21 @@ fn dead_code_runs_again_when_a_package_around_its_project_changes() {
     }
 }
 
+#[test]
+fn dead_code_counts_no_program_of_the_other_files_around_it() {
+    let tasks = "[tasks.run-it]\nrun = \"rasp deadcode\"\ncache = true\n\n[tasks.step-it]\nstep = \"deadcode\"\n\n[tasks.all]\ndeps = [\"run-it\", \"step-it\"]\n";
+    let dir = project(tasks);
+    let root = dir.path();
+    write(root, "tools/a.go", "package main\n");
+    write(root, "tools/a.rb", "puts 1\n");
+    let with = |said: &str| {
+        let programs = ["bundle", "cmake", "go", "google-chrome", "node", "ruby"];
+        Machine::new(&programs.map(|name| (name, said))).keys(root)
+    };
+    let none: [String; 0] = [];
+    assert_eq!(changed(&with("1"), &with("2")), none);
+}
+
 const COUNT_EVERYTHING: [&str; 52] = [
     "true",
     "git ls-files",

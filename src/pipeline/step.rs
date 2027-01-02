@@ -87,7 +87,7 @@ fn read_variables() -> String {
 pub(super) fn programs_of(step: Step, dir: &Path, files: &[String]) -> Names {
     let names: &[&str] = match step {
         Step::Audit => &["node", "npm", programs::BROWSERS],
-        Step::Deadcode => &["git"],
+        Step::Deadcode => return std::iter::once("git".to_owned()).collect(),
         Step::Fmt => &["node"],
         Step::Lint => &[],
         _ => return Names::new(),
