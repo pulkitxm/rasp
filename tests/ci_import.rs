@@ -2375,7 +2375,7 @@ fn a_build_lost_in_any_form_keeps_the_job_out() {
         "      - if: steps.x.outputs.y == 'true'\n        run: cargo build --release\n      - run: ./target/release/shop --selftest\n",
         "      - uses: docker/build-push-action@v6\n        with:\n          load: true\n          tags: shop:test\n      - run: cargo test\n",
         "      - uses: acme/build-app@v1\n        if: github.actor == 'mira'\n      - run: cargo test\n",
-        "      - uses: nick-fields/retry@v3\n        with:\n          command: npm run build\n      - run: cargo test\n",
+        "      - uses: acme/retry@v3\n        with:\n          command: npm run build\n      - run: cargo test\n",
         "      - uses: goreleaser/goreleaser-action@v6\n      - run: ./dist/shop selftest\n",
         "      - uses: Wandalen/wretry.action@v3\n        with:\n          action: docker/build-push-action@v6\n      - run: cargo test\n",
         "      - run: cargo fmt --check\n      - uses: acme/fetch@v1\n      - run: ./dist/shop selftest\n",
@@ -3562,4 +3562,22 @@ fn a_look_at_the_shell_and_at_a_link_is_fine() {
         ],
         &[],
     );
+}
+
+#[test]
+fn a_command_that_is_tried_again_is_read() {
+    let retry = |with: &str| {
+        imported(&format!(
+            "      - uses: nick-fields/retry@v3\n        with:\n          timeout_minutes: 5\n          max_attempts: 3\n{with}"
+        ))
+    };
+    let (_, said) = retry("          command: cargo test --locked\n");
+    assert!(!said.contains("left out"), "{said}");
+    for with in [
+        "          command: cargo publish\n",
+        "          shell: pwsh\n          command: cargo test\n",
+    ] {
+        let (_, said) = retry(with);
+        assert!(said.contains("left out"), "{said}");
+    }
 }
