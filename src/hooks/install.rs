@@ -94,6 +94,12 @@ fn backup_of(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+fn same_text(path: &Path, backup: &Path) -> Option<String> {
+    let is_file = |path: &Path| path.symlink_metadata().is_ok_and(|found| found.is_file());
+    let text = rasp_write::own_utf8(path).filter(|_| is_file(path) && is_file(backup))?;
+    (rasp_write::own_utf8(backup).as_ref() == Some(&text)).then_some(text)
+}
+
 fn load(top: &Path) -> Result<Hooks> {
     let loaded = config::load(top, None)?;
     Ok(loaded.config.hooks)
@@ -153,20 +159,20 @@ pub(crate) fn install(force: bool) -> Result<ExitCode> {
         if path.symlink_metadata().is_ok() && !managed(&path) {
             if force {
                 let backup = backup_of(&path);
-                if backup.symlink_metadata().is_ok() {
+                let kept = shown(&top, &backup);
+                if let Some(same) = same_text(&path, &backup) {
+                    crate::write::take_away(&path, same)
+                        .with_context(|| format!("cannot replace your {name} hook"))?;
+                    writeln!(out, "the existing {name} hook is kept in {kept} already")?;
+                } else if backup.symlink_metadata().is_ok() {
                     bail!(
-                        "{} is an older hook that rasp kept; move or delete it first, so that your {name} hook can be kept there",
-                        shown(&top, &backup)
+                        "{kept} is an older hook that rasp kept; move or delete it first, so that your {name} hook can be kept there"
                     );
+                } else {
+                    rasp_write::move_new(&path, &backup)
+                        .with_context(|| format!("cannot move your {name} hook to {kept}"))?;
+                    writeln!(out, "moved the existing {name} hook to {kept}")?;
                 }
-                rasp_write::move_new(&path, &backup).with_context(|| {
-                    format!("cannot move your {name} hook to {}", shown(&top, &backup))
-                })?;
-                writeln!(
-                    out,
-                    "moved the existing {name} hook to {}",
-                    shown(&top, &backup_of(&path))
-                )?;
             } else {
                 blocked.push(name.clone());
                 continue;
