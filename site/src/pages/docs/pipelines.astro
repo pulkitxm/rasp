@@ -811,6 +811,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       before <code>npm install</code> is not used after it. Bun keeps no such
       list, so there only its lockfile counts;
     </li>
+    <li>
+      for such a task, also every <code>tsconfig</code> and{" "}
+      <code>jsconfig</code> file in its directory, the files that these extend
+      by a relative path, and the files of the projects that they name in{" "}
+      <code>references</code>, wherever they lie;
+    </li>
     <li>the keys of every dependency;</li>
     <li>
       with <code>--affected</code>, for the built-in steps that receive it, the
@@ -1111,6 +1117,15 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       It reads a file outside its <code>inputs</code>, or a file git ignores.
       Widen <code>inputs</code>, or make the task that writes the file a
       dependency.
+    </dd>
+    <dt>
+      <code>tsc -b</code> leaves an old file in its output folder
+    </dt>
+    <dd>
+      <code>tsc -b</code> and <code>incremental</code> trust a{" "}
+      <code>.tsbuildinfo</code> file to know what they wrote. Name it in{" "}
+      <code>outputs</code> beside the folder, such as{" "}
+      <code>["dist/**", "*.tsbuildinfo"]</code>, so both come back together.
     </dd>
     <dt>
       <code>no task or pipeline named</code> or <code>unknown task</code>
