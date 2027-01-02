@@ -214,7 +214,10 @@ pub(super) const fn has_signs(step: Step) -> bool {
     matches!(step, Step::Lint | Step::Fmt)
 }
 
-fn folders_above<'a>(node: &'a Node, loaded: &'a Loaded) -> impl Iterator<Item = &'a Path> {
+pub(super) fn folders_above<'a>(
+    node: &'a Node,
+    loaded: &'a Loaded,
+) -> impl Iterator<Item = &'a Path> {
     let top = up_to_repository(&loaded.root)
         .last()
         .filter(|top| top.join(".git").exists())

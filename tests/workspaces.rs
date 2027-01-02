@@ -852,3 +852,27 @@ fn a_version_after_npm_is_not_a_name() {
     let users = names(&package(&found, "@tea/lib")["dependents"]);
     assert_eq!(users, ["web0", "web1", "web2", "web3"], "{found}");
 }
+
+#[test]
+fn a_config_at_the_root_that_every_type_checker_run_reads_affects_every_package() {
+    let dir = pnpm_repo();
+    let root = dir.path();
+    commit_all(root);
+    for name in [
+        "mypy.ini",
+        "pyrightconfig.json",
+        "gradle/libs.versions.toml",
+        "pom.xml",
+        "analysis_options.yaml",
+    ] {
+        write(root, name, "\n");
+        let affected: Value =
+            serde_json::from_str(&ok(root, &["workspaces", "--json", "--affected"])).unwrap();
+        assert_eq!(affected["affected"]["all"], true, "{name}: {affected}");
+        std::fs::remove_file(root.join(name)).unwrap();
+    }
+    write(root, "apps/web/mypy.ini", "\n");
+    let affected: Value =
+        serde_json::from_str(&ok(root, &["workspaces", "--json", "--affected"])).unwrap();
+    assert_eq!(affected["affected"]["all"], false, "{affected}");
+}

@@ -782,6 +782,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       the lockfile;
     </li>
     <li>
+      for a <code>run</code> task in a folder of the project, the{" "}
+      <a href="/docs/monorepos/">workspace-wide files</a> in each folder above
+      it, such as <code>mypy.ini</code>, <code>pyproject.toml</code> or{" "}
+      <code>tsconfig.base.json</code>;
+    </li>
+    <li>
       for a built-in step in a folder of the project and without its own{" "}
       <code>inputs</code>, the files that lie directly in each folder above it,
       such as <code>ruff.toml</code> or <code>.editorconfig</code>, and the
