@@ -441,6 +441,21 @@ fn a_broken_config_is_reported_and_never_clean() {
 }
 
 #[test]
+fn a_setting_that_ruff_does_not_know_is_named() {
+    let dir = project(&[
+        ("a.py", "import os\n"),
+        ("rasp.toml", "[lint.python]\nbogus = 1\n"),
+    ]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, "import os\n");
+    let found = client.published(&path, 1);
+    assert_eq!(rules(&found), ["rasp/unchecked"]);
+    let message = found[0]["message"].as_str().unwrap();
+    assert!(message.contains("unknown field `bogus`"), "{message}");
+}
+
+#[test]
 fn each_folder_uses_its_own_config() {
     let one = project(&[
         ("a.py", "import os\n"),
