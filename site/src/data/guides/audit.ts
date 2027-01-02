@@ -19,7 +19,7 @@ const guide: CommandGuide = {
           ],
         },
         { h3: "Chrome and Lighthouse" },
-        'rasp does not bundle a browser. With `chrome = "auto"` it uses `CHROME_PATH` or an installed Chrome or Chromium, and otherwise downloads a pinned Chrome for Testing (159.0.8154.107). Lighthouse is always a pinned npm release, 13.9.0, installed on first use. Both are stored in `rasp/audit` under the user cache folder (`~/.cache` on Linux and macOS, the local app data folder on Windows), or in `RASP_AUDIT_CACHE` when set. The Chrome archive is checked against a SHA-256 pinned in rasp for each platform, and the Lighthouse tarball against its npm integrity hash. Lighthouse needs Node.js 22.19 or newer on `PATH`.',
+        'rasp does not bundle a browser. With `chrome = "auto"` it uses `CHROME_PATH` or an installed Chrome or Chromium, and otherwise downloads a pinned Chrome for Testing (159.0.8154.112). Lighthouse is always a pinned npm release, 13.9.1, installed on first use. Both are stored in `rasp/audit` under the user cache folder (`~/.cache` on Linux and macOS, the local app data folder on Windows), or in `RASP_AUDIT_CACHE` when set. The Chrome archive is checked against a SHA-256 pinned in rasp for each platform, and the Lighthouse tarball against its npm integrity hash. Lighthouse needs Node.js 22.19 or newer on `PATH`.',
       ],
     },
     {
@@ -313,7 +313,7 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "`rasp audit web` replaces a Lighthouse CI setup (the `lhci` CLI with a list of URLs, a budgets file and a static server) for the common case of gating a build. It runs the real Lighthouse 13.9.0, so the scores are Lighthouse's own. It does not upload results to a server; the baseline is a JSON file you commit.",
+        "`rasp audit web` replaces a Lighthouse CI setup (the `lhci` CLI with a list of URLs, a budgets file and a static server) for the common case of gating a build. It runs the real Lighthouse 13.9.1, so the scores are Lighthouse's own. It does not upload results to a server; the baseline is a JSON file you commit.",
       ],
     },
     {
