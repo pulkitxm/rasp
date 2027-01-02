@@ -104,7 +104,7 @@ fn scripts_of_the_package(dir: &Path, root: &Path) -> Option<Json> {
     let folders = dir.ancestors();
     let text = folders
         .take_while(|folder| folder.starts_with(root))
-        .find_map(|folder| std::fs::read(folder.join(PACKAGE)).ok())?;
+        .find_map(|folder| plain_file(&folder.join(PACKAGE)))?;
     let mut package: Json = serde_json::from_slice(&text).ok()?;
     Some(package.get_mut("scripts")?.take())
 }
