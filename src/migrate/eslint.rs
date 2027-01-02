@@ -836,6 +836,32 @@ pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()>
     if let Some(name) = FLAT.iter().find(|name| files.has(name)) {
         return flat_config(files, sources, name);
     }
+fn needed_below(files: &Files, source: &mut Source) {
+    let top = files.path("");
+    for path in super::format::with_names(files, LEGACY) {
+        let folder = path.parent().unwrap_or(&path);
+        if folder == top {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let text = crate::engine::read_text(&path).unwrap_or_default();
+        let config = parse_legacy(&name, &text).unwrap_or_default();
+        let extends = config.get("extends").map_or_default(strings);
+        let is_apart = config.get("root") == Some(&Json::Bool(true))
+            && !extends.iter().any(|one| one.starts_with("../"));
+        if !is_apart {
+            source.lost(
+                format!("what {} takes from {}", files.shown(&path), source.name),
+                "ESLint reads both for that folder, so write its settings into a rasp.toml there first",
+            );
+        }
+    }
+}
+
     let found = LEGACY.iter().find(|name| files.has(name));
     let (label, config, removal) = match found {
         Some(name @ (&".eslintrc.js" | &".eslintrc.cjs")) => {
@@ -882,6 +908,15 @@ pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()>
     let mut target = existing_target(files)?;
     merge(&mut target, converted, &mut source);
     let value = Json::Object(target);
+    needed_below(files, &mut source);
+    let package = files.read(&files.path("package.json"))?;
+    let package = package.and_then(|text| serde_json::from_str::<Json>(&text).ok());
+    if package.is_some_and(|package| package.get("eslintIgnore").is_some()) {
+        source.lost(
+            "eslintIgnore in package.json",
+            "write its patterns into ignorePatterns first",
+        );
+    }
     crate::oxlint::validate(&value)?;
     let mut text = serde_json::to_string_pretty(&value)?;
     text.push('\n');
