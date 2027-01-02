@@ -482,3 +482,31 @@ fn a_config_further_down_that_would_be_formatted_another_way_stops_the_move() {
     assert!(out.contains("only after: fixtures/.prettierrc.js"), "{out}");
     assert!(repo.exists(".prettierrc") && !repo.exists("rasp.toml"));
 }
+
+#[test]
+fn a_removed_config_that_git_never_saw_can_be_brought_back() {
+    let prettier = "{ \"semi\": false }\n";
+    let typos = "[default.extend-words]\nteh = \"teh\"\n";
+    let repo = Repo::new(&[(".prettierrc", prettier), ("typos.toml", typos)]);
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(&repo.root)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    drop(git(&["add", "typos.toml"]));
+    let out = repo.migrate();
+    assert!(
+        out.contains("removed typos.toml\n"),
+        "git knows this one:\n{out}"
+    );
+    let (_, after) = out
+        .split_once("removed .prettierrc; git had no copy of it, and `git show ")
+        .unwrap_or_else(|| panic!("no way back is named:\n{out}"));
+    let (name, rest) = after.split_once(' ').unwrap();
+    assert!(rest.starts_with("> .prettierrc` brings it back\n"), "{out}");
+    assert_eq!(git(&["show", name]), prettier);
+}
