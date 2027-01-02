@@ -878,3 +878,40 @@ fn a_crate_follows_its_own_workspace_wherever_that_is() {
         assert_eq!(again, ["a"], "{manifest}");
     }
 }
+
+#[test]
+fn a_patch_in_the_cargo_config_and_one_behind_another_crate_count() {
+    let workspace = "[workspace]\nmembers = [\"a\", \"d\", \"e\"]\nexclude = [\"vendor\"]\n";
+    let patch = "[patch.crates-io]\nserde = { path = \"vendor/serde\" }\n";
+    let replace = "[replace]\n\"serde:1.0.0\" = { path = \"vendor/serde\" }\n";
+    for (manifest, config) in [
+        (format!("{workspace}{patch}"), ""),
+        (format!("{workspace}{replace}"), ""),
+        (workspace.to_owned(), patch),
+        (workspace.to_owned(), "paths = [\"vendor/serde\"]\n"),
+    ] {
+        let dir = project(&[
+            ("Cargo.toml", &manifest),
+            (".cargo/config.toml", config),
+            (
+                "a/Cargo.toml",
+                "[package]\nname = \"a\"\n[dependencies]\nown = { path = \"../vendor/own\" }\n",
+            ),
+            ("d/Cargo.toml", "[package]\nname = \"d\"\n"),
+            (
+                "e/Cargo.toml",
+                "[package]\nname = \"e\"\n[dependencies]\nserde = \"1\"\n",
+            ),
+            (
+                "vendor/own/Cargo.toml",
+                "[package]\nname = \"own\"\n[dependencies]\nserde = \"1\"\n",
+            ),
+            ("vendor/serde/Cargo.toml", "[package]\nname = \"serde\"\n"),
+            ("rasp.toml", PER_PACKAGE),
+        ]);
+        let again = rerun_after(dir.path(), "test", || {
+            write(dir.path(), "vendor/serde/src/lib.rs", "2\n");
+        });
+        assert_eq!(again, ["a", "e"], "{manifest}{config}");
+    }
+}

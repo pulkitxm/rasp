@@ -577,17 +577,31 @@ fn cargo_workspace_of(
     Ok(None)
 }
 
-fn patched_folders(manifest: &toml::Table) -> Vec<String> {
-    let patches = manifest.get("patch").and_then(toml::Value::as_table);
-    let crates = patches
-        .into_iter()
-        .flat_map(toml::Table::values)
-        .filter_map(toml::Value::as_table)
-        .flat_map(toml::Table::values);
-    crates
-        .filter_map(|patch| below("", patch.get("path")?.as_str()?))
-        .map(|folder| format!("{FOLDER}{folder}"))
-        .collect()
+fn patched_folders(root: &Path, manifest: &toml::Table) -> Result<Vec<String>> {
+    let mut configs = Vec::new();
+    for name in [".cargo/config", ".cargo/config.toml"] {
+        configs.extend(toml_file(&root.join(name))?);
+    }
+    let table = |value: &'_ toml::Value| value.as_table().cloned().unwrap_or_default();
+    let mut folders = Vec::new();
+    for all in configs.iter().chain([manifest]) {
+        folders.extend(str_array(all.get("paths")).into_iter().map(str::to_owned));
+        let patches = all.get("patch").map_or_default(table);
+        let replaced = all.get("replace").map_or_default(table);
+        let crates = patches.values().map(table).chain([replaced]);
+        folders.extend(crates.flat_map(|crates| {
+            let path = |crate_: &toml::Value| Some(crate_.get("path")?.as_str()?.to_owned());
+            crates.values().filter_map(path).collect::<Vec<_>>()
+        }));
+    }
+    let folders = folders.iter().filter_map(|folder| below("", folder));
+    Ok(folders.map(|folder| format!("{FOLDER}{folder}")).collect())
+}
+
+fn add_patched(member: &mut Member, patched: &[String]) {
+    if member.deps.len() > member.folders().count() * 2 {
+        member.deps.extend_from_slice(patched);
+    }
 }
 
 fn cargo_member(root: &Path, path: &str, shared: Shared<'_>) -> Result<Option<Member>> {
@@ -642,7 +656,7 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
     let is_member = |path: &str| !is_in(&excluded, path) || is_in(&members, path);
     let is_inside = |path: &str| !path.is_empty() && path.split('/').next() != Some("..");
     let shared = Shared::of(Some(&manifest), "");
-    let patched = patched_folders(&manifest);
+    let patched = patched_folders(root, &manifest)?;
     _ = found.kinds.insert(Kind::Cargo);
     let mut paths = expand(root, &members, "Cargo.toml")?;
     paths.retain(|path| is_member(path));
@@ -660,10 +674,7 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
                 left.push_back(folder.to_owned());
             }
         }
-        let has_others = member.deps.len() > member.folders().count() * 2;
-        member
-            .deps
-            .extend(patched.iter().filter(|_| has_others).cloned());
+        add_patched(&mut member, &patched);
         found.members.push(member);
     }
     let mut patterns = members;
@@ -1103,6 +1114,11 @@ fn outside(root: &Path, members: &[Member]) -> Result<Vec<Member>> {
         let manifest = toml_file(&root.join("pyproject.toml")).ok().flatten();
         manifest.map_or_default(|manifest| uv_sources(&manifest, ""))
     });
+    let patched = std::cell::LazyCell::new(|| {
+        let manifest = toml_file(&root.join("Cargo.toml")).ok().flatten();
+        let folders = manifest.and_then(|manifest| patched_folders(root, &manifest).ok());
+        folders.unwrap_or_default()
+    });
     let named = |member: &Member| -> Vec<(Kind, String)> {
         let folders = member
             .folders()
@@ -1130,7 +1146,11 @@ fn outside(root: &Path, members: &[Member]) -> Result<Vec<Member>> {
                     .as_ref()
                     .and_then(|folder| workspaces.get(folder)?.as_ref());
                 let shared = Shared::of(workspace, folder.as_deref().unwrap_or_default());
-                cargo_member(root, &path, shared)?
+                let mut found = cargo_member(root, &path, shared)?;
+                if let Some(member) = &mut found {
+                    add_patched(member, &patched);
+                }
+                found
             }
             Kind::Go => go_member(root, &path, &replaced)?,
             Kind::Uv => uv_member(root, &path, &shared, || None)?,
