@@ -8,7 +8,7 @@ use biome_js_syntax::{
     AnyJsExpression, JsBinaryExpression, JsBinaryOperator, JsCallExpression, JsSyntaxNode,
     is_in_boolean_context,
 };
-use biome_rowan::{AstNode, BatchMutationExt, SyntaxNodeCast, TextRange};
+use biome_rowan::{AstNode, AstSeparatedList, BatchMutationExt, SyntaxNodeCast, TextRange};
 use biome_rule_options::use_array_some::UseArraySomeOptions;
 
 declare_lint_rule! {
@@ -90,13 +90,17 @@ impl Rule for UseArraySome {
     fn run(ctx: &RuleContext<Self>) -> Self::Signals {
         let call = ctx.query();
         let method_name = call_method_name(call)?;
+        if is_of_jquery(call) {
+            return None;
+        }
 
         if method_name == "filter" {
-            return detect_filter_length_pattern(call);
+            return detect_filter_length_pattern(call).map(|state| state.without_wrong_fix(call));
         }
 
         if method_name == "findIndex" || method_name == "findLastIndex" {
-            return detect_find_index_comparison_pattern(call, &method_name);
+            return detect_find_index_comparison_pattern(call, &method_name)
+                .map(|state| state.without_wrong_fix(call));
         }
 
         if (method_name == "find" || method_name == "findLast")
@@ -212,6 +216,37 @@ impl Rule for UseArraySome {
             mutation,
         ))
     }
+}
+
+impl UseArraySomeState {
+    fn without_wrong_fix(self, call: &JsCallExpression) -> Self {
+        let is_optional = call.is_optional_chain();
+        match self {
+            Self::Fix {
+                replace_node,
+                pattern,
+                ..
+            } if is_optional => Self::Suggest {
+                range: replace_node.range(),
+                pattern,
+            },
+            state => state,
+        }
+    }
+}
+
+fn is_of_jquery(call: &JsCallExpression) -> bool {
+    let takes_a_selector = call
+        .arguments()
+        .ok()
+        .and_then(|arguments| arguments.args().first()?.ok())
+        .and_then(|argument| argument.as_any_js_expression()?.as_static_value())
+        .is_some_and(|value| value.as_string_constant().is_some());
+    takes_a_selector
+        || call.callee().is_ok_and(|callee| {
+            let name = callee.to_trimmed_text();
+            name.text().starts_with('$') || name.text().starts_with("jQuery")
+        })
 }
 
 fn call_method_name(call: &JsCallExpression) -> Option<String> {

@@ -719,6 +719,19 @@ fn an_else_with_a_name_of_its_own_stays() {
 }
 
 #[test]
+fn some_is_only_asked_of_an_array_and_written_where_it_says_the_same() {
+    for text in [
+        "if ($(\"li\").filter(open).length > 0) go();\n",
+        "if (rows.filter(\":visible\").length > 0) go();\n",
+    ] {
+        assert_eq!(places("useArraySome", &[("a.js", text)]), Places::new());
+    }
+    let text = "if (rows?.findIndex(open) !== -1) go();\n";
+    assert_eq!(places("useArraySome", &[("a.js", text)]).len(), 1);
+    assert_eq!(repaired("useArraySome", "a.js", text), text);
+}
+
+#[test]
 fn a_finding_says_in_words_what_its_repair_does() {
     for (rule, text, said) in [
         (
