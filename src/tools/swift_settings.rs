@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use rasp_swift::format::config::{
-    Configuration, FileScopedAccessLevel, Indent, MultilineStringReflowBehavior,
+    Configuration, FileScopedAccessLevel, Indent, MAXIMUM_SPACES, MultilineStringReflowBehavior,
     MultilineTrailingCommaBehavior, OrderedImportsConfiguration, is_rule, rule_names,
 };
 use rasp_swift::format::lint::is_reporting;
@@ -58,9 +58,11 @@ struct SwiftImports {
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct SwiftFormat {
     print_width: Option<usize>,
+    #[schemars(range(max = 255))]
     tab_width: Option<usize>,
     use_tabs: Option<bool>,
     maximum_blank_lines: Option<usize>,
+    #[schemars(range(max = 255))]
     spaces_before_end_of_line_comments: Option<usize>,
     respects_existing_line_breaks: Option<bool>,
     line_break_before_control_flow_keywords: Option<bool>,
@@ -84,6 +86,19 @@ pub(crate) struct SwiftFormat {
 
 impl SwiftFormat {
     pub(crate) fn check(&self) -> anyhow::Result<()> {
+        for (name, value) in [
+            ("tab_width", self.tab_width),
+            (
+                "spaces_before_end_of_line_comments",
+                self.spaces_before_end_of_line_comments,
+            ),
+        ] {
+            if let Some(value) = value.filter(|value| *value > MAXIMUM_SPACES) {
+                anyhow::bail!(
+                    "`{name}` in [fmt.swift] is {value}, and the largest value is {MAXIMUM_SPACES}"
+                );
+            }
+        }
         for rule in self.rules.keys() {
             if is_reporting(rule) {
                 anyhow::bail!(

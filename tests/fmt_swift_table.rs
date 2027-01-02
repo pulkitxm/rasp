@@ -127,6 +127,14 @@ fn a_wrong_key_or_rule_is_an_error_that_names_the_right_place() {
             "unknown field `lineLength`",
         ),
         (
+            "[fmt.swift]\ntab_width = 1000000\n",
+            "`tab_width` in [fmt.swift] is 1000000, and the largest value is 255",
+        ),
+        (
+            "[fmt.swift]\nspaces_before_end_of_line_comments = 256\n",
+            "`spaces_before_end_of_line_comments` in [fmt.swift] is 256",
+        ),
+        (
             "[fmt.swift.rules]\nOrderedImport = false\n",
             "unknown rule `OrderedImport` in [fmt.swift] (did you mean `OrderedImports`?)",
         ),

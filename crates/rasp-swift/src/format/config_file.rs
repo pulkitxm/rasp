@@ -1,7 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use super::config::{
-    Configuration, FileScopedAccessLevel, Indent, MultilineStringReflowBehavior,
+    Configuration, FileScopedAccessLevel, Indent, MAXIMUM_SPACES, MultilineStringReflowBehavior,
     MultilineTrailingCommaBehavior, OrderedImportsConfiguration,
 };
 use super::json5::{JsonObject, JsonResult, JsonValue, parse_json5};
@@ -75,6 +75,10 @@ impl<'o, 'a> Decoder<'o, 'a> {
         self.decode(key, default, decode_count)
     }
 
+    fn spaces(&self, key: &str, default: usize) -> JsonResult<usize> {
+        self.decode(key, default, decode_spaces)
+    }
+
     fn flag(&self, key: &str, default: bool) -> JsonResult<bool> {
         self.decode(key, default, JsonValue::as_bool)
     }
@@ -96,11 +100,11 @@ fn decode_configuration(object: &JsonObject<'_>) -> JsonResult<Configuration> {
     Ok(Configuration {
         maximum_blank_lines: decoder.count("maximumBlankLines", defaults.maximum_blank_lines)?,
         line_length: decoder.count("lineLength", defaults.line_length)?,
-        spaces_before_end_of_line_comments: decoder.count(
+        spaces_before_end_of_line_comments: decoder.spaces(
             "spacesBeforeEndOfLineComments",
             defaults.spaces_before_end_of_line_comments,
         )?,
-        tab_width: decoder.count("tabWidth", defaults.tab_width)?,
+        tab_width: decoder.spaces("tabWidth", defaults.tab_width)?,
         indentation: decoder.decode("indentation", defaults.indentation, decode_indent)?,
         respects_existing_line_breaks: decoder.flag(
             "respectsExistingLineBreaks",
@@ -188,15 +192,25 @@ fn decode_count(value: &JsonValue<'_>) -> JsonResult<usize> {
     usize::try_from(count).map_err(|_| format!("the negative number {count} cannot be used"))
 }
 
-fn decode_optional_count(value: &JsonValue<'_>) -> JsonResult<Option<usize>> {
-    decode_count(value).map(Some)
+fn decode_spaces(value: &JsonValue<'_>) -> JsonResult<usize> {
+    let count = decode_count(value)?;
+    if count > MAXIMUM_SPACES {
+        return Err(format!(
+            "{count} is too large, the largest value is {MAXIMUM_SPACES}"
+        ));
+    }
+    Ok(count)
+}
+
+fn decode_optional_spaces(value: &JsonValue<'_>) -> JsonResult<Option<usize>> {
+    decode_spaces(value).map(Some)
 }
 
 fn decode_indent(value: &JsonValue<'_>) -> JsonResult<Indent> {
     let object = value.as_object()?;
     let decoder = Decoder { object: &object };
-    let spaces = decoder.decode("spaces", None, decode_optional_count)?;
-    let tabs = decoder.decode("tabs", None, decode_optional_count)?;
+    let spaces = decoder.decode("spaces", None, decode_optional_spaces)?;
+    let tabs = decoder.decode("tabs", None, decode_optional_spaces)?;
     match (spaces, tabs) {
         (Some(_), Some(_)) => Err("only one of \"tabs\" or \"spaces\" may be specified".to_owned()),
         (Some(count), None) => Ok(Indent::Spaces(count)),
@@ -373,6 +387,33 @@ mod tests {
         ] {
             assert!(rejects(text), "{text}");
         }
+    }
+
+    #[test]
+    fn no_line_gets_a_million_spaces() {
+        for (key, at) in [
+            ("{tabWidth: N}", "at \"tabWidth\": "),
+            (
+                "{spacesBeforeEndOfLineComments: N}",
+                "at \"spacesBeforeEndOfLineComments\": ",
+            ),
+            (
+                "{indentation: {spaces: N}}",
+                "at \"indentation\": at \"spaces\": ",
+            ),
+            (
+                "{indentation: {tabs: N}}",
+                "at \"indentation\": at \"tabs\": ",
+            ),
+        ] {
+            assert!(!rejects(&key.replace('N', "255")), "{key}");
+            let error = Configuration::from_json(&key.replace('N', "1000000")).unwrap_err();
+            let expected = format!("{at}1000000 is too large, the largest value is 255");
+            assert_eq!(error, expected);
+        }
+        assert!(!rejects(
+            "{lineLength: 1000000, maximumBlankLines: 1000000}"
+        ));
     }
 
     #[test]
