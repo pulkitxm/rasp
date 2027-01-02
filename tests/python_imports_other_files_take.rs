@@ -1,0 +1,138 @@
+use std::path::Path;
+use std::process::Command;
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (path, text) in files {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    dir
+}
+
+fn lint(dir: &Path, args: &[&str]) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--format", "concise"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+const FIX: [&str; 2] = ["--fix", "--unsafe-fixes"];
+
+fn is_kept(files: &[(&str, &str)], name: &str, importer: &str) {
+    let dir = project(files);
+    for args in [&FIX[..], &["--fix", "--unsafe-fixes", "--no-cache"]] {
+        let said = lint(dir.path(), args);
+        let (path, source) = files[0];
+        let left = std::fs::read_to_string(dir.path().join(path)).unwrap();
+        assert_eq!(left, source, "{said}");
+        let reason = format!("(kept: {importer} imports `{name}` from this file)");
+        assert!(said.contains("F401"), "{said}");
+        assert!(said.contains(&reason), "{said}");
+    }
+}
+
+fn is_removed(files: &[(&str, &str)], expected: &str) {
+    let dir = project(files);
+    let said = lint(dir.path(), &FIX);
+    let left = std::fs::read_to_string(dir.path().join(files[0].0)).unwrap();
+    assert_eq!(left, expected, "{said}");
+}
+
+#[test]
+fn an_import_that_another_file_takes_from_here_stays() {
+    let uses = "from b import f\n\nf()\n";
+    is_kept(
+        &[("b.py", "from a import f\n"), ("c.py", uses)],
+        "f",
+        "c.py",
+    );
+    is_kept(&[("b.py", "import f\n"), ("c.py", uses)], "f", "c.py");
+    is_kept(
+        &[("b.py", "from a import g as f\n"), ("c.py", uses)],
+        "f",
+        "c.py",
+    );
+}
+
+#[test]
+fn every_way_to_take_it_counts() {
+    for (path, text) in [
+        (
+            "c.py",
+            "from b import (\n    g,\n    f,\n)\n\nprint(f, g)\n",
+        ),
+        ("c.py", "import b\n\nb.f()\n"),
+        ("c.py", "import b as other\n\nother.f()\n"),
+        ("c.py", "from b import *\n\nf()\n"),
+        ("c.py", "def c():\n    from b import f\n\n    return f\n"),
+        ("c.pyi", "from b import f as f\n"),
+    ] {
+        is_kept(&[("b.py", "from a import f\n"), (path, text)], "f", path);
+    }
+}
+
+#[test]
+fn files_of_a_package_find_each_other() {
+    for (path, text) in [
+        ("shop/c.py", "from .b import f\n\nf()\n"),
+        ("shop/c.py", "from . import b\n\nb.f()\n"),
+        ("shop/inner/c.py", "from ..b import f\n\nf()\n"),
+        ("c.py", "from shop.b import f\n\nf()\n"),
+        ("c.py", "import shop.b\n\nshop.b.f()\n"),
+    ] {
+        is_kept(
+            &[("shop/b.py", "from .a import f\n"), (path, text)],
+            "f",
+            path,
+        );
+        is_kept(
+            &[("shop/b.py", "from a import f\n"), (path, text)],
+            "f",
+            path,
+        );
+    }
+    let init = ("shop/__init__.py", "from a import f\n");
+    is_removed(&[init, ("c.py", "from shop import f\n\nf()\n")], init.1);
+}
+
+#[test]
+fn an_import_that_nobody_takes_is_removed() {
+    let source = "from a import f\n\nx = 1\n";
+    let expected = "x = 1\n";
+    for (path, text) in [
+        ("c.py", "from b import x\n\nprint(x)\n"),
+        ("c.py", "from d import f\n\nf()\n"),
+        ("c.py", "import b\n\nprint(b.x)\n"),
+    ] {
+        is_removed(&[("b.py", source), (path, text)], &format!("\n{expected}"));
+    }
+}
+
+#[test]
+fn only_the_import_that_is_needed_stays() {
+    is_removed(
+        &[
+            ("b.py", "import os\nfrom a import f, g\n\nx = 1\n"),
+            ("c.py", "from b import f\n\nf()\n"),
+        ],
+        "from a import f\n\nx = 1\n",
+    );
+}
+
+#[test]
+fn the_other_file_is_found_when_only_one_file_is_fixed() {
+    let dir = project(&[
+        ("rasp.toml", ""),
+        ("shop/b.py", "from a import f\n"),
+        ("web/c.py", "from shop.b import f\n\nf()\n"),
+    ]);
+    let said = lint(dir.path(), &["--fix", "--unsafe-fixes", "shop/b.py"]);
+    let left = std::fs::read_to_string(dir.path().join("shop/b.py")).unwrap();
+    assert_eq!(left, "from a import f\n", "{said}");
+    assert!(said.contains("web/c.py imports `f`"), "{said}");
+}

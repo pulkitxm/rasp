@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -8,6 +8,7 @@ use ruff_diagnostics::{Applicability, Fix};
 use ruff_linter::UnresolvedRuleSelector;
 use ruff_linter::linter::{FixerResult, ParseSource};
 use ruff_linter::package::PackageRoot;
+use ruff_linter::registry::Rule;
 use ruff_linter::rule_selector::PreviewOptions;
 use ruff_linter::settings::fix_safety_table::FixSafetyTable;
 use ruff_linter::settings::types::{PreviewMode, UnsafeFixes};
@@ -496,8 +497,164 @@ pub(crate) fn mark(
     }
 }
 
-#[expect(clippy::too_many_arguments)]
+#[derive(Default)]
+struct Imported(Vec<(String, String)>);
+
+impl<'a> Visitor<'a> for Imported {
+    fn visit_stmt(&mut self, statement: &'a Stmt) {
+        match statement {
+            Stmt::Import(import) => {
+                for alias in &import.names {
+                    let bound = alias.asname.as_ref().map(ToString::to_string);
+                    if let Some(bound) = bound.or_else(|| {
+                        let first = alias.name.split('.').next();
+                        first.map(str::to_owned)
+                    }) {
+                        self.0.push((bound, alias.name.to_string()));
+                    }
+                }
+            }
+            Stmt::ImportFrom(import) => {
+                let above = ".".repeat(import.level as usize);
+                let module = import.module.as_ref().map_or("", |module| module.as_str());
+                let dot = if module.is_empty() { "" } else { "." };
+                for alias in &import.names {
+                    let bound = alias.asname.as_ref().unwrap_or(&alias.name);
+                    self.0.push((
+                        bound.to_string(),
+                        format!("{above}{module}{dot}{}", alias.name),
+                    ));
+                }
+            }
+            Stmt::FunctionDef(_) | Stmt::ClassDef(_) => {}
+            _ => walk_stmt(self, statement),
+        }
+    }
+}
+
+fn imported(source: &str) -> Vec<(String, String)> {
+    let mut imported = Imported::default();
+    if let Ok(module) = ruff_python_parser::parse_module(source) {
+        imported.visit_body(&module.syntax().body);
+    }
+    imported.0
+}
+
+struct Needed {
+    by: BTreeMap<String, String>,
+    gone: Vec<(String, String)>,
+}
+
+impl Needed {
+    fn of(path: &Path, before: &SourceKind, after: &SourceKind) -> Option<Self> {
+        if matches!(before, SourceKind::IpyNotebook(_)) {
+            return None;
+        }
+        let left = imported(after.source_code());
+        let mut gone = imported(before.source_code());
+        gone.retain(|(bound, _)| !left.iter().any(|(other, _)| other == bound));
+        let names: Vec<&str> = gone.iter().map(|(bound, _)| bound.as_str()).collect();
+        if names.is_empty() {
+            return None;
+        }
+        let by: BTreeMap<String, String> = crate::importers::of(path, &names)
+            .into_iter()
+            .map(|(name, importer)| (name.to_owned(), importer))
+            .collect();
+        gone.retain(|(bound, _)| by.contains_key(bound));
+        (!by.is_empty()).then_some(Self { by, gone })
+    }
+
+    fn keeps_every_import(&self) -> bool {
+        self.gone.iter().any(|(_, from)| from.starts_with('.'))
+    }
+
+    fn without_their_fixes(&self, settings: &LinterSettings) -> LinterSettings {
+        let mut settings = settings.clone();
+        if self.keeps_every_import() {
+            settings.rules.disable(Rule::UnusedImport);
+        } else {
+            let allowed = &mut settings.pyflakes.allowed_unused_imports;
+            allowed.extend(self.gone.iter().map(|(_, from)| from.clone()));
+        }
+        settings
+    }
+
+    fn explain(&self, found: &mut [Diagnostic]) {
+        for diagnostic in found {
+            let code = diagnostic.secondary_code().map(SecondaryCode::as_str);
+            if code != Some(UNUSED_IMPORT) || diagnostic.fix().is_none() {
+                continue;
+            }
+            let said = diagnostic.concise_message().to_string();
+            let import = said.split('`').nth(1).unwrap_or_default();
+            let import = import.split(" as ").next().unwrap_or_default();
+            let named = self.gone.iter().find(|(_, from)| from == import);
+            let reason = match named.and_then(|(name, _)| self.by.get_key_value(name)) {
+                Some((name, importer)) => {
+                    format!("kept: {importer} imports `{name}` from this file")
+                }
+                None if self.keeps_every_import() => {
+                    "not fixed: other files need imports beside it".to_owned()
+                }
+                None => continue,
+            };
+            let message = format!("{} ({reason})", diagnostic.headline_message());
+            diagnostic.set_headline_message(message);
+            diagnostic.remove_fix();
+        }
+    }
+}
+
+fn removes_imports(fixed: &FixerResult<'_>) -> bool {
+    fixed
+        .fixed
+        .iter()
+        .any(|(_, code, count)| count > 0 && code.map(SecondaryCode::as_str) == Some(UNUSED_IMPORT))
+}
+
 pub(crate) fn lint_fix<'a>(
+    path: &Path,
+    package: Option<PackageRoot<'_>>,
+    noqa: flags::Noqa,
+    unsafe_fixes: UnsafeFixes,
+    settings: &LinterSettings,
+    source: &'a SourceKind,
+    source_type: PySourceType,
+) -> Result<FixerResult<'a>> {
+    let fix = |settings: &LinterSettings| {
+        fix_with_care(
+            path,
+            package,
+            noqa,
+            unsafe_fixes,
+            settings,
+            source,
+            source_type,
+        )
+    };
+    let fixed = fix(settings)?;
+    if !is_careful() || !removes_imports(&fixed) {
+        return Ok(fixed);
+    }
+    let Some(needed) = Needed::of(path, source, &fixed.transformed) else {
+        return Ok(fixed);
+    };
+    let mut fixed = fix(&needed.without_their_fixes(settings))?;
+    fixed.result = ruff_linter::linter::lint_only(
+        path,
+        package,
+        settings,
+        noqa,
+        &fixed.transformed,
+        source_type,
+        ParseSource::None,
+    );
+    needed.explain(&mut fixed.result.diagnostics);
+    Ok(fixed)
+}
+
+fn fix_with_care<'a>(
     path: &Path,
     package: Option<PackageRoot<'_>>,
     noqa: flags::Noqa,
