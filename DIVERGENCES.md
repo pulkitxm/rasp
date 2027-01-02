@@ -4130,7 +4130,8 @@ pattern names, where lychee looks for the pattern anywhere in the address.
 Answers with 500, 502, 503 and 504 are
 asked for again. A page that leads to an app, as in `some-app://open`, is fine.
 rasp speaks HTTP/1.1 and lychee HTTP/2 where it can, so a few servers that keep
-programs out answer 403 to one of them and not to the other. After a redirect
+programs out answer 403 to one of them and not to the other. lychee counts that
+answer as broken, and 999 too; rasp warns that the page was not checked. After a redirect
 to another host, headers and passwords of the first one are not sent. An
 address in a private network, such as `http://localhost:3000`, is only asked when
 a setting names its host; otherwise a warning counts its links, where lychee

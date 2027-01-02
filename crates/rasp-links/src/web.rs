@@ -22,6 +22,7 @@ const LONGEST_WAIT: Duration = Duration::from_mins(1);
 const CONNECT: Duration = Duration::from_secs(10);
 const STACK: usize = 1024 * 1024;
 const MOST_REFUSALS: usize = 3;
+const TURNS_PROGRAMS_AWAY: [u16; 2] = [403, 999];
 const USUAL_ANSWER: Duration = Duration::from_secs(5);
 
 pub struct Net {
@@ -388,6 +389,9 @@ impl Web {
         }
         if is_busy {
             return done(Err(Why::NotAsked(Skip::Busy, host)));
+        }
+        if TURNS_PROGRAMS_AWAY.contains(&reply.code) {
+            return done(Err(Why::NotAsked(Skip::Closed, host)));
         }
         done(Err(rejected(reply.code)))
     }
