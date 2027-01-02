@@ -124,7 +124,8 @@ const NAMED_IN_CODE: [(&str, &[&str]); 34] = [
 const FFMPEG: &[&str] = &["ffmpeg", "ffprobe"];
 const MAGICK: &[&str] = &["convert", "magick"];
 
-const STARTS: [(&str, &[&str]); 41] = [
+const STARTS: [(&str, &[&str]); 51] = [
+    ("basedpyright", &["python", "python3"]),
     ("bun", &["node"]),
     ("bundle", &["ruby"]),
     ("bunx", &["bun"]),
@@ -142,6 +143,7 @@ const STARTS: [(&str, &[&str]); 41] = [
     ("gem", &["ruby"]),
     ("go", &["cc"]),
     ("gradle", &["java", "javac"]),
+    ("hatch", &["python", "python3"]),
     ("javac", &["java"]),
     ("karma", &[BROWSERS]),
     ("lhci", &[BROWSERS]),
@@ -149,20 +151,28 @@ const STARTS: [(&str, &[&str]); 41] = [
     ("mix", &["elixir"]),
     ("msedge", &[BROWSERS]),
     ("mvn", &["java", "javac"]),
+    ("mypy", &["python", "python3"]),
+    ("nox", &["python", "python3"]),
     ("npm", &["node"]),
     ("npx", &["npm"]),
+    ("pdm", &["python", "python3"]),
     ("phpunit", &["php"]),
     ("pip", &["python"]),
     ("pip3", &["python3"]),
+    ("pipenv", &["python", "python3"]),
     ("pnpm", &["node"]),
     ("pnpx", &["pnpm"]),
     ("poetry", &["python", "python3"]),
+    ("pyrefly", &["python", "python3"]),
+    ("pyright", &["python", "python3"]),
     ("pytest", &["python", "python3"]),
     ("python3", &["python"]),
     ("rake", &["ruby"]),
     ("rubocop", &["ruby"]),
     ("rustc", &["cc"]),
     ("swiftc", &["swift"]),
+    ("tox", &["python", "python3"]),
+    ("ty", &["python", "python3"]),
     ("uv", &["python", "python3"]),
     ("uvx", &["uv"]),
     ("yarn", &["node"]),
@@ -615,6 +625,7 @@ struct Known {
 static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
 
 pub(super) fn forget() {
+    super::environments::forget();
     *KNOWN.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
@@ -794,7 +805,7 @@ fn homes_of(path: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn variable(name: &str) -> Option<PathBuf> {
+pub(super) fn variable(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).map(PathBuf::from)
 }
 
@@ -820,6 +831,21 @@ fn places_of_ruby(homes: &[PathBuf]) -> Vec<PathBuf> {
         .chain(chosen)
         .map(|folder| folder.join("specifications"))
         .collect()
+}
+
+pub(super) fn starts_python(names: &Names) -> bool {
+    let is_python = |name: &str| matches!(name, "python" | "python3");
+    names.iter().any(|name| {
+        let started = STARTS.iter().filter(|(starter, _)| starter == name);
+        is_python(name)
+            || started
+                .flat_map(|(_, started)| *started)
+                .any(|name| is_python(name))
+    })
+}
+
+pub(super) fn packages_in(homes: &[PathBuf]) -> Names {
+    installed(&places_of_python(homes))
 }
 
 fn packages(name: &str, path: Option<&Path>) -> Names {
@@ -850,13 +876,18 @@ fn packages(name: &str, path: Option<&Path>) -> Names {
         _ if has_an_environment => places_of_python(&homes),
         _ => return Names::new(),
     };
+    installed(&places)
+}
+
+fn installed(places: &[PathBuf]) -> Names {
     let found = places.iter().flat_map(|place| listed(place));
     found
-        .map(|entry| name_of(&entry))
-        .filter(|name| {
-            [".dist-info", ".egg-info", ".egg-link", ".gemspec"]
+        .filter_map(|entry| {
+            let name = name_of(&entry);
+            let is_wanted = [".dist-info", ".egg-info", ".egg-link", ".gemspec"]
                 .iter()
-                .any(|end| name.ends_with(end))
+                .any(|end| name.ends_with(end));
+            is_wanted.then_some(name)
         })
         .collect()
 }

@@ -737,6 +737,114 @@ fn a_task_runs_again_with_another_version_of_an_installed_package() {
     assert!(!is_cached(&run_env(dir.path(), &args, &env), "unit"));
 }
 
+fn installed(environment: &Path, version: &str) {
+    let packages = environment.join("lib/python3.12/site-packages");
+    drop(std::fs::remove_dir_all(&packages));
+    write(environment, "pyvenv.cfg", "version = 3.12.1\n");
+    let about = format!("tea-{version}.dist-info/METADATA");
+    write(&packages, &about, "Name: tea\n");
+}
+
+#[test]
+fn a_task_runs_again_with_another_package_in_an_environment_that_is_not_on_the_path() {
+    for (environment, tasks) in [
+        (
+            ".venv",
+            &[
+                ("true .venv/bin/mypy .", "inputs = [\"go.mod\"]"),
+                ("true .venv/bin/python -m mypy .", "cache = true"),
+                ("true . .venv/bin/activate", "inputs = [\"go.mod\"]"),
+                ("true uv run mypy .", "inputs = [\"go.mod\"]"),
+                ("true pyright", "inputs = [\"go.mod\"]"),
+                ("true make check", "inputs = [\"src/**\"]"),
+                ("true mypy .", "cwd = \"src\"\ncache = true"),
+            ][..],
+        ),
+        ("env", &[("true mypy .", "inputs = [\"go.mod\"]")]),
+        (
+            "src/.venv",
+            &[("true cd src && true mypy .", "cache = true")],
+        ),
+        ("api/.venv", &[("true make check", "cache = true")]),
+        (
+            "tools/venv",
+            &[(
+                "true check",
+                "env = { TOOLS = \"tools/venv/bin\" }\ninputs = [\"go.mod\"]",
+            )],
+        ),
+    ] {
+        let dir = repo();
+        let root = dir.path();
+        write(root, ".gitignore", ".venv/\nvenv/\nenv/\n");
+        write(root, "go.mod", "module tea\n");
+        write(root, "src/app.py", "x = 1\n");
+        write(root, "api/pyproject.toml", "[project]\n");
+        let names: Vec<String> = (0..tasks.len()).map(|at| format!("types{at}")).collect();
+        let each = tasks.iter().zip(&names);
+        let mut config: Vec<String> = each
+            .map(|((run, more), name)| format!("[tasks.{name}]\nrun = \"{run}\"\n{more}\n"))
+            .collect();
+        config.push(format!("[pipelines.all]\ntasks = {names:?}\n"));
+        write(root, "rasp.toml", &config.join("\n"));
+        let environment = root.join(environment);
+        installed(&environment, "1.0");
+        let counts = |change: &dyn Fn()| {
+            change();
+            for expected in [false, true] {
+                let said = run(root, &["run", "all"]);
+                for (name, (run, _)) in names.iter().zip(tasks) {
+                    assert_eq!(is_cached(&said, name), expected, "{run}: {said}");
+                }
+            }
+        };
+        counts(&|| ());
+        counts(&|| installed(&environment, "2.0"));
+        counts(&|| write(&environment, "pyvenv.cfg", "version = 3.12.2\n"));
+        counts(&|| std::fs::remove_dir_all(&environment).unwrap());
+    }
+}
+
+#[test]
+fn the_environment_that_a_variable_chooses_for_uv_counts() {
+    let dir = repo();
+    let root = dir.path();
+    let environment = tempfile::tempdir().unwrap();
+    write(root, "app.py", "x = 1\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.types]\nrun = \"true uv run mypy .\"\ncache = true\n",
+    );
+    let chosen = environment.path().to_str().unwrap();
+    for version in ["1.0", "2.0"] {
+        installed(environment.path(), version);
+        for expected in [false, true] {
+            let env = [("UV_PROJECT_ENVIRONMENT", chosen)];
+            let said = run_env(root, &["run", "types"], &env);
+            assert_eq!(is_cached(&said, "types"), expected, "{version}: {said}");
+        }
+    }
+}
+
+#[test]
+fn an_environment_changes_nothing_for_a_task_without_python() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, ".gitignore", ".venv/\n");
+    write(root, "a.js", "export const a = 1;\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"true a.js\"\ninputs = [\"a.js\"]\n",
+    );
+    installed(&root.join(".venv"), "1.0");
+    let args = ["run", "unit"];
+    assert!(!is_cached(&run(root, &args), "unit"));
+    installed(&root.join(".venv"), "2.0");
+    assert!(is_cached(&run(root, &args), "unit"));
+}
+
 #[cfg(unix)]
 fn copied(from: &Path, to: &Path, name: &str) {
     std::fs::create_dir_all(to).unwrap();
