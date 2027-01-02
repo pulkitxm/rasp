@@ -887,3 +887,21 @@ fn a_lint_rule_reaches_every_file_that_the_includes_of_biome_name() {
         assert_eq!(code, i32::from(is_moved), "{includes}:\n{out}");
     }
 }
+
+#[test]
+fn a_linter_that_is_off_does_not_delete_the_rest_of_the_biome_config() {
+    for rest in [
+        "\"linter\": { \"enabled\": false }, \"assist\": { \"actions\": { \"source\": { \"useSortedKeys\": \"on\" } } }",
+        "\"linter\": { \"enabled\": false }, \"overrides\": [{ \"includes\": [\"src/**\"], \"linter\": { \"enabled\": true, \"rules\": { \"suspicious\": { \"noVar\": \"error\" } } } }]",
+        "\"linter\": { \"rules\": { \"correctness\": { \"noUnknownUnit\": \"error\" } } }, \"javascript\": { \"linter\": { \"enabled\": false } }, \"assist\": { \"enabled\": false }",
+    ] {
+        let repo = Repo::new(&[
+            ("biome.json", &format!("{{ {rest} }}\n")),
+            ("src/a.js", "export const a = 1;\n"),
+        ]);
+        let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("not imported"), "{rest}:\n{out}");
+        assert!(repo.exists("biome.json"), "{rest}:\n{out}");
+    }
+}

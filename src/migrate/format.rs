@@ -111,8 +111,13 @@ fn of_biome(files: &Files, name: &str, config: &Json) -> Result<Vec<Move>> {
         return Ok(moved(source, Table::new(), Proof::Format));
     }
     let mut done = Vec::new();
+    #[cfg(feature = "js")]
     let has_linter = config.pointer("/linter/enabled") != Some(&Json::Bool(false));
-    if !has_linter || !cfg!(feature = "js") {
+    #[cfg(feature = "js")]
+    let is_read_twice = has_linter || !super::biome::moves(files)?.is_empty();
+    #[cfg(not(feature = "js"))]
+    let is_read_twice = false;
+    if !is_read_twice {
         done.push(files.path(name));
     }
     let mut table = biome(files, config, &mut source);

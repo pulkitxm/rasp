@@ -348,7 +348,13 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
     let is_linting = !is_off("/linter/enabled") && !is_off("/javascript/linter/enabled");
     let is_sorting = config.get("assist").is_some() && organizer(&config).is_some();
     let others = other_actions(&config);
-    if !is_linting && !is_sorting && others.is_empty() {
+    let own = config.get("overrides").and_then(Json::as_array);
+    let is_on_below = own
+        .into_iter()
+        .flatten()
+        .any(|item| item.pointer("/linter/enabled") == Some(&Json::Bool(true)));
+    let is_partly_on = !is_linting && (is_on_below || !is_off("/linter/enabled"));
+    if !is_linting && !is_sorting && others.is_empty() && !is_partly_on {
         return Ok(Vec::new());
     }
     let mut source = Source::new(format!("the lint rules of {name}"), TARGET);
@@ -384,6 +390,12 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
         source.dropped(
             "the JSON inside of `<script>` elements",
             "data such as JSON-LD and import maps, which rasp does not check",
+        );
+    }
+    if is_partly_on {
+        source.lost(
+            "the rules for the files or languages that the linter stays on for",
+            "biome.json turns it off for the others, so write these rules by hand",
         );
     }
     if !others.is_empty() {
