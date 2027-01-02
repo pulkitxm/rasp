@@ -1526,7 +1526,7 @@ fn pre_commit_settings(
                 "`ci` of .pre-commit-config.yaml was not imported; pre-commit.ci reads it"
                     .to_owned(),
             );
-        } else if !PRE_COMMIT_TOP.contains(&key) {
+        } else if !PRE_COMMIT_TOP.contains(&key) && !key.starts_with("x-") {
             migration.lose(format!(
                 "`{key}` of .pre-commit-config.yaml was dropped; port it by hand"
             ));
