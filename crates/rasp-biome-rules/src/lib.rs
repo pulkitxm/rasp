@@ -261,9 +261,16 @@ pub fn organized(
         return Ok(None);
     }
     let read_again = read_as(&after, source);
-    let keeps_everything =
-        !read_again.has_errors() && comments(&read_again.tree()) == comments(&before);
+    let keeps_everything = !read_again.has_errors()
+        && first_line_for_the_shell(&after) == first_line_for_the_shell(text)
+        && comments(&read_again.tree()) == comments(&before);
     Ok(changed(text, &after, true).filter(|_| keeps_everything))
+}
+
+fn first_line_for_the_shell(text: &str) -> Option<&str> {
+    text.trim_start_matches('\u{feff}')
+        .starts_with("#!")
+        .then(|| text.lines().next())?
 }
 
 fn comments(root: &AnyJsRoot) -> Vec<String> {
