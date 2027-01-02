@@ -78,3 +78,26 @@ fn directives_know_the_departments_and_cops_of_plugins() {
         (1, Some(expected))
     );
 }
+
+#[test]
+fn an_endless_method_keeps_the_comments_in_its_head() {
+    let long = "why ".repeat(30);
+    for text in [
+        format!("def a(b) = # {long}\n  b.c\n"),
+        format!("def a(b) # {long}\n  = b.c\n"),
+        format!("def a = # {long}\n  # more\n  c\n"),
+        format!("def # {long}\n  a = c\n"),
+        format!("def self. # {long}\n  a(b) = b.c\n"),
+    ] {
+        for cop in ["Layout/LineLength", "Style/EndlessMethod"] {
+            for keep_code in [true, false] {
+                let found = corrected(cop, &text, keep_code);
+                assert_eq!(found, (1, None), "{cop}: {text}");
+            }
+        }
+    }
+    let text = format!("def a(b) = c(b, # {long}\n             b) # end\n");
+    let expected = format!("def a(b)\n  c(b, # {long}\n             b)\nend # end\n");
+    let found = corrected("Layout/LineLength", &text, true);
+    assert_eq!(found, (2, Some(expected)));
+}
