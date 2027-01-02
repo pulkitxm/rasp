@@ -408,6 +408,37 @@ SwiftLint drops a whole list, such as `excluded`, without a word when one of its
 
 `.swiftformat` belongs to SwiftFormat, another formatter with other rules, which nobody has ported. rasp leaves the Swift files of such a project as they are unless it also has a `.swift-format`, names each of them in a warning and counts it as skipped. The exit code stays 0, also with `rasp fmt --check`; with `--strict` it is 2, for a CI job that must not pass a file that nobody checked. rasp does not translate the options, because most of them have no counterpart in swift-format and the result would be a third style.
 
+## Swift: a file with Windows line endings gets the same layout
+
+swift-format 6.4.4 takes the empty lines of such a file for something else. It drops the empty line between two functions and moves a comment of its own above the imports:
+
+```swift
+import Kt
+
+// One.
+
+func a() {
+  b()
+}
+
+func c() {}
+```
+
+becomes
+
+```swift
+// One.
+
+import Kt
+
+func a() {
+  b()
+}
+func c() {}
+```
+
+rasp prints what both print for the same file with Unix line endings: the source above, unchanged.
+
 ## Swift: where swift-format changes code or loses comments
 
 swift-format 6.4.4 also deletes or moves some comments, breaks some code and needs a second run in some files. rasp keeps the comments and the code, and writes the text that further runs of swift-format settle on. When it cannot, it leaves the file as it is and says so. [PARITY.md](crates/rasp-swift/PARITY.md) lists every known case with an example, and does the same for the findings and fixes of SwiftLint 0.65.1.
