@@ -25,13 +25,18 @@ const CONFIG_FORMATS: [&str; 9] = [
 
 const SCRIPT_CONFIG_FORMATS: [&str; 7] = ["js", "cjs", "mjs", "ts", "cts", "mts", "json"];
 
-const CROSS_FILE_SETTINGS: [&str; 5] = [
+const CROSS_FILE_SETTINGS: [&str; 8] = [
     "import",
     "typeAware",
     "type-aware",
+    "type_aware",
     "typeCheck",
+    "type_check",
     "jsPlugins",
+    "js_plugins",
 ];
+
+const CROSS_FILE_RULES: &str = "oxlint/import/";
 
 const LYCHEE_MANIFESTS: [&str; 3] = ["package.json", "pyproject.toml", "Cargo.toml"];
 
@@ -728,7 +733,10 @@ impl Search<'_> {
             .chain(&["extends"])
             .map(|setting| (*setting).to_owned())
             .collect();
+        let own = self.files.iter().filter(|file| crate::config::is_own(file));
+        let own: Vec<&PathBuf> = own.collect();
         !mentioning(&configs, &settings).is_empty()
+            || !mentioning(&own, &[CROSS_FILE_RULES.to_owned()]).is_empty()
     }
 
     fn follow_scripts(&mut self, scripts: &[PathBuf]) {
@@ -1056,19 +1064,27 @@ mod tests {
 
     #[test]
     #[cfg(feature = "js")]
-    fn a_plugin_in_rasp_toml_checks_the_packages_that_use_a_module() {
-        let project = project(&[
-            ("package.json", r#"{"name":"r","workspaces":["p/*"]}"#),
-            ("rasp.toml", "[lint.javascript]\nplugins = [\"import\"]\n"),
-            ("p/a/package.json", r#"{"name":"a"}"#),
-            ("p/a/a.ts", ""),
-            (
-                "p/b/package.json",
-                r#"{"name":"b","dependencies":{"a":"*"}}"#,
-            ),
-            ("p/b/b.ts", ""),
-        ]);
-        assert_eq!(project.lint(&["p/a/a.ts"], &[]), ["p/a/a.ts", "p/b/b.ts"]);
+    fn a_setting_in_rasp_toml_that_reads_other_files_checks_the_packages_that_use_a_module() {
+        for (config, all) in [
+            ("[lint.javascript]\nplugins = [\"import\"]\n", true),
+            ("[lint.javascript]\ntype_aware = true\n", true),
+            ("[rules]\n\"oxlint/import/named\" = \"error\"\n", true),
+            ("[rules]\n\"oxlint/eslint/no-var\" = \"error\"\n", false),
+        ] {
+            let project = project(&[
+                ("package.json", r#"{"name":"r","workspaces":["p/*"]}"#),
+                ("rasp.toml", config),
+                ("p/a/package.json", r#"{"name":"a"}"#),
+                ("p/a/a.ts", ""),
+                (
+                    "p/b/package.json",
+                    r#"{"name":"b","dependencies":{"a":"*"}}"#,
+                ),
+                ("p/b/b.ts", ""),
+            ]);
+            let found = project.lint(&["p/a/a.ts"], &[]);
+            assert_eq!(found.contains(&"p/b/b.ts".to_owned()), all, "{config}");
+        }
     }
 
     #[test]
