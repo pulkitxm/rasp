@@ -46,7 +46,7 @@ The tag starts the Release workflow (`.github/workflows/release.yml`).
 | Chocolatey                               | Pushes the package for moderation                                                                                                                                                                                          |
 | Snap (amd64, arm64)                      | Uploads to the Snap Store's stable channel, then asks the store for the version                                                                                                                                            |
 | AUR                                      | Pushes `rasp-bin`                                                                                                                                                                                                          |
-| Launchpad PPA                            | Uploads signed source packages to `ppa:pulkitxm/rasp`, then waits until Launchpad has built each of them                                                                                                                   |
+| Launchpad PPA                            | Uploads signed source packages to `ppa:pulkitxm/rasp`, then starts the Launchpad check workflow                                                                                                                            |
 
 The gate runs every read-only command and `rasp fmt` twice on about 40 small public repositories, then compares the findings of `rasp check`, `rasp lint` and `rasp spell` with the last release. A panic, timeout, leftover process, tool failure, output that changes between runs, file that a second `rasp fmt` changes or finding the last release had fails it. If the change is intended or already has an issue, add a `[[known]]` entry with the issue or pull request number to `eval/gate.toml` on `main` (without `repo` it covers every repo, with `count` it covers a lost finding only up to that many, and with `folders` every finding lost in folders of these names), then move the tag to that commit: nothing is published before the gate passes. The Stability gate workflow (`.github/workflows/gate.yml`) runs the same check on `main` every week and can be started by hand, so run it before tagging:
 
@@ -59,6 +59,12 @@ The wide sweep (`.github/workflows/wide.yml`) runs it on every repository in `ev
 A job whose secret is not set fails and names it, and the other channels go on: set it and use "Re-run failed jobs". When the workflow is done, check that the release has all its assets and that `releases/latest` is the new tag.
 
 When a job fails, use "Re-run failed jobs". Each job skips what is published already, and the archives of a published release are never replaced, because npm, PyPI, WinGet, Chocolatey and Homebrew name their checksums. The first five crates that crates.io has never seen go up at once and each further one waits about 10 minutes, so the crates.io job of a release with 15 new crates takes about two hours. Do not re-run the image job of an older tag: it moves `:latest` back.
+
+Launchpad builds the packages after the upload. The Launchpad check workflow (`.github/workflows/ppa-check.yml`) waits for the builds in a run of its own, so a slow Launchpad holds back neither the site nor the VS Code extension. The Release workflow can be green while that run still waits or fails, so look at both. To check an upload again, give it the number of the run that uploaded:
+
+```sh
+gh workflow run ppa-check.yml -R pulkitxm/rasp -f run=<run>
+```
 
 ## 6. Merge the pin pull request
 
