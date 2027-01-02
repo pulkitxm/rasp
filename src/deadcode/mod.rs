@@ -835,13 +835,26 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     if let Some(unused) = unused_crates {
         let removed = rust::fix(&unused, &crates, &cwd, &mut unsaved)?;
         writeln!(err, "rasp deadcode: removed {removed} Rust dependencies")?;
-        let guesses = unused.iter().filter(|finding| finding.is_guess).count();
-        if guesses > 0 {
-            let noun = if guesses == 1 {
+        let is_written = |finding: &report::Finding| {
+            finding.is_guess && finding.message.ends_with(rust::WRITTEN_BY_BUILD)
+        };
+        let noun = |count: usize| {
+            if count == 1 {
                 "dependency"
             } else {
                 "dependencies"
-            };
+            }
+        };
+        let written = unused.iter().filter(|finding| is_written(finding)).count();
+        if written > 0 {
+            writeln!(
+                err,
+                "rasp deadcode: kept {written} Rust {} because a build script writes code that rasp does not read; check them by hand",
+                noun(written)
+            )?;
+        }
+        let guesses = unused.iter().filter(|finding| finding.is_guess).count() - written;
+        if guesses > 0 {
             let is_missing = |finding: &report::Finding| {
                 finding.is_guess && finding.message.ends_with(rust::NOT_DOWNLOADED)
             };
@@ -852,7 +865,8 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
             };
             writeln!(
                 err,
-                "rasp deadcode: kept {guesses} Rust {noun} because rasp cannot look up the names of their libraries; {advice}"
+                "rasp deadcode: kept {guesses} Rust {} because rasp cannot look up the names of their libraries; {advice}",
+                noun(guesses)
             )?;
         }
     }

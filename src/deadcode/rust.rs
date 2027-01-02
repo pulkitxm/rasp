@@ -11,6 +11,8 @@ use self::sources::Sources;
 use super::report::Finding;
 
 pub(super) const NOT_DOWNLOADED: &str = " (a guess, its crate is not downloaded)";
+pub(super) const WRITTEN_BY_BUILD: &str =
+    " (a guess, rasp does not read the code that the build script writes)";
 const SECTIONS: &[&str] = &["dependencies", "dev-dependencies", "build-dependencies"];
 
 #[derive(Debug)]
@@ -348,6 +350,13 @@ fn lib_name(key: &str) -> String {
     key.replace('-', "_")
 }
 
+static WRITTEN: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r#"\binclude!\s*[(\[{]\s*concat!\s*[(\[{]\s*env!\s*\(\s*"OUT_DIR"|\binclude_proto!\s*[(\[{]"#,
+    )
+    .ok()
+});
+
 fn path_use(names: &str) -> String {
     format!(r"(?:^|[^A-Za-z0-9_:$]|(?:^|[^A-Za-z0-9_>:]|->):: *)({names})\s*(?:::|(?-u:\b)as\s)")
 }
@@ -432,6 +441,7 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Analysis> {
             .filter_map(|ident| written_out_by(ident))
             .collect();
         used.extend(written_out);
+        let is_written = WRITTEN.as_ref().is_some_and(|it| it.is_match(&code));
         let features = named_by_features(&text);
         let rel = manifest
             .strip_prefix(cwd)
@@ -464,8 +474,9 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Analysis> {
                     continue;
                 }
             }
-            let is_guess = names.is_empty();
+            let is_guess = is_written || names.is_empty();
             let doubt = match dep.place {
+                _ if is_written => WRITTEN_BY_BUILD,
                 _ if !is_guess => "",
                 Place::Registry => NOT_DOWNLOADED,
                 _ => " (a guess, the name of its library is not known)",

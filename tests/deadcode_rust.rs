@@ -318,3 +318,27 @@ fn members_of_a_pattern_with_several_stars_are_looked_at() {
         assert_eq!(found.collect::<Vec<String>>(), wanted, "{pattern}");
     }
 }
+
+#[test]
+fn a_dependency_that_generated_code_may_use_is_a_guess_that_fix_keeps() {
+    for include in [
+        "include!(concat!(env!(\"OUT_DIR\"), \"/bindings.rs\"));\n",
+        "tonic::include_proto!(\"shop\");\n",
+    ] {
+        let dir = project(&[
+            ("Cargo.toml", &manifest("prost = \"1\"\n")),
+            ("src/lib.rs", include),
+            ("vendor/prost/Cargo.toml", &a_crate("prost", "prost")),
+        ]);
+        let wanted = [("Cargo.toml".to_owned(), "prost".to_owned(), 6, true)];
+        assert_eq!(findings(dir.path()), wanted, "{include}");
+        let fixed = said(&deadcode(dir.path(), &["--lang", "rust", "--fix"]));
+        assert!(
+            fixed.contains("kept 1 Rust dependency because a build script writes code"),
+            "{fixed}"
+        );
+        assert!(!fixed.contains("the names of their libraries"), "{fixed}");
+        let left = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
+        assert!(left.contains("prost"), "{left}");
+    }
+}
