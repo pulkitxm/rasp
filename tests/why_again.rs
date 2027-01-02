@@ -1009,3 +1009,16 @@ fn no_key_is_written_into_the_project() {
     assert!(run().contains(" cached\n"));
     assert!(!project.root().join("home/state/rasp").exists());
 }
+
+#[test]
+fn a_long_rasp_toml_is_not_hashed_again_for_each_task() {
+    let config = |cup: &str| -> String {
+        let task = |at| format!("[tasks.t{at}]\nrun = \"echo {at} {cup}\"\ninputs = [\"a\"]\n");
+        (0..200).map(task).collect::<Vec<_>>().join("\n")
+    };
+    let project = project(&config("tea"), &[("a", "a\n")]);
+    project.kept("t7");
+    project.write("rasp.toml", &config("mug"));
+    let reasons = why(&project, "t7");
+    assert_eq!(reasons[0].0, "`tasks.t7.run` changed", "{reasons:?}");
+}
