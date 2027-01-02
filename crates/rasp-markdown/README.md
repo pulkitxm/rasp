@@ -3,6 +3,7 @@
 A copy of [markdown-rs](https://github.com/wooorm/markdown-rs) 1.0.0 by Titus Wormer (MIT, see `LICENSE`). It reads every text as the original does, except for the places named at the end, which `tests/like_upstream.rs` compares. What is changed for rasp:
 
 - the time grows with the length of a text and not with its square: the changes of a pass, the markers of emphasis, the labels of links and the definitions are each looked up instead of searched for from the start
+- plain bytes of a line are passed over at once, and a line is only tried as the head of a table when the line below can be its delimiter row
 - the features `serde`, `json` and `log` are removed
 - a quote or list item directly below a table ends it, also when the text ends inside an open `<b` or `**`; 1.0.0 puts the table around the container there, and `to_mdast` panics. The results in `tests/like_github.rs` are those of GitHub
 - a line of a table without a leading pipe can start with `#`, `$`, a backtick, `~`, `*`, `_`, `{`, `e` or `i`; 1.0.0 reads such a line as a paragraph. The results in `tests/like_github.rs` are those of GitHub

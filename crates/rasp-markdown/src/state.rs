@@ -1,10 +1,11 @@
 use crate::construct;
 use crate::message;
 use crate::tokenizer::Tokenizer;
+use alloc::boxed::Box;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {
-    Error(message::Message),
+    Error(Box<message::Message>),
     Next(Name),
     Retry(Name),
     Ok,
@@ -18,7 +19,7 @@ impl State {
                 unreachable!("cannot turn intermediate state into result")
             }
             State::Ok => Ok(()),
-            State::Error(x) => Err(x.clone()),
+            State::Error(x) => Err((**x).clone()),
         }
     }
 }
