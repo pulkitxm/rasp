@@ -1,6 +1,6 @@
 use serde_yaml_ng::Value as Yaml;
 
-use super::script::Step;
+use super::script::{Lang, Step};
 use super::yaml;
 
 #[derive(Debug)]
@@ -350,6 +350,15 @@ fn equivalent(name: &str, with: &dyn Fn(&str) -> Option<String>) -> Option<Actio
             || Action::Tool("gradle".to_owned(), with("gradle-version")),
             |args| in_dir(format!("./gradlew {args}"), "build-root-directory"),
         ),
+        "nick-fields/retry" | "nick-invision/retry" => {
+            match given("shell").split_whitespace().next() {
+                None | Some("bash" | "sh") => Action::Run(vec![Step {
+                    lang: Lang::Bash,
+                    ..Step::plain(given("command").trim().to_owned())
+                }]),
+                Some(_) => return None,
+            }
+        }
         "bahmutov/npm-install" => in_dir("npm ci".to_owned(), "working-directory"),
         _ => return None,
     })
