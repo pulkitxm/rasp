@@ -167,3 +167,8 @@ fn a_toml_key_of_two_numbers_may_start_with_a_zero() {
         assert_eq!(written, source);
     }
 }
+
+#[test]
+fn a_directive_keeps_both_of_its_signs() {
+    assert_formats("a.yaml", &[("%%a b\n---\nc:  d\n", "%%a b\n---\nc: d\n")]);
+}
