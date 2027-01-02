@@ -27,7 +27,7 @@ const CHOSEN_AT_HOME: [&str; 7] = [
     ".volta/tools/user/platform.json",
 ];
 
-const READ_BY_TOOLS: [&str; 90] = [
+const READ_BY_TOOLS: [&str; 89] = [
     "BABEL_ENV",
     "BROWSERSLIST",
     "BROWSERSLIST_ENV",
@@ -76,7 +76,6 @@ const READ_BY_TOOLS: [&str; 90] = [
     "LC_TIME",
     "LDFLAGS",
     "LD_LIBRARY_PATH",
-    "LD_PRELOAD",
     "LIBRARY_PATH",
     "MACOSX_DEPLOYMENT_TARGET",
     "MAVEN_OPTS",
