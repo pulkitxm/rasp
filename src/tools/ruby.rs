@@ -783,6 +783,9 @@ fn format_built_in(path: &Path, text: &str, config: &Config) -> Result<String> {
     if !outcome.same_meaning || changes_encoding {
         bail!("left unchanged, because the layout corrections would change what the code does");
     }
+    if !outcome.same_comments {
+        bail!("left unchanged, because the layout corrections would change a comment");
+    }
     let output = outcome
         .output
         .filter(|output| !output.trim().is_empty() || text.trim().is_empty())

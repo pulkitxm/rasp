@@ -9,7 +9,7 @@ use crate::cops::lint::{redundant_cop_disable_directive, syntax};
 use crate::directive::may_have_directives;
 use crate::encoding::EncodingError;
 use crate::file::SourceFile;
-use crate::meaning::fingerprint;
+use crate::meaning::{fingerprint, fingerprint_of_comments};
 use crate::parse::{SyntaxError, parse};
 use crate::source::{Range, Source};
 use crate::stack::on_large_stack;
@@ -38,6 +38,7 @@ pub struct Outcome {
     pub output: Option<String>,
     pub endless: Option<Vec<&'static str>>,
     pub same_meaning: bool,
+    pub same_comments: bool,
     pub make_executable: bool,
     pub failures: Vec<Failure>,
 }
@@ -100,7 +101,7 @@ struct Session<'r> {
     path: &'r str,
     config: &'r Config,
     request: Request<'r>,
-    meanings: Vec<u64>,
+    meanings: Vec<(u64, u64)>,
     make_executable: bool,
     failures: Vec<Failure>,
 }
@@ -131,6 +132,11 @@ impl Session<'_> {
         Ok(visit(&file, &comments, self.config))
     }
 
+    fn keeps(&self, part: impl Fn((u64, u64)) -> u64) -> bool {
+        let part_of = |meaning: Option<&(u64, u64)>| meaning.copied().map(&part);
+        part_of(self.meanings.first()) == part_of(self.meanings.last())
+    }
+
     fn inspect(&mut self, text: &str, keep_valid: bool) -> Result<Pass, Vec<SyntaxError>> {
         let (mut pass, meaning) = self.with_file(text, |file, comments, config| {
             let request = self.request;
@@ -142,7 +148,11 @@ impl Session<'_> {
                 request,
             );
             let pass = pass(file, &defs, config, comments, request.options, keep_valid);
-            (pass, fingerprint(file.root))
+            let meaning = (
+                fingerprint(file.root),
+                fingerprint_of_comments(&file.comments),
+            );
+            (pass, meaning)
         })?;
         self.meanings.push(meaning);
         if self.make_executable {
@@ -316,7 +326,8 @@ fn run_here(
         offenses,
         output: output.filter(|output| output != text),
         endless,
-        same_meaning: session.meanings.first() == session.meanings.last(),
+        same_meaning: session.keeps(|(code, _)| code),
+        same_comments: session.keeps(|(_, comments)| comments),
         make_executable: session.make_executable,
         failures: session.failures,
     })
