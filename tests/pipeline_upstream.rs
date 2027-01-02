@@ -1044,6 +1044,51 @@ fn a_folder_behind_a_star_inside_of_a_path_affects_the_package_that_imports_it()
     }
 }
 
+#[test]
+fn an_import_of_any_package_beside_it_affects_the_package() {
+    let package = |name: &str| {
+        (
+            format!("packages/{name}/package.json"),
+            format!(r#"{{"name": "{name}"}}"#),
+        )
+    };
+    let mut files: Vec<(String, String)> = ["any", "some", "plain", "ui-one", "two"]
+        .map(package)
+        .into();
+    let alias = r#"{"compilerOptions": {"paths": {"@l/*": ["../../packages/*/src"]}}}"#;
+    for (name, text) in [
+        ("any", "export const load = (n) => import(`@l/${n}`);\n"),
+        ("some", "export const load = (n) => import(`@l/ui-${n}`);\n"),
+        ("plain", "import react from \"@l/react\";\n"),
+    ] {
+        files.push((format!("packages/{name}/tsconfig.json"), alias.to_owned()));
+        files.push((format!("packages/{name}/a.ts"), text.to_owned()));
+    }
+    for name in ["ui-one", "two"] {
+        files.push((format!("packages/{name}/src/index.ts"), "1\n".to_owned()));
+    }
+    files.push((
+        "package.json".to_owned(),
+        r#"{"name": "shop", "private": true, "workspaces": ["packages/*"]}"#.to_owned(),
+    ));
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .collect();
+    let dir = project(&files);
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-qm", "start"]);
+    let changed = |name: &str| {
+        let file = format!("packages/{name}/src/index.ts");
+        write(dir.path(), &file, "2\n");
+        let found = affected(dir.path());
+        write(dir.path(), &file, "1\n");
+        found
+    };
+    assert_eq!(changed("ui-one"), ["any", "some", "ui-one"]);
+    assert_eq!(changed("two"), ["any", "two"]);
+}
+
 #[cfg(unix)]
 #[test]
 fn what_lies_behind_a_link_in_a_package_affects_the_package() {

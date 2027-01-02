@@ -100,7 +100,7 @@ impl Aliases {
         found.flatten().collect()
     }
 
-    fn filled_by(&self, names: &Names) -> BTreeSet<(PathBuf, &str)> {
+    fn filled_by(&self, names: &Names) -> BTreeSet<Filled<'_>> {
         let mut found = BTreeSet::new();
         for (needle, patterns) in &self.patterns {
             let rests = names
@@ -109,8 +109,16 @@ impl Aliases {
             for rest in rests {
                 found.extend(patterns.iter().map(|(text, end)| {
                     let rest = rest.strip_suffix(end.as_str()).unwrap_or(rest);
-                    let filled = PathBuf::from(text.replacen('*', rest, 1));
-                    (filled, without_glob(text))
+                    let start = without_glob(text);
+                    let any = rest.split_once("${").map(|(before, _)| {
+                        let named = text.replacen('*', &format!("{before}*"), 1);
+                        named.get(start.len()..).unwrap_or_default().to_owned()
+                    });
+                    Filled {
+                        path: PathBuf::from(text.replacen('*', rest, 1)),
+                        start,
+                        any,
+                    }
                 }));
             }
         }
@@ -136,6 +144,13 @@ impl Aliases {
         }
         found
     }
+}
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Filled<'a> {
+    path: PathBuf,
+    start: &'a str,
+    any: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -1363,8 +1378,9 @@ impl Reader<'_> {
                 });
                 let filled: Vec<Option<PathBuf>> = aliases
                     .filled_by(&names)
-                    .into_iter()
-                    .map(|(path, start)| self.filled(&path, start))
+                    .iter()
+                    .flat_map(|filled| self.filled(filled))
+                    .map(Some)
                     .collect();
                 let based = aliases.below_the_bases(&names).into_iter().map(Some);
                 for found in used.chain(filled).chain(based) {
@@ -1379,24 +1395,32 @@ impl Reader<'_> {
         }
     }
 
-    fn filled(&mut self, path: &Path, start: &str) -> Option<PathBuf> {
+    fn filled(&mut self, filled: &Filled<'_>) -> Vec<PathBuf> {
+        let Filled { path, start, any } = filled;
         let mut paths = path.ancestors().take(2);
-        let found = paths.find_map(|path| self.known.real(path));
-        if found.is_none() {
-            let start = crate::engine::without_parents(Path::new(start));
-            let missing = crate::engine::without_parents(path);
-            let missing = missing.ancestors().take_while(|at| at.starts_with(&start));
-            let outside = missing.filter(|at| !at.starts_with(&self.dir));
-            self.found.around.extend(outside.map(Path::to_path_buf));
-            let manifest = self.dir.join("tsconfig.json");
-            if self.known.keeps_names {
-                self.keep_names(&self.dir.clone(), &[path.to_string_lossy().into_owned()]);
-            }
-            if let Some(start) = self.known.real(&start) {
-                self.count(&start, Way::Seen, &manifest);
-            }
+        if let Some(found) = paths.find_map(|path| self.known.real(path)) {
+            return vec![found];
         }
-        found
+        let start = crate::engine::without_parents(Path::new(start));
+        let missing = crate::engine::without_parents(path);
+        let missing = missing.ancestors().take_while(|at| at.starts_with(&start));
+        let outside = missing.filter(|at| !at.starts_with(&self.dir));
+        self.found.around.extend(outside.map(Path::to_path_buf));
+        if self.known.keeps_names {
+            self.keep_names(&self.dir.clone(), &[path.to_string_lossy().into_owned()]);
+        }
+        let Some(start) = self.known.real(&start) else {
+            return Vec::new();
+        };
+        if let Some(any) = any.as_deref().filter(|_| self.dir.starts_with(&start)) {
+            let all = self.known.expanded(&start, any);
+            return all
+                .iter()
+                .filter_map(|path| self.known.real(path))
+                .collect();
+        }
+        self.count(&start, Way::Seen, &self.dir.join("tsconfig.json"));
+        Vec::new()
     }
 
     fn use_alias(&mut self, target: &Path) -> Option<PathBuf> {
