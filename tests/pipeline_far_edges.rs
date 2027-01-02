@@ -176,3 +176,50 @@ fn a_manifest_whose_values_grow_with_every_line_ends_soon() {
         assert!(passed < Duration::from_secs(20), "{name}: {passed:?}");
     }
 }
+
+#[test]
+fn many_packages_that_share_their_aliases_are_planned_soon() {
+    const COUNT: usize = 150;
+    let folder = tempfile::tempdir().unwrap();
+    let top = dunce::canonicalize(folder.path()).unwrap();
+    git(&top);
+    let named = (0..COUNT).map(|at| format!("\"@x/l{at}\": [\"libs/l{at}/src/index.ts\"]"));
+    let paths = named.collect::<Vec<_>>().join(", ");
+    write(
+        &top,
+        "tsconfig.base.json",
+        &format!("{{ \"compilerOptions\": {{ \"baseUrl\": \".\", \"paths\": {{ {paths} }} }} }}\n"),
+    );
+    write(
+        &top,
+        "package.json",
+        "{ \"private\": true, \"workspaces\": [\"libs/*\"] }\n",
+    );
+    write(&top, "rasp.toml", &format!("{TASK}workspaces = true\n"));
+    for at in 0..COUNT {
+        let lib = format!("libs/l{at}");
+        write(
+            &top,
+            &format!("{lib}/package.json"),
+            &format!("{{ \"name\": \"l{at}\" }}\n"),
+        );
+        write(
+            &top,
+            &format!("{lib}/tsconfig.json"),
+            "{ \"extends\": \"../../tsconfig.base.json\" }\n",
+        );
+        let uses: String = (1..4)
+            .map(|step| format!("import \"@x/l{}\";\n", (at * 7 + step) % COUNT))
+            .collect();
+        write(&top, &format!("{lib}/src/index.ts"), &uses);
+    }
+    let started = Instant::now();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["plan", "test"])
+        .current_dir(&top)
+        .output()
+        .unwrap();
+    let took = started.elapsed();
+    assert!(output.status.success(), "{output:?}");
+    assert!(took < Duration::from_secs(5), "{took:?}");
+}
