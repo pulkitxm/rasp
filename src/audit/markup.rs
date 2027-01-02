@@ -267,20 +267,20 @@ pub(crate) fn kind(source: &str, path: &str) -> Kind {
     {
         return Kind::Fragment;
     }
-    let meta = |key: &str, value: &str| {
-        head.iter()
-            .filter(|tag| tag.name == "meta")
-            .find(|tag| {
-                tag.get(key)
-                    .is_some_and(|found| found.eq_ignore_ascii_case(value))
-            })
-            .and_then(|tag| tag.get("content"))
-            .map(str::to_ascii_lowercase)
-    };
     if leaves(&head, path) {
         return Kind::Redirect;
     }
-    if meta("name", "robots").is_some_and(|content| content.contains("noindex")) {
+    let is_hidden = head.iter().any(|tag| {
+        tag.name == "meta"
+            && tag
+                .get("name")
+                .is_some_and(|name| name.trim().eq_ignore_ascii_case("robots"))
+            && tag.get("content").is_some_and(|content| {
+                let content = content.to_ascii_lowercase();
+                content.contains("noindex") || content.split(',').any(|word| word.trim() == "none")
+            })
+    });
+    if is_hidden {
         return Kind::Unindexed;
     }
     let canonical = head
@@ -341,6 +341,15 @@ mod tests {
             (
                 page("<meta name=Robots content='NOINDEX, follow'>"),
                 Kind::Unindexed,
+            ),
+            (page("<meta name=robots content='None'>"), Kind::Unindexed),
+            (
+                page("<meta name=robots content=nofollow><meta name=robots content=noindex>"),
+                Kind::Unindexed,
+            ),
+            (
+                page("<meta name=robots content='max-image-preview:none, follow'>"),
+                Kind::Page,
             ),
             (
                 page("<meta http-equiv=refresh content='0;url=/new/'>"),
