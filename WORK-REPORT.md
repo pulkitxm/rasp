@@ -20,3 +20,17 @@ All eight were taken out at once in a second worktree, with their tests left in 
 | 214d1f2b Report a brace on its own line when it has room above | fails | Two faults, both repaired here: silent behind `else` and below an attribute, and a finding against what rasp fmt writes in a project with tabs. |
 | 26970399 Keep the Prettier config beside the style of Biome | fails | Right. Also for YAML and HTML, piped and as files. |
 | a13d7746 Say what whole_components does when it stands alone | text only | The sentence did not say it; repaired here. |
+
+## New findings
+
+All were proven with a program built from the branch. "0.1.10" says whether the released program has the fault.
+
+| Weight | What happened | Repair | Test | 0.1.10 |
+| --- | --- | --- | --- | --- |
+| medium | `[fmt] max_size = 15` and a larger big.py or notebook: `rasp fmt` rewrites it, though the guide says that `max_size` leaves out files of every language. | Follow max_size for Python and for all piped text | `a_file_left_out_by_a_table_is_named_with_the_table`, `the_size_of_piped_text_counts_and_not_the_size_of_the_file` | no, it does not know `max_size` |
+| medium | Piped Swift text over `max_size` is formatted when the file on disk is small or not there, and short text is left alone when the file on disk is large. `rasp fmt --check --stdin-filepath big.js` with short text said "is left out" and "is not formatted" at once. An editor pipes its text, so a file that was just made shorter stayed unformatted. | the same commit | `the_size_of_piped_text_counts_and_not_the_size_of_the_file` | no |
+| medium | `[fmt.swift] use_tabs = true` or tabs in .swift-format: `rasp lint` reports the `{` that `rasp fmt` wrote below a full line, `rasp lint --fix` joins it, `rasp fmt --check` then fails. The two never agree. | Count a tab as wide as the Swift formatter does | `lint_accepts_a_brace_below_a_line_that_tabs_fill` | yes, 0.1.10 reports every such brace, as SwiftLint does |
+| medium | A `{` on its own line below `@MainActor class Wall` with the attribute on a line of its own, or below `} else`: `rasp lint` says "no problems" although `rasp fmt` moves the brace. 0.1.10 reports it. | Report a brace below an else or below a line with an attribute | `code_that_the_formatter_would_change_is_still_found` | no |
+| low | The growth test for commas passed without the repair: at 30,000 commas the whole takes 3.3 times as long as its parts and the limit is 4. At 80,000 it is 10.3 s against 1.9 s. | Let the test of many commas notice that they are looked up one by one | the test itself | no |
+| low | `#!/usr/bin/env pypy2` with `print "a"`: `rasp fmt` and `rasp lint` exit 2. | Leave scripts for PyPy 2 to their own language | `other_files_are_no_scripts` | no, it reads no script for PyPy |
+| low | The page on `rasp fmt` did not say that `whole_components = true` alone leaves every Vue, Svelte and Astro file unformatted. | Say that whole_components alone leaves components as they are | text only | no |
