@@ -1815,6 +1815,7 @@ impl Scheduler<'_> {
         let Some(wanted) = Hashed::of(node) else {
             return Some(Reading::default());
         };
+        self.list_again_beside_a_task();
         let reading = read_by(&wanted, (index, node), self.loaded, &mut self.hashes);
         reading
             .ok()
