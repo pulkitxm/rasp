@@ -304,6 +304,36 @@ fn css_that_sizes_an_image_is_respected() {
 }
 
 #[test]
+fn an_image_in_a_part_of_a_page_gets_its_size_only_with_unsafe() {
+    let part = "<header>\n<img src=\"a.png\" alt=\"a\">\n</header>\n";
+    let page = whole(
+        "<style>header img { height: 20px }</style><script>fetch('header.html').then(r => r.text()).then(t => { document.body.innerHTML = t })</script>",
+        "<p>x</p>",
+    );
+    let dir = project(&[("site/index.html", &page), ("site/header.html", part)]);
+    write(dir.path(), "site/a.png", png(400, 100));
+    track(dir.path());
+    let safe = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+    assert_eq!(
+        read(dir.path(), "site/header.html"),
+        part,
+        "{}",
+        said(&safe)
+    );
+    let more = rasp(
+        dir.path(),
+        &["site", "--static-only", "--fix", "--unsafe"],
+        &[],
+    );
+    assert_eq!(
+        read(dir.path(), "site/header.html"),
+        part.replace("alt=\"a\"", "alt=\"a\" width=\"400\" height=\"100\""),
+        "{}",
+        said(&more)
+    );
+}
+
+#[test]
 fn unsafe_fixes_wait_for_unsafe() {
     let page = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, user-scalable=no\">\n<title>x</title>\n<link rel=\"stylesheet\" href=\"a.css\">\n<script src=\"a.js\"></script>\n</head>\n<body><p>x</p></body>\n</html>\n";
     let css = "@font-face {\n  font-family: Text;\n  src: url(text.woff2);\n}\n";
