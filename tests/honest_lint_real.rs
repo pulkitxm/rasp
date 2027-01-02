@@ -1396,7 +1396,7 @@ fn proto_files_that_buf_never_read_do_not_count_as_checked() {
     ]);
     let ran = project.lint(&[]);
     assert_eq!(ran.code, Some(2), "{}", ran.text);
-    assert!(ran.text.contains("\"filesChecked\": 0,"), "{}", ran.text);
+    assert!(ran.text.contains("\"filesChecked\": 1,"), "{}", ran.text);
 }
 
 #[test]

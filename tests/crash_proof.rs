@@ -1625,7 +1625,7 @@ fn a_crash_inside_a_linter_of_folders_leaves_the_other_folders_checked() {
         let is_checked_without_types = engine == "go vet";
         assert_eq!(
             report["filesChecked"],
-            usize::from(!is_checked_without_types),
+            2 + usize::from(!is_checked_without_types),
             "{engine}: {report}"
         );
     }

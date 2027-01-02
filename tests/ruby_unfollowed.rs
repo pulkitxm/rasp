@@ -1443,7 +1443,7 @@ fn ignoring_parents_counts_for_files_with_a_rubocop_config_only() {
             (nested, config),
             (".rubocop", "--ignore-parent-exclusion\n"),
             ("legacy/a.rb", UGLY),
-            ("rasp.toml", ALLOW),
+            ("rasp.toml", &format!("{ALLOW}[rules]\nyaml = \"off\"\n")),
         ]);
         for args in [&["lint", "."][..], &["lint", "--fix", "legacy/a.rb"]] {
             let output = project.rasp(args);

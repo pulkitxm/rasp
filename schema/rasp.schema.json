@@ -2185,6 +2185,9 @@
               "type": "null"
             }
           ]
+        },
+        "yaml": {
+          "$ref": "#/$defs/YamlLint"
         }
       }
     },
@@ -2618,6 +2621,635 @@
       },
       "required": [
         "files"
+      ]
+    },
+    "YamlLint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "rules": {
+          "$ref": "#/$defs/Rules"
+        }
+      }
+    },
+    "Rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "syntax": {
+          "$ref": "#/$defs/YamlRuleNoOptions"
+        },
+        "duplicate-keys": {
+          "$ref": "#/$defs/YamlRuleDuplicateKeys"
+        },
+        "no-anchors": {
+          "$ref": "#/$defs/YamlRuleNoOptions"
+        },
+        "no-aliases": {
+          "$ref": "#/$defs/YamlRuleNoOptions"
+        },
+        "one-document": {
+          "$ref": "#/$defs/YamlRuleNoOptions"
+        },
+        "unknown-tags": {
+          "$ref": "#/$defs/YamlRuleUnknownTags"
+        },
+        "unknown-directives": {
+          "$ref": "#/$defs/YamlRuleNoOptions"
+        },
+        "braces": {
+          "$ref": "#/$defs/YamlRuleBrackets"
+        },
+        "brackets": {
+          "$ref": "#/$defs/YamlRuleBrackets"
+        },
+        "colons": {
+          "$ref": "#/$defs/YamlRuleColons"
+        },
+        "commas": {
+          "$ref": "#/$defs/YamlRuleCommas"
+        },
+        "comments": {
+          "$ref": "#/$defs/YamlRuleComments"
+        },
+        "comments-indentation": {
+          "$ref": "#/$defs/YamlRuleNoOptions"
+        },
+        "document-end": {
+          "$ref": "#/$defs/YamlRuleMarker"
+        },
+        "document-start": {
+          "$ref": "#/$defs/YamlRuleMarker"
+        },
+        "empty-lines": {
+          "$ref": "#/$defs/YamlRuleEmptyLines"
+        },
+        "hyphens": {
+          "$ref": "#/$defs/YamlRuleHyphens"
+        },
+        "indentation": {
+          "$ref": "#/$defs/YamlRuleIndentation"
+        },
+        "line-length": {
+          "$ref": "#/$defs/YamlRuleLineLength"
+        },
+        "new-line-at-end-of-file": {
+          "$ref": "#/$defs/YamlRuleNoOptions"
+        },
+        "new-lines": {
+          "$ref": "#/$defs/YamlRuleNewLines"
+        },
+        "trailing-spaces": {
+          "$ref": "#/$defs/YamlRuleNoOptions"
+        },
+        "truthy": {
+          "$ref": "#/$defs/YamlRuleTruthy"
+        },
+        "key-ordering": {
+          "$ref": "#/$defs/YamlRuleNoOptions"
+        },
+        "empty-values": {
+          "$ref": "#/$defs/YamlRuleEmptyValues"
+        },
+        "octal-values": {
+          "$ref": "#/$defs/YamlRuleOctalValues"
+        },
+        "float-values": {
+          "$ref": "#/$defs/YamlRuleFloatValues"
+        },
+        "duplicate-anchors": {
+          "$ref": "#/$defs/YamlRuleNoOptions"
+        },
+        "unused-anchors": {
+          "$ref": "#/$defs/YamlRuleNoOptions"
+        }
+      }
+    },
+    "YamlRuleNoOptions": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "YamlRuleDuplicateKeys": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "merge_keys": {
+              "type": "boolean",
+              "default": false
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "YamlRuleUnknownTags": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "allow": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "YamlRuleBrackets": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "forbid": {
+              "$ref": "#/$defs/Forbid"
+            },
+            "min_spaces_inside": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 0
+            },
+            "max_spaces_inside": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 0
+            },
+            "min_spaces_inside_empty": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint",
+              "minimum": 0,
+              "default": null
+            },
+            "max_spaces_inside_empty": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint",
+              "minimum": 0,
+              "default": null
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Forbid": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/$defs/NonEmpty"
+        }
+      ]
+    },
+    "NonEmpty": {
+      "type": "string",
+      "enum": [
+        "non-empty"
+      ]
+    },
+    "YamlRuleColons": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "max_spaces_before": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 0
+            },
+            "max_spaces_after": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 1
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "YamlRuleCommas": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "max_spaces_before": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 0
+            },
+            "min_spaces_after": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 1
+            },
+            "max_spaces_after": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 1
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "YamlRuleComments": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "require_starting_space": {
+              "type": "boolean",
+              "default": true
+            },
+            "ignore_shebangs": {
+              "type": "boolean",
+              "default": true
+            },
+            "min_spaces_from_content": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 2
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "YamlRuleMarker": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "present": {
+              "type": "boolean",
+              "default": true
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "YamlRuleEmptyLines": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "max": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 2
+            },
+            "max_start": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 0
+            },
+            "max_end": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 0
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "YamlRuleHyphens": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "max_spaces_after": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 1
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "YamlRuleIndentation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "spaces": {
+              "$ref": "#/$defs/Spaces"
+            },
+            "indent_sequences": {
+              "$ref": "#/$defs/Sequences"
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Spaces": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        {
+          "$ref": "#/$defs/Consistent"
+        }
+      ]
+    },
+    "Consistent": {
+      "type": "string",
+      "enum": [
+        "consistent"
+      ]
+    },
+    "Sequences": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/$defs/Loose"
+        }
+      ]
+    },
+    "Loose": {
+      "type": "string",
+      "enum": [
+        "whatever",
+        "consistent"
+      ]
+    },
+    "YamlRuleLineLength": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "max": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 80
+            },
+            "allow_non_breakable_words": {
+              "type": "boolean",
+              "default": true
+            },
+            "allow_non_breakable_inline_mappings": {
+              "type": "boolean",
+              "default": false
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "YamlRuleNewLines": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "$ref": "#/$defs/LineEnd"
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "LineEnd": {
+      "type": "string",
+      "enum": [
+        "unix",
+        "dos",
+        "platform"
+      ]
+    },
+    "YamlRuleTruthy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "allowed_values": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [
+                "true",
+                "false"
+              ]
+            },
+            "check_keys": {
+              "type": "boolean",
+              "default": true
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "YamlRuleEmptyValues": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "forbid_in_block_mappings": {
+              "type": "boolean",
+              "default": true
+            },
+            "forbid_in_flow_mappings": {
+              "type": "boolean",
+              "default": true
+            },
+            "forbid_in_block_sequences": {
+              "type": "boolean",
+              "default": true
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "YamlRuleOctalValues": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "forbid_implicit_octal": {
+              "type": "boolean",
+              "default": true
+            },
+            "forbid_explicit_octal": {
+              "type": "boolean",
+              "default": true
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "YamlRuleFloatValues": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "require_numeral_before_decimal": {
+              "type": "boolean",
+              "default": false
+            },
+            "forbid_scientific_notation": {
+              "type": "boolean",
+              "default": false
+            },
+            "forbid_nan": {
+              "type": "boolean",
+              "default": false
+            },
+            "forbid_inf": {
+              "type": "boolean",
+              "default": false
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
       ]
     },
     "SqlConfig": {
