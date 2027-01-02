@@ -151,4 +151,16 @@ fn a_link_made_on_purpose_stays_where_it_is() {
         let found = std::fs::read_to_string(other.path().join(name)).unwrap();
         assert_eq!(found, text, "{name}");
     }
+    let third = run(dir.path(), &["run", "make"]);
+    assert!(!third.contains("make cached"), "{third}");
+    assert!(
+        third.contains("dist is a link, and rasp does not store"),
+        "{third}"
+    );
+    std::fs::remove_file(dir.path().join("dist")).unwrap();
+    cached_after(dir.path(), || {
+        std::fs::remove_dir_all(dir.path().join("dist")).unwrap();
+    });
+    let app = std::fs::read_to_string(dir.path().join("dist/app")).unwrap();
+    assert_eq!(app, "new\n");
 }

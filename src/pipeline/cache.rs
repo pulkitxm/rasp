@@ -973,6 +973,19 @@ fn link_on_the_way(dir: &Path, relative: &Path) -> Option<PathBuf> {
     })
 }
 
+fn link_to_the_outputs(dir: &Path, outputs: &[String]) -> Option<PathBuf> {
+    outputs.iter().find_map(|output| {
+        let pattern = plain(output);
+        let start = fixed_start(&pattern);
+        let folder = if start == pattern {
+            Path::new(start).parent()?
+        } else {
+            Path::new(start)
+        };
+        link_on_the_way(dir, folder)
+    })
+}
+
 impl Cache {
     pub(crate) fn new(root: &Path) -> Self {
         let dir = crate::cache::configured_dir(root).unwrap_or_else(|| root.join(DIR));
@@ -1064,6 +1077,12 @@ impl Cache {
             return Ok(None);
         }
         let produced = Patterns::new(&node.spec.outputs)?;
+        if let Some(link) = link_to_the_outputs(&node.dir, &node.spec.outputs) {
+            anyhow::bail!(
+                "{} is a link, and rasp does not store what lies behind it",
+                link.display()
+            );
+        }
         let all = self.outputs_dir(&record.key);
         std::fs::create_dir_all(&all)?;
         let target = crate::cache::readable_by_all(0o777).tempdir_in(&all)?;

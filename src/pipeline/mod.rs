@@ -1586,7 +1586,7 @@ impl Scheduler<'_> {
                 continue;
             };
             for (at, (folder, _)) in scenes.enumerate() {
-                if at == 0 || folder.takes_ignored {
+                if !folder.inputs.is_empty() && (at == 0 || folder.takes_ignored) {
                     _ = wanted.entry(folder).or_insert((node, at == 0));
                 }
             }
