@@ -587,3 +587,25 @@ fn an_important_longhand_is_not_overridden_by_a_shorthand() {
         ],
     );
 }
+
+#[test]
+fn a_property_that_some_browser_or_mail_program_reads_is_known() {
+    nothing_found(
+        "css-unknown-property",
+        &[
+            "a { -khtml-opacity: 0.5; }\n",
+            "table { mso-table-lspace: 0pt; }\n",
+            "a { _display: inline; }\n",
+            "body { scrollbar-face-color: #ccc; }\n",
+            "@supports (not-yet-known: 1px) { a { top: 0; } }\n",
+            "a { interactivity: inert; row-rule: 1px solid; }\n",
+        ],
+    );
+    each_found(
+        "css-unknown-property",
+        &[
+            ("a { -mox-box-sizing: border-box; }\n", "1:5"),
+            ("a { _colr: red; }\n", "1:5"),
+        ],
+    );
+}

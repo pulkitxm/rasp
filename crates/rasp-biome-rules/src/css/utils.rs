@@ -75,6 +75,12 @@ pub fn is_known_pseudo_class(prop: &str) -> bool {
 }
 
 pub fn is_known_properties(prop: &str) -> bool {
+    OTHER_PROPERTIES.binary_search(&prop).is_ok()
+        || is_property_of_a_browser(prop)
+        || prop.strip_prefix('_').is_some_and(is_property_of_a_browser)
+}
+
+fn is_property_of_a_browser(prop: &str) -> bool {
     KNOWN_PROPERTIES.binary_search(&prop).is_ok()
         || KNOWN_CHROME_PROPERTIES.binary_search(&prop).is_ok()
         || KNOWN_EDGE_PROPERTIES.binary_search(&prop).is_ok()
@@ -88,13 +94,17 @@ pub fn is_known_properties(prop: &str) -> bool {
 }
 
 pub fn vendor_prefixed(props: &str) -> bool {
-    props.starts_with("-webkit-")
+    props.starts_with("-khtml-")
+        || props.starts_with("-epub-")
+        || props.starts_with("-apple-")
+        || props.starts_with("-webkit-")
         || props.starts_with("-moz-")
         || props.starts_with("-ms-")
         || props.starts_with("-o-")
 }
 
-/// Check if the input string is a media feature name.
+/// Check if the input string is a media feature name. A name with the prefix of a browser is known:
+/// `-webkit-min-device-pixel-ratio` and, in Firefox, `min--moz-device-pixel-ratio`.
 pub fn is_media_feature_name(prop: &str) -> bool {
     let input = prop.to_ascii_lowercase_cow();
     let count = MEDIA_FEATURE_NAMES.binary_search(&input.as_ref());
