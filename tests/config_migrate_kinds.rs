@@ -157,3 +157,31 @@ fn an_oxfmt_config_is_named_and_a_prettier_config_beside_it_changes_nothing() {
     }
     assert!(!repo.exists("rasp.toml"), "{out}");
 }
+
+#[cfg(feature = "js")]
+const SHOP: [(&str, &str); 4] = [
+    (
+        "package.json",
+        "{ \"name\": \"shop\", \"main\": \"src/index.ts\", \"devDependencies\": { \"knip\": \"5\" } }\n",
+    ),
+    ("src/index.ts", "export const a = 1;\n"),
+    ("src/old.ts", "export const b = 1;\n"),
+    ("src/dead.ts", "export const c = 1;\n"),
+];
+
+#[cfg(feature = "js")]
+#[test]
+fn a_knip_config_in_code_that_stays_is_not_a_new_finding() {
+    let config = "export default { ignore: ['src/old.ts'], treatConfigHintsAsErrors: true };\n";
+    let repo = Repo::new(&[&SHOP[..], &[("knip.config.ts", config)]].concat());
+    let out = repo.migrate();
+    for said in [
+        "not imported treatConfigHintsAsErrors: rasp has no setting for it",
+        "`rasp deadcode` finds the same before and after [deadcode]: 1 finding",
+        "kept knip.config.ts: 1 setting not imported",
+    ] {
+        assert!(out.contains(said), "{said} is missing:\n{out}");
+    }
+    let ignore = &repo.settings()["deadcode"]["ignore"];
+    assert_eq!(ignore[0].as_str(), Some("src/old.ts"), "{out}");
+}
