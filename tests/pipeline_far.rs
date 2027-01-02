@@ -1697,6 +1697,30 @@ const TS_PATHS: File = (
 
 const TYPESCRIPT: &[Case] = &[
     Case {
+        name: "typescript: a folder that holds another package of the workspace",
+        files: &[
+            (
+                "package.json",
+                "{\"workspaces\": [\"packages/*\", \"packages/b/inner/*\"]}\n",
+            ),
+            (
+                "packages/a/package.json",
+                "{\"name\": \"a\", \"dependencies\": {\"b\": \"*\"}}\n",
+            ),
+            (
+                "packages/a/tsconfig.json",
+                "{\"include\": [\"../b/**/*.ts\"]}\n",
+            ),
+            ("packages/b/package.json", "{\"name\": \"b\"}\n"),
+            ("packages/b/b.ts", "let b = 1\n"),
+            ("packages/b/inner/c/package.json", "{\"name\": \"c\"}\n"),
+            ("packages/b/inner/c/c.ts", "let c = 1\n"),
+        ],
+        changes: &["packages/b/b.ts", "packages/b/inner/c/c.ts"],
+        keeps: &[OTHER],
+        ..IN_A
+    },
+    Case {
         name: "typescript: extends",
         files: &[
             (

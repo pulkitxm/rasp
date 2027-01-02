@@ -146,8 +146,15 @@ struct Looked {
 pub(super) struct Steps {
     pub(super) named: String,
     pub(super) files: Vec<usize>,
-    pub(super) next: Vec<(usize, usize)>,
+    pub(super) next: Vec<Next>,
     pub(super) doubt: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Next {
+    pub(super) folder: usize,
+    pub(super) place: usize,
+    pub(super) is_whole: bool,
 }
 
 #[derive(Debug, Default)]
@@ -368,9 +375,10 @@ impl Hashes {
     ) -> Arc<Steps> {
         let files = direct.files.iter().map(|path| self.paths.number(path));
         let files = files.collect();
-        let next = direct.places.iter().map(|place| {
-            let folder = self.paths.number(&place.dir);
-            (folder, self.place(chosen(place)))
+        let next = direct.places.iter().map(|place| Next {
+            folder: self.paths.number(&place.dir),
+            place: self.place(chosen(place)),
+            is_whole: place.is_whole,
         });
         Arc::new(Steps {
             named,

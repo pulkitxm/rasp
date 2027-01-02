@@ -160,6 +160,7 @@ pub(crate) struct Place {
     pub(crate) dir: PathBuf,
     pub(crate) others: Vec<String>,
     pub(crate) is_a_guess: bool,
+    pub(crate) is_whole: bool,
 }
 
 const MADE_BY_TOOLS: [&str; 8] = [
@@ -206,11 +207,13 @@ fn made_in(folder: &Path) -> Vec<String> {
 
 impl Place {
     fn new(dir: PathBuf, mut others: Vec<String>, is_a_guess: bool) -> Self {
+        let is_whole = others.is_empty();
         others.extend(made_in(&dir));
         Self {
             dir,
             others,
             is_a_guess,
+            is_whole,
         }
     }
 }

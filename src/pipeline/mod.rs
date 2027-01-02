@@ -461,11 +461,18 @@ impl Beyond {
             found.read = read;
             return Ok(found);
         }
-        let follows = Hashed::chosen_elsewhere(node).is_some();
+        let chosen = Hashed::chosen_elsewhere(node);
+        let follows = chosen.is_some();
+        let chosen = chosen.map_or(0, |chosen| chosen.len());
         let task = (node, hashes.number(Path::new(&node.task)));
         let mut seen = Marks::default();
+        let mut whole = Marks::default();
         for read in std::iter::once(own.0).chain(read.iter().map(|(read, _)| &**read)) {
-            _ = seen.insert(hashes.number(dunce::simplified(&read.dir)));
+            let folder = hashes.number(dunce::simplified(&read.dir));
+            _ = seen.insert(folder);
+            if read.inputs.len() <= chosen {
+                _ = whole.insert(folder);
+            }
         }
         let own_folder = dunce::simplified(&node.dir);
         let workspace = node.workspace.as_deref();
@@ -482,9 +489,15 @@ impl Beyond {
                 found.doubt = found.doubt.take().or_else(|| steps.doubt.clone());
                 let new = steps.files.iter().filter(|file| seen_files.insert(**file));
                 files.extend(new.copied());
-                for (folder, place) in steps.next.iter().filter(|_| follows) {
-                    if seen.insert(*folder) && !hashes.is_below(*folder, own_folder) {
-                        wanted.push(*place);
+                for next in steps.next.iter().filter(|_| follows) {
+                    let is_first = seen.insert(next.folder);
+                    let is_new = if next.is_whole {
+                        whole.insert(next.folder)
+                    } else {
+                        is_first
+                    };
+                    if is_new && !hashes.is_below(next.folder, own_folder) {
+                        wanted.push(next.place);
                     }
                 }
             }
