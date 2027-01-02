@@ -17,6 +17,7 @@ use super::notes::{Notes, Part};
 use super::own::Own;
 use super::programs::{self, Names, Tools};
 use super::started::Started;
+use super::variables::{self, Counts};
 use crate::browsers;
 
 pub(super) const JAVA_HOME: &str = "JAVA_HOME";
@@ -160,21 +161,6 @@ const CALLED_BY_NAME: [(&str, &[&str]); 2] = [
     ("make", &["GNUmakefile", "makefile", "Makefile"]),
 ];
 
-const OF_THE_TERMINAL: [&str; 12] = [
-    "COLORTERM",
-    "COLUMNS",
-    "FORCE_COLOR",
-    "HOME",
-    "LINES",
-    "NO_COLOR",
-    "OLDPWD",
-    "PATH",
-    "PWD",
-    "SHLVL",
-    "TERM",
-    "_",
-];
-
 const BEFORE_A_NAME: [&[u8]; 13] = [
     b"(",
     b"[",
@@ -232,8 +218,7 @@ fn read_at<'a>(before: &[u8], after: &'a [u8]) -> Option<&'a str> {
 }
 
 fn in_code(text: &[u8]) -> impl Iterator<Item = &str> {
-    memchr::memchr2_iter(b'v', b'V', text)
-        .filter_map(|at| read_at(text.get(..at)?, text.get(at + 1..)?))
+    variables::in_code(text, read_at).into_iter()
 }
 
 fn in_scripts(text: &[u8]) -> impl Iterator<Item = &str> {
@@ -249,11 +234,20 @@ fn in_scripts(text: &[u8]) -> impl Iterator<Item = &str> {
 }
 
 fn is_a_script(name: &str) -> bool {
+    const ENDS: [&str; 14] = [
+        "sh", "bash", "mk", "just", "yml", "yaml", "zsh", "fish", "ksh", "dash", "template",
+        "tmpl", "tpl", "envsubst",
+    ];
+    const NAMES: [&str; 5] = [
+        "Makefile",
+        "makefile",
+        "GNUmakefile",
+        "justfile",
+        "Justfile",
+    ];
     let last = name.rsplit('/').next().unwrap_or(name);
     let (stem, end) = last.rsplit_once('.').unwrap_or((last, ""));
-    matches!(end, "sh" | "bash" | "mk" | "just" | "yml" | "yaml")
-        || matches!(stem, "Makefile" | "makefile" | "GNUmakefile" | "justfile")
-        || last == "package.json"
+    ENDS.contains(&end) || NAMES.contains(&stem) || last == ".justfile" || last == "package.json"
 }
 
 fn is_of_the_ci(name: &str) -> bool {
@@ -299,6 +293,34 @@ fn is_binary(text: &[u8]) -> bool {
     memchr::memchr(0, text.get(..LOOK).unwrap_or(text)).is_some()
 }
 
+impl Named {
+    fn add(&mut self, file: &str, text: &[u8]) {
+        if is_binary(text) {
+            return;
+        }
+        add(&mut self.variables, in_code(text));
+        if is_a_script(file) || text.starts_with(b"#!") {
+            add(&mut self.variables, in_scripts(text));
+            add(&mut self.variables, variables::in_scripts(text));
+        }
+        if variables::is_in_percent_signs(file) {
+            add(&mut self.variables, variables::in_percent_signs(text));
+        }
+        if programs::may_start_programs(file) {
+            let found = programs::programs_in(file, text);
+            add(&mut self.programs, found.into_iter());
+        }
+        if file.rsplit('/').next() == Some("binding.gyp") {
+            let needed = programs::to_build_an_addon();
+            add(&mut self.programs, needed.into_iter());
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.variables.is_empty() && self.programs.is_empty()
+    }
+}
+
 fn names_in(dir: &Path, files: &[String], kept: &[Option<Kept>]) -> Named {
     let mut named = Named::default();
     let mut path = OsString::new();
@@ -313,29 +335,9 @@ fn names_in(dir: &Path, files: &[String], kept: &[Option<Kept>]) -> Named {
             };
             Cow::Owned(text)
         };
-        add_names(&mut named, file, &text);
+        named.add(file, &text);
     }
     named
-}
-
-fn add_names(named: &mut Named, file: &str, text: &[u8]) {
-    if is_binary(text) {
-        return;
-    }
-    add(&mut named.variables, in_code(text));
-    if is_a_script(file) || text.starts_with(b"#!") {
-        add(&mut named.variables, in_scripts(text));
-    }
-    if programs::may_start_programs(file) {
-        add(
-            &mut named.programs,
-            programs::programs_in(file, text).into_iter(),
-        );
-    }
-    if file.rsplit('/').next() == Some("binding.gyp") {
-        let needed = programs::to_build_an_addon();
-        add(&mut named.programs, needed.into_iter());
-    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -359,7 +361,7 @@ impl Named {
 pub(super) fn does_name(path: &Path, wanted: Wanted<'_>) -> bool {
     let mut named = Named::default();
     if let Ok(text) = rasp_write::read(path) {
-        add_names(&mut named, &programs::name_of(path), &text);
+        named.add(&programs::name_of(path), &text);
     }
     named.holds(wanted)
 }
@@ -422,18 +424,16 @@ struct Variable {
     name: String,
     value: OsString,
     is_read_by_tools: bool,
+    counts_in_files: bool,
 }
 
 static SET: LazyLock<Vec<Variable>> = LazyLock::new(|| {
     let mut set: Vec<_> = std::env::vars_os()
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
-        .filter(|(name, _)| {
-            !OF_THE_TERMINAL.iter().any(|own| is_the_same(own, name))
-                && !name.starts_with("GIT_")
-                && !name.starts_with("RASP_")
-        })
+        .filter(|(name, _)| variables::counts(name) != Counts::Never)
         .map(|(name, value)| Variable {
             is_read_by_tools: is_read_by_tools(&name),
+            counts_in_files: variables::counts(&name) == Counts::WhereItIsNamed,
             name,
             value,
         })
@@ -445,7 +445,11 @@ static SET: LazyLock<Vec<Variable>> = LazyLock::new(|| {
 fn variables_of_the_task(node: &Node) -> Vec<&str> {
     let run = node.spec.run.as_deref().into_iter();
     run.chain(node.spec.env.values().map(String::as_str))
-        .flat_map(|text| in_scripts(text.as_bytes()))
+        .flat_map(|text| {
+            let text = text.as_bytes();
+            let in_a_script = in_scripts(text).chain(variables::in_scripts(text));
+            in_a_script.chain(in_code(text))
+        })
         .collect()
 }
 
@@ -456,16 +460,18 @@ pub(super) fn is_in_the_task(node: &Node, name: &str) -> bool {
 }
 
 pub(super) fn is_read_by_tools(name: &str) -> bool {
-    READ_BY_TOOLS.iter().any(|read| is_the_same(read, name))
+    READ_BY_TOOLS.iter().any(|read| is_the_same(read, name)) || variables::is_read_by_tools(name)
 }
 
 fn add_variables(
     all: &mut Vec<u8>,
     node: &Node,
     named: &[Arc<Named>],
-    has_java: bool,
+    tools: &Tools,
     notes: &mut Notes,
 ) {
+    const CI: &str = "CI";
+    let (has_java, has_node) = (tools.contains_key("java"), tools.contains_key("node"));
     let in_the_task = variables_of_the_task(node);
     for variable in SET.iter() {
         let name = variable.name.as_str();
@@ -473,12 +479,14 @@ fn add_variables(
             continue;
         }
         let is_in_the_task = in_the_task.iter().any(|named| is_the_same(named, name));
-        let is_in_a_file = named.iter().any(|named| {
-            let variables = &named.variables;
-            variables.contains(name)
-                || cfg!(windows) && variables.iter().any(|named| is_the_same(named, name))
-        });
-        let is_read_by_a_tool = variable.is_read_by_tools && (has_java || name != JAVA_HOME);
+        let is_in_a_file = variable.counts_in_files
+            && named.iter().any(|named| {
+                let variables = &named.variables;
+                variables.contains(name)
+                    || cfg!(windows) && variables.iter().any(|named| is_the_same(named, name))
+            });
+        let is_read_by_a_tool = variable.is_read_by_tools && (has_java || name != JAVA_HOME)
+            || has_node && is_the_same(name, CI);
         if is_in_the_task || is_in_a_file || is_read_by_a_tool {
             all.extend(name.as_bytes());
             let is_of_one_run = OF_ONE_RUN.iter().any(|own| is_the_same(own, name));
@@ -605,7 +613,7 @@ impl Machine {
         let named: Vec<Arc<Named>> = read
             .iter()
             .map(|(dir, content)| known_names(cache, around, dir, content))
-            .filter(|named| !named.variables.is_empty() || !named.programs.is_empty())
+            .filter(|named| !named.is_empty())
             .collect();
         let mut programs =
             own.map_or_else(|| programs_of(node, &named), |own| own.programs.clone());
@@ -615,8 +623,7 @@ impl Machine {
             tools = programs::tools(around, programs, brought)?;
         }
         let mut variables = Vec::new();
-        let has_java = tools.contains_key("java");
-        add_variables(&mut variables, node, &named, has_java, notes);
+        add_variables(&mut variables, node, &named, &tools, notes);
         programs::note(&tools, notes);
         let whole = |file: PathBuf| {
             let mut seen = Vec::new();

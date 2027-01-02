@@ -19,6 +19,7 @@ mod setup;
 mod started;
 mod steady;
 mod step;
+mod variables;
 mod why;
 
 pub(crate) use self::scene::Vigil;
