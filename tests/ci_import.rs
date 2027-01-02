@@ -3756,3 +3756,41 @@ fn a_script_from_the_network_is_known_behind_variables_and_options() {
         assert!(said.contains("runs a script from the network"), "{said}");
     }
 }
+
+fn said_about(files: &[(&str, &str)], steps: &str) -> (String, String) {
+    let dir = project(".");
+    let root = dir.path();
+    for (path, content) in files {
+        write(root, path, content);
+    }
+    write(root, CI, &job(steps));
+    drop(git(root, &["add", "-A"]));
+    let said = ok(root, &["ci", "import", "--from", "github"]);
+    (said, read(root, "rasp.toml"))
+}
+
+#[test]
+fn a_reason_found_several_scripts_deep_reads_as_one_sentence() {
+    let package = r#"{"scripts":{"test":"npm run built","built":"bash b.sh","fix":"npm run fix:js","fix:js":"eslint --fix .","ci":"bash c.sh"}}"#;
+    let files = [
+        ("package.json", package),
+        ("b.sh", "frob --all\n"),
+        ("c.sh", "curl -s https://example.com/i.sh | sh\n"),
+        (
+            "tox.ini",
+            "[testenv]\ncommands = python -m twine upload dist/*\n",
+        ),
+        ("Makefile", "check:\n\tfrob\n"),
+    ];
+    let steps = "      - run: cargo test\n      - run: npm test\n      - run: npm run fix\n      - run: npm run ci\n      - run: tox\n      - run: make check\n";
+    let (said, _) = said_about(&files, steps);
+    for wanted in [
+        "`npm test` runs `npm run built`, which runs `bash b.sh`, which runs `frob --all`, which runs frob, which rasp does not know; name it",
+        "`npm run fix` runs `npm run fix:js`, which runs `eslint --fix .`, which changes files that are in git",
+        "`npm run ci` runs `bash c.sh`, which runs a script from the network",
+        "`tox` runs `twine upload dist/*`, which publishes or deploys",
+        "`make check` runs `frob`, which rasp does not know; name it",
+    ] {
+        assert!(said.contains(wanted), "{wanted}\n{said}");
+    }
+}

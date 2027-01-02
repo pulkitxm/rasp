@@ -1148,6 +1148,21 @@ fn is_absolute(path: &str) -> bool {
     path.starts_with(['/', '~', '%', '\\', '$']) || path.get(1..2) == Some(":")
 }
 
+pub(super) fn runs(why: &str) -> String {
+    let inner = why.strip_prefix('`').and_then(|rest| rest.split_once("` "));
+    let Some((what, then)) = inner else {
+        return why.to_owned();
+    };
+    let is_named = then
+        .strip_prefix("runs ")
+        .and_then(|rest| rest.strip_prefix(what))
+        .filter(|rest| rest.starts_with(", which "));
+    is_named.map_or_else(
+        || format!("runs `{what}`, which {then}"),
+        |rest| format!("runs `{what}`{rest}"),
+    )
+}
+
 fn parts(path: &str) -> Vec<&str> {
     path.split('/')
         .filter(|part| !matches!(*part, "" | "."))
@@ -1870,14 +1885,14 @@ fn risk_of_file(file: &str, is_shell: bool, project: &Project) -> Option<String>
     }
     if is_shell {
         let why = risk_in(&text, &project.following(file))?;
-        return Some(format!("runs {why}"));
+        return Some(runs(&why));
     }
     risk_of_text(file, &text, &project.following(file))
 }
 
 pub(super) fn risk_of_text(name: &str, text: &str, project: &Project) -> Option<String> {
     if is_shell_script(name, text) {
-        return risk_in(text, project).map(|why| format!("runs {why}"));
+        return risk_in(text, project).map(|why| runs(&why));
     }
     if text.contains("git") {
         project.seen.borrow_mut().reads_more_than_files = true;
@@ -2112,7 +2127,7 @@ fn risk_of_npm(name: &str, rest: &[String], project: &Project) -> Option<String>
                 .risk_of_npm_script(script)
                 .or_else(|| place.risk_of_more(script, rest))
         })?;
-    Some(format!("runs {why}"))
+    Some(runs(&why))
 }
 
 const COMPOSER_HOOKS: &[&str] = &[
@@ -2937,7 +2952,7 @@ pub(super) fn risk_in(script: &str, project: &Project) -> Option<String> {
                     (_, Some(file)) => format!("{} > {file}", words.join(" ")),
                     _ => words.join(" "),
                 };
-                format!("`{}` {why}", places::shown(&shown))
+                format!("`{}` {}", places::shown(&shown), runs(&why))
             });
         }
     });
