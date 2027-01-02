@@ -12,6 +12,7 @@ fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
 python3 -I - "$root" "$version" <<'PY'
+import hashlib
 import re
 import sys
 import tomllib
@@ -59,6 +60,16 @@ for name, patterns in edits.items():
 for manifest in ["Cargo.toml"] + [f"{member}/Cargo.toml" for member in members]:
     text = updated.get(manifest) or (root / manifest).read_text()
     updated[manifest] = re.sub(path_dependency, pin, text)
+parts = "src/agents/parts.rs"
+text = (root / parts).read_text()
+skills = re.findall(r'include_str!\("\.\./\.\./(plugin/skills/[^"]+)"\)', text)
+known = re.search(r"(?s)(const RELEASED: &\[&str\] = &\[\n)(.*?)(\];)", text)
+if not skills or not known:
+    sys.exit(f"error: {parts}: found no skills or no list of released skills")
+digests = set(re.findall(r'"([0-9a-f]{64})"', known.group(2)))
+digests |= {hashlib.sha256((root / skill).read_text().encode()).hexdigest() for skill in skills}
+listed = "".join(f'    "{digest}",\n' for digest in sorted(digests))
+updated[parts] = text[: known.start(2)] + listed + text[known.end(2) :]
 for name, text in updated.items():
     (root / name).write_text(text)
 print(f"{len(updated)} files: {version}")
