@@ -215,9 +215,9 @@ fn execute_rules<'a, const TIMINGS: bool>(
 ) {
     let mut timing_stats = TIMINGS.then(|| vec![RuleTimingStat::default(); rules.len()]);
     let of_biome = || {
-        rules.iter().filter(|(rule, _)| {
-            rule.plugin_name() == "biome" && rule.name() != "organize-imports"
-        })
+        rules
+            .iter()
+            .filter(|(rule, _)| rule.plugin_name() == "biome" && rule.name() != "organize-imports")
     };
 
     if TIMINGS {

@@ -175,6 +175,15 @@ fn a_copied_rule_finds_the_same_beside_all_others() {
 }
 
 #[test]
+fn a_very_large_file_loses_suggestions_and_no_finding() {
+    let repo = Repo::new("useLiteralKeys", "");
+    let filler = "x".repeat(2 << 20);
+    let code = "shop[\"price\"];\n".repeat(40);
+    repo.write("src/shop.ts", &format!("/* {filler} */\n{code}"));
+    assert_eq!(repo.found()["src/shop.ts"].len(), 40);
+}
+
+#[test]
 fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
     for (rule, file, before, after) in [
         (

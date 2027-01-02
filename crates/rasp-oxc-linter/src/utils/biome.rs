@@ -104,7 +104,9 @@ fn problems_of(rule: &'static str, options: &Value, ctx: &LintContext) -> Vec<Pr
             *together = Together::Found(find(asked));
         }
         let found = match together {
-            Together::Found(found) => found.as_ref().ok().and_then(|found| found.get(rule)).cloned(),
+            Together::Found(found) => {
+                found.as_ref().ok().and_then(|found| found.get(rule)).cloned()
+            }
             _ => find(&[(rule, options.clone())]).ok().and_then(|mut found| found.remove(rule)),
         };
         found.unwrap_or_default()
