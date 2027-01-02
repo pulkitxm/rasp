@@ -97,6 +97,7 @@ The one test run is tornado, which compares a stored copy of the text of its own
 ## Checks
 
 - `cargo test --workspace --no-fail-fast`: every test program of the workspace ran. The only failures are tests that compare with another version of a tool than this container has (vulture missing, Prettier 3.10.2, ripgrep 14). Each passes with the right version (vulture 2.16, Prettier 3.10.3, ripgrep 16.0.0), except for two of `oxlint_parity` that compare the help text: the npm package of oxlint starts through Node and leaves out the name of the program. The branch does not touch that text.
+- With the program after the speed repair, `rasp lint --fix` leaves the same files as in the measurement above in 7 projects with and without every rule (boltons, click, deepdiff, jinja2, lark, responses, wcwidth).
 - The 45 test files that take a permission away, `tests/honest_files.rs` (30 tests) among them, pass as a user that is not root.
 - `rasp audit web` and Lighthouse 13.9.1 on two small pages with planted mistakes: the same scores for accessibility and SEO, and one audit differs (`charset`), because the server of rasp names the charset.
 - The hooks and MCP probes give the same as before the changes.
