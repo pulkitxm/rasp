@@ -485,6 +485,13 @@ fn of_a_script(root: &Path) -> Option<String> {
     Some(table("site", &lines))
 }
 
+pub(super) fn an_example(root: &Path) -> String {
+    for_project(root).map_or_else(
+        || "add one that says what to run: https://rasp.pulkit.page/docs/deployments/".to_owned(),
+        |table| format!("this one fits what is here:\n\n{table}"),
+    )
+}
+
 pub(crate) fn for_project(root: &Path) -> Option<String> {
     of_the_hosted_ci(root)
         .or_else(|| of_a_wrangler_file(root))
