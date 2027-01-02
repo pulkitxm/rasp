@@ -2238,3 +2238,39 @@ fn an_android_string_that_is_commented_out_or_only_looks_reserved_is_undefined()
         ]
     );
 }
+
+#[test]
+fn plain_words_of_a_swift_view_are_keys() {
+    let dir = project();
+    let d = dir.path();
+    write(
+        d,
+        "App/en.lproj/Localizable.strings",
+        "\"Home\" = \"Home\";\n\"Old\" = \"Old\";\n\"7d\" = \"Week\";\n",
+    );
+    let rules = |code: i32| -> Vec<(String, String)> {
+        diagnostics(d, &[], code)
+            .into_iter()
+            .map(|(rule, _, _, message)| {
+                let rule = rule.rsplit('/').next().unwrap().to_owned();
+                (rule, message.split('`').nth(1).unwrap().to_owned())
+            })
+            .collect()
+    };
+    let found = |rule: &str, key: &str| (rule.to_owned(), key.to_owned());
+    write(d, "App/View.swift", "Text(\"Home\")\nButton(\"Cancel\")\n");
+    let listed = rules(1);
+    assert!(
+        listed.contains(&found("undefined-key", "Cancel")),
+        "{listed:?}"
+    );
+    assert!(listed.contains(&found("unused-key", "Old")), "{listed:?}");
+    write(d, "App/View.swift", "Text(\"7d\")\nText(\"120s\")\n");
+    let listed = rules(0);
+    assert!(listed.contains(&found("unused-key", "Old")), "{listed:?}");
+    assert!(!listed.contains(&found("unused-key", "7d")), "{listed:?}");
+    assert!(
+        !listed.iter().any(|(rule, _)| rule == "undefined-key"),
+        "{listed:?}"
+    );
+}

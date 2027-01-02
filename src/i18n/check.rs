@@ -1714,7 +1714,8 @@ fn check_usage(
                 || !reads_a_bundle()
                 || is_a_test(&usage.rel)
             {
-                Resolution::Used(used, !usage.soft)
+                let is_sure = !usage.soft || usage::reads(&usage.rel, Kind::Strings);
+                Resolution::Used(used, is_sure)
             } else {
                 Resolution::Undefined(usage)
             }

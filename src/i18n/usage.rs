@@ -85,6 +85,14 @@ static ANDROID: LazyLock<Regex> =
 
 pub(super) static XML_NOTE: LazyLock<Regex> = LazyLock::new(|| pattern("(?s)<!--.*?-->"));
 
+fn is_shown_as_it_is(call: &str, text: &str) -> bool {
+    let is_of_a_view = || {
+        let views = ["Text", "Label", "Button"];
+        views.iter().any(|view| call.starts_with(view))
+    };
+    text.contains("\\(") || text.starts_with(|c: char| c.is_ascii_digit()) && is_of_a_view()
+}
+
 static SWIFT: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
         r#"(?:NSLocalizedString\(\s*@?|String\(\s*localized:\s*|LocalizedStringKey\(\s*|LocalizedStringResource\(\s*|\bText\(\s*|\bLabel\(\s*|\bButton\(\s*)"((?:[^"\\]|\\.)*)""#,
@@ -559,15 +567,11 @@ fn scan_regex(
         "swift" | "m" | "mm" => {
             for captures in SWIFT.captures_iter(text) {
                 if let Some(m) = captures.get(1) {
-                    let is_shown_as_it_is = m.as_str().contains("\\(")
-                        || !m.as_str().contains(['.', '_'])
-                            && captures
-                                .get(0)
-                                .is_some_and(|call| call.as_str().starts_with(['T', 'B']));
+                    let call = captures.get(0).map_or("", |call| call.as_str());
                     push(
                         unescape(m.as_str()),
                         false,
-                        is_shown_as_it_is,
+                        is_shown_as_it_is(call, m.as_str()),
                         false,
                         Vec::new(),
                         m.start(),
