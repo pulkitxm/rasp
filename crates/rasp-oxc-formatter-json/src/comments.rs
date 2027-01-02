@@ -239,8 +239,9 @@ pub fn has_line_terminator_after_skipping_comments(text: &str) -> bool {
 
 /// Emits the formatter element that reproduces the vertical spacing implied by `gap`:
 /// `space` for 0 newlines, `hard_line_break` for 1, `empty_line` for 2+ (blank line).
+/// Only the lines up to a comma count, as in Prettier, so a comma on its own line is no blank line.
 fn write_gap(gap: &[u8], f: &mut JsonFormatter<'_, '_>) {
-    match count_newlines(gap) {
+    match gap.split(|byte| *byte == b',').next().map_or(0, count_newlines) {
         0 => write!(f, space()),
         1 => write!(f, hard_line_break()),
         _ => write!(f, empty_line()),
