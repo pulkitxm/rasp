@@ -237,18 +237,30 @@ impl Rule for NoBlankTarget {
                 .ancestors()
                 .find_map(JsxAttributeList::cast)?;
             let mut new_attribute_list: Vec<_> = old_attribute_list.iter().collect();
-            let new_attribute = jsx_attribute(AnyJsxAttributeName::JsxName(jsx_name(
-                jsx_ident("rel").with_leading_space(),
-            )))
-            .with_initializer(jsx_attribute_initializer_clause(
-                token(T![=]),
-                AnyJsxAttributeValue::JsxString(jsx_string(jsx_string_literal("noopener"))),
-            ))
-            .build();
+            let has_comment = old_attribute_list
+                .syntax()
+                .last_token()?
+                .has_trailing_comments();
+            let rel = if has_comment {
+                jsx_ident("rel").with_leading_newline()
+            } else {
+                jsx_ident("rel").with_leading_space()
+            };
+            let new_attribute = jsx_attribute(AnyJsxAttributeName::JsxName(jsx_name(rel)))
+                .with_initializer(jsx_attribute_initializer_clause(
+                    token(T![=]),
+                    AnyJsxAttributeValue::JsxString(jsx_string(jsx_string_literal("noopener"))),
+                ))
+                .build();
 
             new_attribute_list.push(AnyJsxAttribute::JsxAttribute(new_attribute));
 
-            mutation.replace_node(old_attribute_list, jsx_attribute_list(new_attribute_list));
+            let new_attribute_list = jsx_attribute_list(new_attribute_list);
+            if has_comment {
+                mutation.replace_node_discard_trivia(old_attribute_list, new_attribute_list);
+            } else {
+                mutation.replace_node(old_attribute_list, new_attribute_list);
+            }
 
             (markup! {
                 "Add the "<Emphasis>"rel=\"noopener\""</Emphasis>" attribute."

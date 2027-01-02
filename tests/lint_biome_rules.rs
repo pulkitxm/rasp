@@ -231,6 +231,22 @@ fn a_fix_that_keeps_what_code_does_is_written_by_fix_alone() {
 }
 
 #[test]
+fn a_rel_is_written_behind_the_comment_of_the_last_attribute() {
+    let repo = Repo::new("noBlankTarget", "");
+    repo.write(
+        "a.jsx",
+        "export const shop = (\n  <a\n    href=\"//shop\"\n    target=\"_blank\" // opens a tab\n  >\n    shop\n  </a>\n);\n",
+    );
+    for _ in 0..2 {
+        drop(repo.lint(&["--fix", "--fix-suggestions"]));
+        assert_eq!(
+            repo.read("a.jsx"),
+            "export const shop = (\n  <a\n    href=\"//shop\"\n    target=\"_blank\" // opens a tab\nrel=\"noopener\"\n  >\n    shop\n  </a>\n);\n"
+        );
+    }
+}
+
+#[test]
 fn a_secret_is_found_by_its_form_and_by_its_entropy() {
     let key = ["AKIA", "1234567890", "EXAMPLE"].concat();
     let random = ["q8Zr2LxN", "v7TfWc4K", "mJ1sYbHd", "G5pRe9Ua"].concat();
