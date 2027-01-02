@@ -100,3 +100,31 @@ fn matches_knip_on_config_flags() {
 fn matches_knip_on_files_named_in_json_configs() {
     knip_parity("js-json-config-files");
 }
+
+#[test]
+fn a_plugin_that_the_linter_of_rasp_loads_is_used() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        &[
+            (
+                "package.json",
+                "{\"name\":\"tool\",\"main\":\"index.js\",\"devDependencies\":{\"eslint-plugin-tea\":\"1.0.0\",\"@cup/eslint-plugin-query\":\"1.0.0\",\"oxlint-tsgolint\":\"1.0.0\",\"idle-lib\":\"1.0.0\"}}\n",
+            ),
+            (
+                "rasp.toml",
+                "[lint.javascript]\njs_plugins = [\"eslint-plugin-tea\"]\ntype_aware = true\n\n[[lint.javascript.overrides]]\nfiles = [\"*.ts\"]\njs_plugins = [{ name = \"query\", specifier = \"@cup/eslint-plugin-query\" }]\n",
+            ),
+            ("index.js", "export const one = 1;\n"),
+        ],
+    );
+    let (out, err, _) = deadcode(dir.path(), &["--reporter", "json"]);
+    for used in [
+        "eslint-plugin-tea",
+        "@cup/eslint-plugin-query",
+        "oxlint-tsgolint",
+    ] {
+        assert!(!out.contains(used), "{used}: {out}{err}");
+    }
+    assert!(out.contains("idle-lib"), "{out}{err}");
+}

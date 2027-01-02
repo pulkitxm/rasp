@@ -1593,6 +1593,29 @@ const LINTERS: &[&str] = &[
     "stylelint",
 ];
 
+fn loaded_by_the_linter(dir: &Path) -> Vec<String> {
+    let mut loaded = Vec::new();
+    for path in crate::config::FILE_NAMES.iter().map(|name| dir.join(name)) {
+        let text = crate::skipped::text_in_any_encoding(&path).unwrap_or_default();
+        let config: Json = toml::from_str(&text).unwrap_or_default();
+        let Some(own) = config.pointer("/lint/javascript") else {
+            continue;
+        };
+        let overrides = own.get("overrides").and_then(Json::as_array);
+        for place in overrides.into_iter().flatten().chain([own]) {
+            for key in ["extends", "js_plugins"] {
+                if let Some(value) = place.get(key) {
+                    collect_strings(value, &mut loaded);
+                }
+            }
+        }
+        if own.get("type_aware") == Some(&Json::Bool(true)) {
+            loaded.push("oxlint-tsgolint".to_owned());
+        }
+    }
+    loaded
+}
+
 fn config_inputs(root: &Path, ws: &Ws, plugin: &str, path: &Path) -> (Vec<PathBuf>, Vec<Patterns>) {
     let source = crate::skipped::text(path).unwrap_or_default();
     source_inputs(root, ws, plugin, path, &source)
@@ -3462,6 +3485,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 }
             }
         }
+        let loaded = loaded_by_the_linter(&ws.dir);
+        config_texts.extend(loaded.into_iter().map(|name| (index, name)));
         let named = script_configs(&ws.dir, &ws.manifest);
         for plugin in &ws.plugins {
             config_texts.extend(plugin.dependencies.iter().map(|d| (index, d.clone())));
