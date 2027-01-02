@@ -140,8 +140,8 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "noUselessContinue",
             "a.js",
-            "for (const shop of shops) {\n  try {\n    open(shop);\n  } finally {\n    continue;\n  }\n}\n",
-            "finally {",
+            "for (const shop of shops) {\n  open(shop);\n  continue;\n}\n",
+            "for (const shop of shops) {\n  open(shop);\n}\n",
         ),
         (
             "useSimpleNumberKeys",
@@ -411,6 +411,17 @@ fn a_callback_that_makes_something_new_is_no_identity() {
             "shops.flatMap<Shop>((shop) => shop);\n"
         ),
         "shops.flat();\n"
+    );
+}
+
+#[test]
+fn a_continue_in_finally_is_not_useless() {
+    is_no_finding(
+        "noUselessContinue",
+        "a.js",
+        &[
+            "for (const shop of shops) {\n  try {\n    open(shop);\n  } finally {\n    continue;\n  }\n}\n",
+        ],
     );
 }
 
