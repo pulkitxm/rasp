@@ -658,6 +658,23 @@ fn a_server_function_that_returns_no_promise_is_not_made_async() {
 }
 
 #[test]
+fn an_asterisk_that_belongs_to_the_text_of_a_comment_stays() {
+    let text = "/**\n '*' opens a till\n a * b\n * * first\n * * second **\n * *\\/\n * **bold** */\nexport const shop = 1;\n/** *shop* */\nexport const till = 1;\n";
+    assert_eq!(
+        places("useSingleJsDocAsterisk", &[("a.js", text)]),
+        Places::new()
+    );
+    assert_eq!(
+        repaired(
+            "useSingleJsDocAsterisk",
+            "a.js",
+            "class Shop {\n    /**\n     ** Opens *the* till.\n     **/\n    open() {}\n}\n"
+        ),
+        "class Shop {\n    /**\n     * Opens *the* till.\n     */\n    open() {}\n}\n"
+    );
+}
+
+#[test]
 fn a_finding_says_in_words_what_its_repair_does() {
     for (rule, text, said) in [
         (
