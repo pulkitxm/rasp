@@ -87,6 +87,7 @@ impl Drop for Question {
 }
 
 const TIME_TO_START: Duration = Duration::from_secs(60);
+const STOOD_STILL: Duration = Duration::from_secs(1);
 const ROOM_TO_START: u64 = 1024;
 
 impl Limits {
@@ -228,7 +229,18 @@ fn watch() -> ! {
             .collect();
         drop(all);
         stop_the_large(&long);
+        let before = Instant::now();
         thread::sleep(left);
+        let too_long = before.elapsed().saturating_sub(left);
+        if too_long >= STOOD_STILL {
+            leave_out(&mut lock(&WATCHED), too_long);
+        }
+    }
+}
+
+fn leave_out(all: &mut BTreeMap<u64, Watched>, pause: Duration) {
+    for since in all.values_mut().filter_map(|asked| asked.since.as_mut()) {
+        *since += pause;
     }
 }
 
@@ -308,10 +320,12 @@ impl Profile {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::collections::BTreeMap;
     use std::process::Command;
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use super::{Limits, ROOM_TO_START, Served, TIME_TO_START};
+    use super::{Limits, ROOM_TO_START, Served, TIME_TO_START, Watched, leave_out};
 
     fn served(program: &str, argument: &str) -> std::io::Result<Served> {
         let mut command = Command::new(program);
@@ -387,6 +401,25 @@ mod tests {
         process.wait_for_the_end();
         assert!(early.finish().is_err());
         late.finish().unwrap();
+    }
+
+    #[test]
+    fn the_time_in_which_rasp_stood_still_is_not_the_time_of_a_question() {
+        let served = served("cat", "-").unwrap();
+        let pause = Duration::from_secs(5);
+        let watched = |since| Watched {
+            process: Arc::clone(&served.process),
+            pid: 0,
+            limits: Limits::to_start(),
+            since,
+            stopped: None,
+        };
+        let asked = Instant::now().checked_sub(pause).unwrap();
+        let mut all = BTreeMap::from([(0, watched(Some(asked))), (1, watched(None))]);
+        assert!(all[&0].ran_for() >= pause);
+        leave_out(&mut all, pause);
+        assert!(all[&0].ran_for() < pause);
+        assert!(all[&1].since.is_none());
     }
 
     impl Served {
