@@ -725,6 +725,20 @@ fn an_ending_in_capitals_is_the_same_ending() {
 }
 
 #[test]
+fn a_fix_does_not_end_the_style_element_it_is_in() {
+    let config = rules(&["css-useless-escape-in-string"]);
+    let page = |letter: &str| {
+        format!(
+            "<style>a {{ content: \"<\\/style>\"; }} b {{ content: \"{letter}\"; }}</style>\n<svg><style>a {{ content: \"]\\]>\"; }}</style></svg>\n"
+        )
+    };
+    let dir = project(&[("rasp.toml", &config), ("a.html", &page("\\g"))]);
+    drop(compact(dir.path(), &["--fix"]));
+    let fixed = std::fs::read_to_string(dir.path().join("a.html")).unwrap();
+    assert_eq!(fixed, page("g"));
+}
+
+#[test]
 fn a_style_element_of_another_type_is_no_css() {
     let config = rules(&["css-unknown-unit"]);
     let page = "<style type=\"text/less\">\n@a: 1;\n.b { .c; }\n</style>\n<style type=\"TEXT/CSS\">a { width: 1pixels; }</style>\n";
