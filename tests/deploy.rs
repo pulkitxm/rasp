@@ -1308,6 +1308,58 @@ jobs:
 }
 
 #[test]
+fn a_suggested_table_is_one_a_shell_can_run() {
+    let job = |steps: &str| {
+        format!(
+            "on: push\njobs:\n  test:\n    steps:\n      - run: npm test\n        env:\n          OTHER: ${{{{ secrets.OTHER }}}}\n  ship:\n{steps}"
+        )
+    };
+    for (steps, wanted) in [
+        (
+            "    steps:\n      - run: npx vercel deploy --prod --token=${{ secrets.VERCEL_TOKEN }}\n",
+            "run = 'npx vercel deploy --prod --token=\"$VERCEL_TOKEN\"'\nenv_file = \".env.deploy\"\nneeds_env = [\"VERCEL_TOKEN\"]\n",
+        ),
+        (
+            "    defaults:\n      run:\n        working-directory: ./web\n    steps:\n      - run: |\n          rsync -az \\\n            dist/ \"${{ secrets.USER_NAME }}@${{ env.HOST }}:/srv/www\"\n        env:\n          HOST: ${{ secrets.DEPLOY_HOST }}\n",
+            "run = 'rsync -az dist/ \"${USER_NAME}@${HOST}:/srv/www\"'\ncwd = \"web\"\nenv_file = \".env.deploy\"\nneeds_env = [\"HOST\", \"USER_NAME\"]\n",
+        ),
+        (
+            "    steps:\n      - uses: cloudflare/wrangler-action@v3\n        with:\n          workingDirectory: apps/web\n          command: pages deploy dist --project-name=shop --branch ${{ github.ref_name }}\n",
+            "recipe = \"cloudflare-pages\"\nargs = [\"dist\", \"--project-name=shop\"]\ncwd = \"apps/web\"\n",
+        ),
+        (
+            "    steps:\n      - run: docker build -t ghcr.io/acme/shop:${{ github.sha }} .\n      - run: docker push ghcr.io/acme/shop:${{ github.sha }}\n",
+            "set -e\ndocker build -t ghcr.io/acme/shop:\"$RASP_DEPLOY_COMMIT\" .\ndocker push ghcr.io/acme/shop:\"$RASP_DEPLOY_COMMIT\"\n",
+        ),
+        (
+            "    steps:\n      - run: npm publish --provenance --access public\n        env:\n          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}\n",
+            "[deploy.package]\nbefore = \"ci\"\nrun = \"npm publish --access public\"\n",
+        ),
+    ] {
+        let project = Project::new("");
+        project.write(".github/workflows/ship.yml", &job(steps));
+        let said = project.passes(&["deploy", "--list"]);
+        assert!(said.contains(wanted), "{wanted}\n{said}");
+        assert!(!said.contains("${{") && !said.contains("OTHER"), "{said}");
+    }
+    let project = Project::new("");
+    let only_hosted =
+        "    steps:\n      - run: flyctl deploy --image ${{ needs.build.outputs.image }}\n";
+    project.write(".github/workflows/ship.yml", &job(only_hosted));
+    let said = project.passes(&["deploy", "--list"]);
+    assert!(!said.contains("[deploy.app]"), "{said}");
+    project.write(
+        "package.json",
+        r#"{"scripts":{"deploy":"gh-pages -d dist"}}"#,
+    );
+    let said = project.passes(&["deploy", "--list"]);
+    assert!(
+        said.contains("[deploy.site]\nbefore = \"ci\"\nrun = \"npm run deploy\"\n"),
+        "{said}"
+    );
+}
+
+#[test]
 fn init_suggests_a_table_for_a_wrangler_file() {
     let project = Project::new("");
     project.write("apps/web/wrangler.jsonc", "{\"name\": \"web\"}\n");
