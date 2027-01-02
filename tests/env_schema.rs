@@ -564,3 +564,18 @@ fn a_project_without_an_env_file_is_told_that_no_value_was_checked() {
     let (code, said) = run(&["env", "check"]);
     assert_eq!((code, said.as_str()), (Some(0), ""), "there is one");
 }
+
+#[test]
+fn a_missing_env_file_is_told_with_an_example_of_another_name() {
+    let dir = project();
+    let root = dir.path();
+    let config = "root = true\n[env]\nexample = \".env.sample\"\n";
+    write(root, "rasp.toml", config);
+    write(root, ".env.sample", "RASP_ONE=\n");
+    let out = rasp(root, &["env", "check"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        text(&out.stderr),
+        "warning: found no .env file, so no value was checked\n"
+    );
+}
