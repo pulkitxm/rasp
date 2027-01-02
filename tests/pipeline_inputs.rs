@@ -2152,8 +2152,20 @@ fn composer(list: &str, version: &str) -> String {
 fn every_way_to_start_php_counts_the_packages_of_composer() {
     for (run_line, more, settings, installed) in [
         (
+            "true vendor/bin/phpstan",
+            "cache = true",
+            "{}",
+            "vendor/composer/installed.json",
+        ),
+        (
             "true composer stan",
             "inputs = [\"src/**\"]",
+            "{}",
+            "vendor/composer/installed.json",
+        ),
+        (
+            "true make stan",
+            "inputs = [\"Makefile\"]",
             "{}",
             "vendor/composer/installed.json",
         ),
@@ -2168,6 +2180,7 @@ fn every_way_to_start_php_counts_the_packages_of_composer() {
         let root = dir.path();
         write(root, ".gitignore", "/vendor/\n/lib/\n");
         write(root, "composer.json", settings);
+        write(root, "Makefile", "stan:\n\tvendor/bin/phpstan analyse\n");
         write(root, "src/a.php", "<?php\n");
         write(
             root,

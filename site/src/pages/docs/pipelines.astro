@@ -927,7 +927,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <code>package.json</code> or YAML, and in other code where a string or a
       command starts with it, as in <code>spawn("go", args)</code> or{" "}
       <code>"cd app &amp;&amp; go build"</code>. Prose such as Markdown, data,
-      lockfiles and comment lines do not count. The <code>package.json</code>{" "}
+      lockfiles and comment lines do not count. A path through{" "}
+      <code>vendor/bin/</code> names PHP. The <code>package.json</code>{" "}
       and the <code>Makefile</code> that the command uses count even when they
       are not inputs. In doubt a program counts, so a list of languages with{" "}
       <code>"go"</code> in it brings Go. Name the files of the task in{" "}

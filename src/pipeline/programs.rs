@@ -511,10 +511,14 @@ pub(super) fn programs_in(name: &str, text: &[u8]) -> BTreeSet<&'static str> {
         }
         before = class;
     }
+    if search.is_script && memchr::memmem::find(text, OF_COMPOSER).is_some() {
+        _ = search.found.insert("php");
+    }
     add_named_in_code(name, text, search.is_script, &mut search.found);
     search.found
 }
 
+const OF_COMPOSER: &[u8] = b"vendor/bin/";
 const STEP: usize = 3;
 
 const fn three_letters(text: &[u8]) -> usize {
