@@ -44,6 +44,7 @@ const READ_THE_HISTORY: [&str; 11] = [
 const READ_THE_TAGS: [&str; 4] = ["describe", "for-each-ref", "name-rev", "tag"];
 const READ_THE_BRANCH: [&str; 3] = ["--abbrev-ref", "branch", "symbolic-ref"];
 const READ_CHANGES: [&str; 3] = ["--dirty", "diff", "status"];
+const READ_THE_TEXTS: [&str; 1] = ["diff"];
 const ABOUT_FOLDERS: [&str; 6] = [
     "--absolute-git-dir",
     "--git-common-dir",
@@ -114,6 +115,7 @@ enum Asked {
     Branch,
     Tags,
     Changes,
+    Texts,
 }
 
 impl Asked {
@@ -127,8 +129,19 @@ impl Asked {
                 "refs/tags",
             ],
             Self::Changes => &["status", "--porcelain", "--untracked-files=no"],
+            Self::Texts => &["diff", "HEAD", "--binary", "--no-ext-diff", "--no-textconv"],
         }
     }
+}
+
+fn last_call_inside(line: &str) -> Option<(usize, usize)> {
+    if let Some(start) = line.rfind("$(") {
+        let end = line.get(start..)?.find(')')?;
+        return Some((start, start + end + 1));
+    }
+    let start = line.find('`')?;
+    let end = line.get(start + 1..)?.find('`')?;
+    Some((start, start + end + 2))
 }
 
 #[derive(Debug, Default)]
@@ -137,9 +150,23 @@ struct History(BTreeSet<Asked>);
 impl History {
     fn read(&mut self, text: &str) {
         for line in text.lines().filter(|line| !is_a_comment(line)) {
-            for call in line.split(['|', ';', '&', '(', ')', '`']) {
-                self.read_call(call);
-            }
+            self.read_line(line);
+        }
+    }
+
+    fn read_line(&mut self, line: &str) {
+        let mut line = line.to_owned();
+        while let Some((start, end)) = last_call_inside(&line) {
+            let inside = line.get(start..end).unwrap_or_default();
+            self.read_calls(inside.trim_matches(['$', '(', ')', '`']));
+            line.replace_range(start..end, " ");
+        }
+        self.read_calls(&line);
+    }
+
+    fn read_calls(&mut self, text: &str) {
+        for call in text.split(['|', ';', '&', '(', ')', '`']) {
+            self.read_call(call);
         }
     }
 
@@ -156,6 +183,7 @@ impl History {
         }
         let asked = [
             (has(&READ_CHANGES), [Asked::Commit, Asked::Changes]),
+            (has(&READ_THE_TEXTS), [Asked::Texts; 2]),
             (has(&READ_THE_HISTORY), [Asked::Commit; 2]),
             (has(&READ_THE_TAGS), [Asked::Tags; 2]),
             (has(&READ_THE_BRANCH), [Asked::Branch; 2]),
@@ -379,6 +407,17 @@ mod tests {
         assert_eq!(
             read("git -C . describe --tags --dirty\ngit branch --show-current"),
             [Asked::Commit, Asked::Branch, Asked::Tags, Asked::Changes]
+        );
+        for command in [
+            "git -C \"$(git rev-parse --show-toplevel)\" describe",
+            "git -C `git rev-parse --show-toplevel` describe",
+            "git -C $(dirname $(git rev-parse --show-toplevel)) describe",
+        ] {
+            assert_eq!(read(command), [Asked::Commit, Asked::Tags], "{command}");
+        }
+        assert_eq!(
+            read("git diff > patch.txt"),
+            [Asked::Commit, Asked::Changes, Asked::Texts]
         );
         for other in [
             "git config user.name",

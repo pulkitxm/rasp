@@ -810,7 +810,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       for a <code>run</code> task whose command, or a script that the command
       names, asks <code>git</code> about the history, as in{" "}
       <code>git describe</code> or <code>git rev-parse HEAD</code>: the commit,
-      and the tags, the branch or the changed files when it asks for those. rasp
+      and the tags, the branch, the changed files or, for <code>git diff</code>,
+      their text when it asks for those. rasp
       does not look for this in a <code>Makefile</code>, a{" "}
       <code>package.json</code> or in other code, because then every commit
       would run every task again: put <code>git rev-parse HEAD</code> into the{" "}
