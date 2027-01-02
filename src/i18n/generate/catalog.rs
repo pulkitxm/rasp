@@ -302,6 +302,24 @@ impl Catalog {
         (Value::Object(messages), borrowed)
     }
 
+    pub(crate) fn missing(&self, locale: &str, used: &BTreeSet<String>) -> Vec<String> {
+        let holds = |locale: &str, key: &str| {
+            let read = self.read.get(locale);
+            read.is_some_and(|read| read.texts.contains_key(key))
+        };
+        let has = |locale: &str, key: &str| {
+            key.strip_prefix("raw:").map_or_else(
+                || holds(locale, key),
+                |key| self.tree(locale).and_then(|tree| at(tree, key)).is_some(),
+            )
+        };
+        let gone = used
+            .iter()
+            .filter(|key| has(&self.source, key) && !has(locale, key));
+        gone.map(|key| key.trim_start_matches("raw:").to_owned())
+            .collect()
+    }
+
     pub(crate) fn picked<'u>(
         &self,
         uses: impl Iterator<Item = &'u Use> + Clone,

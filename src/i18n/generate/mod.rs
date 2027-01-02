@@ -134,6 +134,7 @@ pub(crate) struct Generated {
 pub(crate) struct Borrowed {
     pub(crate) locale: String,
     pub(crate) count: usize,
+    pub(crate) used: Vec<String>,
 }
 
 pub(crate) fn folder_of(root: &Path, config: &Generate) -> String {
@@ -228,6 +229,7 @@ pub(crate) fn generate(
         ),
     );
     add("messages/index.ts", loaders(&catalog));
+    let used = catalog.picked(every, &raws, reads_raw_elsewhere);
     let mut borrowings = Vec::new();
     for locale in &catalog.locales {
         let (messages, borrowed) = catalog.messages(locale, &raws);
@@ -235,6 +237,7 @@ pub(crate) fn generate(
             borrowings.push(Borrowed {
                 locale: locale.clone(),
                 count: borrowed,
+                used: catalog.missing(locale, &used),
             });
         }
         add(
