@@ -290,3 +290,22 @@ fn a_file_name_that_is_not_utf_8_is_counted_in_json_too() {
         assert!(text.contains("sol\u{fffd}.rs"), "{args:?} {text}");
     }
 }
+
+#[test]
+fn a_binary_file_with_the_ending_of_a_language_is_not_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), &[("a.py", "x = 1\n")]);
+    std::fs::write(
+        dir.path().join("django.mo"),
+        b"\xde\x12\x04\x95\0\0\0\0\x01\0\0\0\x1c\0\0\0\n\n",
+    )
+    .unwrap();
+    let wide: Vec<u8> = "\u{feff}y = 2\n"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    std::fs::write(dir.path().join("b.py"), wide).unwrap();
+    let table = stdout(&loc(dir.path(), &[]));
+    assert_eq!(names(&table), ["Python"], "{table}");
+    assert_eq!(rows(&table), [("Python".to_owned(), 2)], "{table}");
+}
