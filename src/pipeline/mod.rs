@@ -1735,6 +1735,7 @@ fn write_reports(
 fn github_report(
     out: &mut dyn std::io::Write,
     title: &str,
+    root: &Path,
     graph: &Graph,
     outcomes: &[Outcome],
     elapsed: Duration,
@@ -1749,7 +1750,7 @@ fn github_report(
         out,
         title,
         &diagnostics,
-        &std::env::current_dir()?,
+        root,
         &summary,
         outcomes.iter().any(|o| o.status == Status::Failed),
     )?;
@@ -1809,7 +1810,7 @@ pub(crate) fn run(args: &RunArgs) -> Result<ExitCode> {
         style.passed(finished.has_skipped_files())
     };
     writeln!(stdout(), "{mark} {}", finished.summary(&graph))?;
-    finished.report(&title, &graph, &args.options)?;
+    finished.report(&title, &loaded.root, &graph, &args.options)?;
     Ok(finished.exit_code())
 }
 
@@ -1855,9 +1856,16 @@ impl Done {
         )
     }
 
-    pub(crate) fn report(&self, title: &str, graph: &Graph, options: &RunOptions) -> Result<()> {
+    pub(crate) fn report(
+        &self,
+        title: &str,
+        root: &Path,
+        graph: &Graph,
+        options: &RunOptions,
+    ) -> Result<()> {
         if crate::variables::is_on("GITHUB_ACTIONS") {
-            github_report(&mut stdout(), title, graph, &self.outcomes, self.elapsed)?;
+            let (outcomes, elapsed) = (&self.outcomes, self.elapsed);
+            github_report(&mut stdout(), title, root, graph, outcomes, elapsed)?;
         }
         let reports = parse_reports(&options.reports)?;
         write_reports(&reports, graph, &self.outcomes, self.elapsed)

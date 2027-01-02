@@ -240,7 +240,7 @@ fn local(loaded: &Loaded, target: &str, args: &CiArgs, records: bool) -> Result<
     }
     replaced_hooks(&hooks, &loaded.root)?;
     summary(&graph, &done)?;
-    done.report("rasp ci", &graph, &args.options)?;
+    done.report("rasp ci", &loaded.root, &graph, &args.options)?;
     Ok(done.exit_code())
 }
 

@@ -147,7 +147,7 @@ fn a_pull_request_gets_one_check_run_with_every_finding_annotated() {
     );
     assert!(
         without_token.contains(
-            "::error file=notes.md,line=3,col=9,endLine=3,endColumn=10,title=rasp no-em-dash::"
+            "::error file=repo/notes.md,line=3,col=9,endLine=3,endColumn=10,title=rasp no-em-dash::"
         ),
         "{without_token}"
     );
@@ -207,7 +207,7 @@ fn a_pull_request_gets_one_check_run_with_every_finding_annotated() {
         "{refused}"
     );
     assert!(
-        refused.contains("::error file=notes.md,line=3,"),
+        refused.contains("::error file=repo/notes.md,line=3,"),
         "{refused}"
     );
 }
