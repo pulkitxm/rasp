@@ -136,6 +136,8 @@ fn every_linter_reads_a_rasp_file_under_another_name_as_it_reads_rasp_toml() {
             &["--config", OTHER][..],
             &["--config=team.toml"],
             &["-c", OTHER],
+            &["-c=team.toml"],
+            &["-cteam.toml"],
         ] {
             let (other_code, other_found, other_said) = other.linted("", args);
             assert_eq!(other_found, found, "{file} {args:?}\n{other_said}");

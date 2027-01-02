@@ -66,13 +66,22 @@ pub(crate) fn take_named(args: Vec<OsString>, folder: &Path) -> Vec<OsString> {
 #[cfg(unix)]
 fn after_equals(arg: &OsStr) -> Option<&OsStr> {
     use std::os::unix::ffi::OsStrExt as _;
-    let path = arg.as_bytes().strip_prefix(b"--config=")?;
+    let arg = arg.as_bytes();
+    let path = arg.strip_prefix(b"--config=").or_else(|| {
+        let path = arg.strip_prefix(b"-c").filter(|path| !path.is_empty())?;
+        Some(path.strip_prefix(b"=").unwrap_or(path))
+    })?;
     Some(OsStr::from_bytes(path))
 }
 
 #[cfg(not(unix))]
 fn after_equals(arg: &OsStr) -> Option<&OsStr> {
-    arg.to_str()?.strip_prefix("--config=").map(OsStr::new)
+    let arg = arg.to_str()?;
+    let path = arg.strip_prefix("--config=").or_else(|| {
+        let path = arg.strip_prefix("-c").filter(|path| !path.is_empty())?;
+        Some(path.strip_prefix('=').unwrap_or(path))
+    })?;
+    Some(OsStr::new(path))
 }
 
 pub(crate) fn is_own(file: &Path) -> bool {
@@ -1872,6 +1881,10 @@ mod tests {
         let path = super::after_equals(arg).unwrap();
         assert_eq!(path.as_bytes(), b"d\xff/team.toml");
         assert_eq!(super::after_equals("--configs=a".as_ref()), None);
+        for arg in ["-c=a.toml", "-ca.toml"] {
+            assert_eq!(super::after_equals(arg.as_ref()).unwrap(), "a.toml");
+        }
+        assert_eq!(super::after_equals("-c".as_ref()), None);
     }
 
     #[test]
