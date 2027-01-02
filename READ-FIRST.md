@@ -26,3 +26,10 @@ Added at 16:36, thank you for taking the list in. What is still coming, and from
 - Clippy of the last full run: tests/pipeline_far_edges.rs:130, `["a"; 50_000]` lies on the stack; use "a.".repeat(49_999) and one more "a", or a vec.
 - Order for 17:30: a fix of the linter that changes behaviour or loses a comment and is not clean by then is switched off in 0.1.11 (the finding stays, the fix is not offered), with one sentence in the docs. That is better than a repair in a hurry.
 - Freeze at 17:30: push the state then as all-repairs-of-0-1-11, without the notes, every fixup joined with its commit, with a green clippy and the tests of the changed areas. The coordinator starts the full run on it.
+
+Added at 16:44, this replaces what I wrote about wip-group-three-*: nobody fills these two branches, so the third group stays with you and your helper. You have A, B and C already. Still open, with repairs on the new base that fit by content, not by patch (wip-settings-with-all-reviews):
+- Scripts: point 8 and the lang of Vue c298f88c9, H 51ce65fa8, ca7fee88f (applies cleanly). G (text behind the closing fence of Astro) as far as it is small.
+- Hooks: D, 4e85ec861 (lefthook.yml and .pre-commit-config.yaml stay when a job loses a part).
+- F and E only if there is time. E otherwise: do not offer these two suggestions in 0.1.11.
+If the scripts are not proven at 17:30, take e1d84d7e2 out as a whole; if D is not, hooks migrate --remove-sources keeps the file in every case where a line was changed or dropped.
+- Far folders: the session repairs 10, 19 and 20 of the tester now (READ-FIRST-3.md on its branch): square time with many packages and a system folder that is read whole. Take its newest state at the end. Without these repairs the commit stays on the older, smaller form: direct folders only.
