@@ -349,6 +349,15 @@ fn secrets_do_not_follow_a_redirect_to_another_host() {
 }
 
 #[test]
+fn a_password_stays_away_from_a_host_that_only_names_its_own() {
+    let server = Server::with(|_, _| page("200 OK", "", ""));
+    let settings = "basic_auth = [\"https://a.dev/ me:pass\"]\n";
+    let path = "/?https://a.dev/";
+    assert_eq!(outcome(settings, server.at(path)), "fine");
+    assert_eq!(server.header(path, "authorization"), None);
+}
+
+#[test]
 fn one_host_gets_no_more_requests_at_a_time_than_the_settings_say() {
     let slow = |_: &Asked, _| {
         std::thread::sleep(Duration::from_millis(30));

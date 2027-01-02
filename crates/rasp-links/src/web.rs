@@ -10,9 +10,10 @@ use ureq::unversioned::resolver::Resolver;
 use ureq::unversioned::transport::DefaultConnector;
 use url::{Position, Url};
 
-use crate::exchange::{self, Ask, Failure, Fault, Logins, Reply};
+use crate::exchange::{self, Ask, Failure, Fault, Reply};
 use crate::fragments::{self, Targets};
 use crate::guard::{self, Guard, PRIVATE};
+use crate::logins::Logins;
 use crate::quirks::{self, Repository};
 use crate::settings::{Codes, Fragments, Settings};
 use crate::{Skip, Why};

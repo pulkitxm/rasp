@@ -4100,7 +4100,9 @@ sends up to ten, and starts with `HEAD`. It waits as long as `Retry-After` says,
 minute. When a host asks for a longer pause, refuses with 429 again and again or has
 cost five minutes of pauses, failed requests and late answers, rasp stops asking
 it and warns that its other links were not checked; lychee counts each of them
-as broken. Answers with 500, 502, 503 and 504 are
+as broken. The login of `basic_auth` only goes to the scheme and host that its
+pattern names, where lychee looks for the pattern anywhere in the address.
+Answers with 500, 502, 503 and 504 are
 asked for again. A page that leads to an app, as in `some-app://open`, is fine.
 rasp speaks HTTP/1.1 and lychee HTTP/2 where it can, so a few servers that keep
 programs out answer 403 to one of them and not to the other. After a redirect
