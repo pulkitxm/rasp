@@ -9,6 +9,7 @@ use twox_hash::XxHash3_128;
 
 use super::Loaded;
 use super::cache::{Cache, Content, Kept, Reads};
+use super::environments::{self, Places};
 use super::graph::Node;
 use super::installed;
 use super::programs::{self, Names};
@@ -420,6 +421,35 @@ fn add_called_file(programs: &mut Names, dir: &Path, name: &str) {
     }
 }
 
+fn words_of(text: &str) -> impl Iterator<Item = &str> {
+    let is_around_a_word = |sign: char| sign.is_whitespace() || "\"'`();&|<>=$".contains(sign);
+    text.split(is_around_a_word).filter(|word| !word.is_empty())
+}
+
+fn add_environments(
+    all: &mut Vec<u8>,
+    loaded: &Loaded,
+    node: &Node,
+    read: &[(&Path, &Content)],
+    starts_python: bool,
+) {
+    let run = node.spec.run.as_deref().unwrap_or_default();
+    let set = node.spec.env.values().map(String::as_str);
+    let places = Places {
+        dir: &node.dir,
+        top: loaded.around.top(),
+        words: std::iter::once(run)
+            .chain(set)
+            .flat_map(words_of)
+            .flat_map(|word| word.split(if cfg!(windows) { ';' } else { ':' }))
+            .filter(|word| !word.is_empty())
+            .collect(),
+        read,
+        needs_python: starts_python || environments::has_python(read),
+    };
+    places.add_to(all);
+}
+
 fn programs_of(node: &Node, named: &[Arc<Named>]) -> Names {
     let run = node.spec.run.as_deref().unwrap_or_default();
     let words = run.split(|sign: char| !sign.is_alphanumeric() && !"_-+.".contains(sign));
@@ -443,16 +473,12 @@ fn programs_of(node: &Node, named: &[Arc<Named>]) -> Names {
             }
         }
     }
-    let is_around_a_word = |sign: char| sign.is_whitespace() || "\"'`();&|<>=$".contains(sign);
     let made = Reads::new(&node.spec.outputs, &[], false).ok();
     let is_made = |word: &str| {
         let name = word.strip_prefix("./").unwrap_or(word);
         made.as_ref().is_some_and(|made| made.file(name))
     };
-    for word in run
-        .split(is_around_a_word)
-        .filter(|word| !word.is_empty() && !is_made(word))
-    {
+    for word in words_of(run).filter(|word| !is_made(word)) {
         add_called_file(&mut programs, &node.dir, word);
     }
     add(
@@ -487,6 +513,7 @@ pub(super) fn fingerprint(
         .filter(|named| !named.variables.is_empty() || !named.programs.is_empty())
         .collect();
     let mut programs = programs_of(node, &named);
+    let starts_python = programs::starts_python(&programs);
     let mut tools = programs::tools(&loaded.around, programs.clone());
     if tools.contains_key("node") {
         add_scripts_of_packages(&mut programs, node, &loaded.root);
@@ -497,6 +524,7 @@ pub(super) fn fingerprint(
     for tool in tools.values() {
         all.extend(&tool.seen);
     }
+    add_environments(&mut all, loaded, node, read, starts_python);
     if tools.contains_key(programs::BROWSERS) {
         for file in browsers::packages_above(&node.dir, &loaded.root) {
             programs::add_file(&loaded.around, &mut all, &file);
