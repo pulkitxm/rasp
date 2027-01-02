@@ -757,7 +757,8 @@ sqruff = "warn"
     <code>rasp lint</code> prints: <code>ruff/</code> and the code, or{" "}
     <code>oxlint/</code>, the plugin and the rule. <code>"error"</code> and{" "}
     <code>"warn"</code> turn on a rule that was off, and <code>"off"</code> also
-    stops its fixes. A rule of oxlint that
+    stops its fixes. A rule that the settings of ruff name under{" "}
+    <code>unfixable</code> is reported and never fixed. A rule of oxlint that
     reads types, such as{" "}
     <code>"oxlint/typescript/no-floating-promises"</code>, runs only with{" "}
     <code>type_aware = true</code> in <code>[lint.javascript]</code>; without

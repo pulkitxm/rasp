@@ -359,3 +359,88 @@ fn a_rule_that_needs_types_costs_nothing_where_it_does_not_run() {
         assert_eq!(run.code, Some(0), "{config}: {}", run.said);
     }
 }
+
+#[test]
+fn a_rule_that_ruff_must_not_fix_is_only_reported() {
+    let config = ("rasp.toml", "[rules]\n\"ruff/F401\" = \"error\"\n");
+    let used = ("b.py", "import os\nimport sys\n\nprint(sys.path)\n");
+    for (settings, may_fix) in [
+        ("[lint]\nselect = [\"E\"]\n", true),
+        ("[lint]\nselect = [\"E\"]\nunfixable = [\"F401\"]\n", false),
+        ("[lint]\nselect = [\"E\"]\nunfixable = [\"F\"]\n", false),
+        ("[lint]\nselect = [\"E\"]\nfixable = [\"E\"]\n", false),
+        (
+            "[lint]\nselect = [\"E\"]\nfixable = [\"F401\"]\nunfixable = [\"F\"]\n",
+            true,
+        ),
+        (
+            "[lint]\nselect = [\"E\"]\nunfixable = [\"F401\"]\nextend-fixable = [\"F\"]\n",
+            false,
+        ),
+        (
+            "extend = \"base/ruff.toml\"\n[lint]\nselect = [\"E\"]\n",
+            false,
+        ),
+    ] {
+        let base = ("base/ruff.toml", "[lint]\nunfixable = [\"F401\"]\n");
+        let dir = project(&[config, used, base, ("ruff.toml", settings)]);
+        for _ in 0..2 {
+            let run = rasp(dir.path(), &["lint", "--format", "concise"]);
+            assert_eq!(run.code, Some(1), "{settings}: {}", run.said);
+        }
+        let run = rasp(dir.path(), &["lint", "--fix", "--unsafe-fixes"]);
+        assert_eq!(
+            run.code,
+            Some(i32::from(!may_fix)),
+            "{settings}: {}",
+            run.said
+        );
+        let left = std::fs::read_to_string(dir.path().join("b.py")).unwrap();
+        assert_eq!(left == used.1, !may_fix, "{settings}: {left}");
+    }
+}
+
+#[test]
+fn what_must_not_be_fixed_changes_what_the_cache_shows() {
+    let dir = project(&[
+        ("rasp.toml", "[rules]\n\"ruff/F401\" = \"error\"\n"),
+        UNUSED,
+        ("ruff.toml", "[lint]\nselect = [\"E\"]\n"),
+    ]);
+    let shown = || rasp(dir.path(), &["lint", "--output-format", "full"]).said;
+    let before = shown();
+    assert!(before.contains("F401 [*]"), "{before}");
+    let settings = "[lint]\nselect = [\"E\"]\nunfixable = [\"F401\"]\n";
+    std::fs::write(dir.path().join("ruff.toml"), settings).unwrap();
+    for _ in 0..2 {
+        let after = shown();
+        assert!(!after.contains("F401 [*]"), "{after}");
+        assert!(after.contains("F401"), "{after}");
+    }
+}
+
+#[test]
+fn a_python_rule_from_standard_input_keeps_what_must_not_be_fixed() {
+    use std::io::Write;
+    let dir = project(&[
+        ("rasp.toml", "[rules]\n\"ruff/F401\" = \"error\"\n"),
+        (
+            "ruff.toml",
+            "[lint]\nselect = [\"E\"]\nunfixable = [\"F401\"]\n",
+        ),
+    ]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--fix", "--stdin-filename", "a.py", "-"])
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(UNUSED.1.as_bytes()).unwrap();
+    drop(input);
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), UNUSED.1);
+}

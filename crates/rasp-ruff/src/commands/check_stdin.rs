@@ -10,6 +10,7 @@ use rustc_hash::FxHashMap;
 
 use crate::args::ConfigArguments;
 use crate::diagnostics::{Diagnostics, lint_stdin};
+use crate::repairs::Watched;
 use crate::stdin::{parrot_stdin, read_from_stdin};
 
 /// Run the linter over a single file, read from `stdin`.
@@ -46,9 +47,10 @@ pub(crate) fn check_stdin(
     let source_type =
         filename.map_or_default(|path| settings.linter.extension.get_source_type(path));
     let project = &root_project.project;
+    let watched = Watched::new(overrides);
     let script = match script(
         project,
-        overrides,
+        &watched,
         overrides.script_configuration(),
         filename,
         source_type,
@@ -74,6 +76,7 @@ pub(crate) fn check_stdin(
         source_type,
         stdin,
         linter,
+        || watched.repairs(project),
         noqa,
         fix_mode,
         settings.unsafe_fixes,
