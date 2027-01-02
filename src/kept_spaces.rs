@@ -826,6 +826,8 @@ mod tests {
             "a = { 'b': \"https://c.d/e\" }; // it's\n",
             "a = ;\n",
             "a = 'b\nc = 1;\n",
+            "#!/usr/bin/env node\na = 1;\n",
+            "#!/usr/bin/env -S node // b 'c\na = 1;\n",
         ] {
             assert!(is_read_without_the_parser(text), "{text}");
         }
@@ -835,7 +837,6 @@ mod tests {
             "a = `b`;\n",
             "a = <b>it's</b>;\n",
             "a = <b/>;\n",
-            "#!/usr/bin/env node\na = 1;\n",
             "// a\u{2028}b = 'c';\n",
             "// a\rb = 'c';\n",
             "<!-- it's\na = 'b';\n",
