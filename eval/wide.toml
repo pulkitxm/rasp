@@ -27326,3 +27326,10 @@ files = [
 ]
 message = "failed to load manifest for dependency"
 reason = "The crates need folders of wallet-engine, mtproto-engine and twidget, which are git submodules that are not checked out"
+
+[[known]]
+repo = "siderolabs/talos"
+class = "high memory"
+command = "lint"
+message = "/pkg/tool/linux_amd64/compile "
+reason = "The Go compiler needs about 3.4 GB for one package; go vet compiles what it checks"
