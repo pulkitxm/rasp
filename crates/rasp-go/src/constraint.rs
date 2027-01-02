@@ -381,9 +381,20 @@ fn parse_plus_build_literal(literal: &str) -> Expr {
     )
 }
 
+fn is_tag(word: &str) -> bool {
+    !word.is_empty() && word.chars().all(is_tag_char)
+}
+
 fn valid_tag_or_ignore(word: &str) -> Expr {
-    let valid = !word.is_empty() && word.chars().all(is_tag_char);
-    Expr::tag(if valid { word } else { "ignore" })
+    Expr::tag(if is_tag(word) { word } else { "ignore" })
+}
+
+pub(crate) fn has_more_than_tags(plus_build: &str) -> bool {
+    split_plus_build(plus_build).is_some_and(|text| {
+        text.split_whitespace()
+            .flat_map(|clause| clause.split(','))
+            .any(|literal| !is_tag(literal.strip_prefix('!').unwrap_or(literal)))
+    })
 }
 
 #[derive(Clone, Copy)]
