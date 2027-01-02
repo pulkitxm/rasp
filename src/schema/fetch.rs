@@ -13,6 +13,7 @@ use sha2::{Digest as _, Sha256};
 use url::Position;
 
 use crate::output::hex;
+use crate::pipeline::cache::{DIR, hide_from_git};
 
 #[derive(Debug, Clone)]
 pub(crate) struct Fetcher {
@@ -288,6 +289,10 @@ impl Fetcher {
             .read_to_string()
             .with_context(|| format!("cannot read {location}"))?;
         if std::fs::create_dir_all(&self.cache).is_ok() {
+            let folder = self.cache.parent();
+            if let Some(folder) = folder.filter(|folder| folder.ends_with(DIR)) {
+                drop(hide_from_git(folder));
+            }
             drop(crate::cache::write_shared(
                 &self.cache,
                 &cached,

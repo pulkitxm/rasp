@@ -285,3 +285,18 @@ fn a_cached_schema_is_whole_while_others_fetch_it() {
     });
     assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 1);
 }
+
+#[test]
+fn the_cache_of_schemas_is_kept_out_of_git() {
+    let server = serve(&[TOOL]);
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join(".rasp/cache/schemas");
+    let fetcher = Fetcher {
+        cache: cache.clone(),
+        offline: false,
+        refresh: false,
+    };
+    assert_eq!(fetcher.text(&server.url).unwrap(), "tool bytes");
+    let ignored = std::fs::read_to_string(dir.path().join(".rasp/cache/.gitignore")).unwrap();
+    assert_eq!(ignored, "*\n");
+}

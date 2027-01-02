@@ -27,6 +27,14 @@ use crate::output::hex;
 pub(crate) const RECORDED: &str = "ci-recorded";
 pub(crate) const DIR: &str = ".rasp/cache";
 
+pub(crate) fn hide_from_git(dir: &Path) -> std::io::Result<()> {
+    let ignore = dir.join(".gitignore");
+    if ignore.exists() {
+        return Ok(());
+    }
+    std::fs::write(&ignore, "*\n")
+}
+
 pub(crate) const LOCK: &str = "ci.lock";
 
 const SALT: &str = "salt";
@@ -965,11 +973,7 @@ impl Cache {
     pub(crate) fn prepare(&self) -> Result<()> {
         std::fs::create_dir_all(self.dir.join("runs"))
             .with_context(|| format!("cannot create {}", self.dir.display()))?;
-        let ignore = self.dir.join(".gitignore");
-        if !ignore.exists() {
-            std::fs::write(&ignore, "*\n")?;
-        }
-        Ok(())
+        Ok(hide_from_git(&self.dir)?)
     }
 
     pub(super) fn salt(&self) -> String {
