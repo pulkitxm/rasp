@@ -237,7 +237,20 @@ pub(super) fn packages_named_by<'t>(name: &str, text: &'t [u8]) -> BTreeSet<&'t 
         let end = rest.iter().take(LONGEST).position(|byte| is_an_edge(*byte));
         let name = std::str::from_utf8(rest.get(..end?)?).ok()?;
         let first = name.chars().next()?;
-        (first == '@' || first.is_ascii_alphanumeric()).then_some(name)
+        let is_scoped = first == '@' && name.contains('/');
+        let is_named = || {
+            let before = text.get(..at).unwrap_or_default().trim_ascii_end();
+            let ends = [
+                "from",
+                "import",
+                "require(",
+                "import(",
+                "extends\":",
+                "extends:",
+            ];
+            ends.iter().any(|end| before.ends_with(end.as_bytes()))
+        };
+        (is_scoped || first.is_ascii_alphanumeric() && is_named()).then_some(name)
     };
     memchr::memchr3_iter(b'"', b'\'', b'`', text)
         .filter_map(after)
@@ -280,7 +293,7 @@ pub(super) fn other_names(path: &str) -> impl Iterator<Item = String> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{of_a_command, out_of};
+    use super::{of_a_command, out_of, packages_named_by};
 
     fn found(file: &str, text: &str) -> Vec<String> {
         let mut found = BTreeSet::new();
@@ -385,6 +398,15 @@ mod tests {
         ] {
             assert_eq!(found(file, text), wanted, "{file}: {text}");
         }
+    }
+
+    #[test]
+    fn settings_name_a_package_only_where_they_load_one() {
+        let text = r#"import web from "web"; const a = ["docs", "@shop/rules/base"];
+            require('tools'); x = { extends: "shared", plugins: ["react"] }"#;
+        let found = packages_named_by("eslint.config.js", text.as_bytes());
+        let found: Vec<&str> = found.into_iter().collect();
+        assert_eq!(found, ["@shop/rules/base", "shared", "tools", "web"]);
     }
 
     #[test]

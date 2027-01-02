@@ -1600,6 +1600,59 @@ const NET: &[Case] = &[
         changes: &["common/A.cs", "common/deep/B.cs", "common/deep/New.cs"],
         ..APP
     },
+    Case {
+        name: "dotnet: settings that other settings name in other letters",
+        files: &[
+            (
+                "app/App.csproj",
+                csproj!("  <PropertyGroup><Kind>Library</Kind></PropertyGroup>\n"),
+            ),
+            (
+                "Directory.Build.targets",
+                "<Project>\n  <Import Project=\"$(MsBuildThisFileDirectory)eng/Common.targets\" />\n  <Import Project=\"$(MSBuildThisFileDirectory)eng/$(kind).targets\" />\n</Project>\n",
+            ),
+            (
+                "eng/Common.targets",
+                "<Project>\n  <ItemGroup>\n    <AdditionalFiles Include=\"$(MSBuildThisFileDirectory)rules\\Banned.txt\" />\n  </ItemGroup>\n</Project>\n",
+            ),
+            ("eng/Library.targets", "<Project>\n</Project>\n"),
+            ("eng/Test.targets", "<Project>\n</Project>\n"),
+            ("eng/rules/Banned.txt", "T:System.Random\n"),
+        ],
+        changes: &[
+            "eng/Common.targets",
+            "eng/Library.targets",
+            "eng/rules/Banned.txt",
+        ],
+        keeps: &["eng/Test.targets"],
+        ..APP
+    },
+    Case {
+        name: "dotnet: paths that functions put together",
+        files: &[
+            (
+                "src/app/App.csproj",
+                csproj!(
+                    "  <ItemGroup>\n    <ProjectReference Include=\"$(RepoRoot)\\src\\Shared\\Shared.csproj\" />\n  </ItemGroup>\n"
+                ),
+            ),
+            ("Top.slnx", "<Solution />\n"),
+            (
+                "src/Directory.Build.props",
+                "<Project>\n  <Import Project=\"$([System.IO.Path]::Combine($(MSBuildThisFileDirectory), '..', 'Shared.props'))\" />\n  <Import Project=\"$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildProjectDirectory), 'Top.slnx'))\\build\\Common.props\" />\n</Project>\n",
+            ),
+            ("Shared.props", "<Project>\n</Project>\n"),
+            (
+                "build/Common.props",
+                "<Project>\n  <PropertyGroup>\n    <RepoRoot>$([System.IO.Directory]::GetParent($(MSBuildThisFileDirectory)).Parent.FullName)</RepoRoot>\n  </PropertyGroup>\n</Project>\n",
+            ),
+            ("src/Shared/Shared.csproj", csproj!("")),
+            ("src/Shared/A.cs", "class A;\n"),
+        ],
+        changes: &["Shared.props", "build/Common.props", "src/Shared/A.cs"],
+        at: "src/app",
+        ..APP
+    },
 ];
 
 macro_rules! cmake {
@@ -2703,8 +2756,14 @@ const SEEN_FROM_BELOW: &[Case] = &[
                 "import rules from \"./rules/own.js\";\nexport default [rules];\n",
             ),
             ("rules/own.js", "export default {};\n"),
+            ("rules/package.json", r#"{"name": "rules"}"#),
             ("rules/other.js", "export default {};\n"),
-            (".prettierrc", "{}\n"),
+            (
+                ".prettierrc",
+                "{\"overrides\": [{\"files\": [\"./web/**\"]}], \"a\": [\"web\"]}\n",
+            ),
+            ("web/package.json", r#"{"name": "web"}"#),
+            ("web/a.js", "export const a = 1;\n"),
             ("vitest.config.ts", "export default {};\n"),
             (".editorconfig", "root = true\n"),
             ("ruff.toml", "line-length = 100\n"),
@@ -2718,7 +2777,7 @@ const SEEN_FROM_BELOW: &[Case] = &[
             "vitest.config.ts",
             ".editorconfig",
         ],
-        keeps: &["rules/other.js", "ruff.toml"],
+        keeps: &["rules/other.js", "ruff.toml", "web/a.js"],
         ..APP
     },
     Case {

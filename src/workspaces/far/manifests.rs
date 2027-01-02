@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value as Json;
 use serde_yaml_ng::Value as Yaml;
@@ -837,17 +837,18 @@ fn attributes(text: &str) -> impl Iterator<Item = (&str, &str, &str)> {
     })
 }
 
-fn properties(text: &str, known: &mut BTreeMap<String, String>) {
-    for element in text.split('<').skip(1) {
-        let Some((name, value)) = element.split_once('>') else {
-            continue;
-        };
-        let name = name.split_whitespace().next().unwrap_or_default();
-        let is_path = value.contains(['/', '\\']) || value.contains("$(");
-        if is_path && !name.starts_with(['/', '?', '!']) && !name.is_empty() {
-            drop(known.insert(name.to_owned(), value.trim().to_owned()));
-        }
-    }
+fn properties(text: &str) -> impl Iterator<Item = (String, &str)> {
+    text.split('<').skip(1).filter_map(|element| {
+        let (name, value) = element.split_once('>')?;
+        let name = name.split_whitespace().next()?;
+        let value = value.trim();
+        let is_one = !value.is_empty() && !name.starts_with(['/', '?', '!']);
+        is_one.then(|| (name.to_ascii_lowercase(), value))
+    })
+}
+
+fn is_plain(value: &str) -> bool {
+    !value.contains(['/', '\\', '$'])
 }
 
 const OF_THIS_FILE: [&str; 3] = [
@@ -856,22 +857,126 @@ const OF_THIS_FILE: [&str; 3] = [
     "ProjectDir",
 ];
 
-fn with_properties(text: &str, known: &BTreeMap<String, String>, depth: usize) -> Option<String> {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some((before, after)) = rest.split_once("$(") {
-        out.push_str(before);
-        let (name, left) = after.split_once(')')?;
-        rest = left;
-        if OF_THIS_FILE.contains(&name) {
-            out.push_str("./");
-        } else {
-            let value = known.get(name).filter(|_| depth < 8)?;
-            out.push_str(&with_properties(value, known, depth + 1)?);
+fn to_the_end(text: &str) -> Option<(&str, &str)> {
+    let mut depth = 1_usize;
+    let mut quote = None;
+    let end = text.find(|sign| {
+        match (quote, sign) {
+            (Some(open), _) if open == sign => quote = None,
+            (None, '\'' | '"') => quote = Some(sign),
+            (None, '(') => depth += 1,
+            (None, ')') => depth -= 1,
+            _ => {}
+        }
+        depth == 0
+    })?;
+    Some((text.get(..end)?, text.get(end + 1..)?))
+}
+
+fn arguments(text: &str) -> Vec<&str> {
+    let mut depth = 0_usize;
+    let parts = text.split(|sign| {
+        match sign {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        sign == ',' && depth == 0
+    });
+    let is_a_quote = |sign| matches!(sign, '\'' | '"' | '`');
+    parts
+        .map(|part| part.trim().trim_matches(is_a_quote))
+        .collect()
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Properties<'a> {
+    known: &'a BTreeMap<String, String>,
+    folder: &'a Path,
+}
+
+impl Properties<'_> {
+    fn above(&self, file: &str, start: &str) -> Option<PathBuf> {
+        let start = super::real(&self.folder.join(start))?;
+        let mut folders = start.ancestors();
+        let found = folders.find(|folder| folder.join(file).is_file());
+        found.map(Path::to_path_buf)
+    }
+
+    fn function(&self, text: &str, depth: usize) -> Option<String> {
+        let (_, call) = text.split_once("]::")?;
+        let (name, rest) = call.split_once('(')?;
+        let (inner, rest) = to_the_end(rest)?;
+        let given = arguments(inner)
+            .into_iter()
+            .map(|argument| self.filled(argument, depth + 1))
+            .collect::<Option<Vec<String>>>()?;
+        let first = given.first()?;
+        let text = |path: PathBuf| path.to_string_lossy().replace('\\', "/");
+        Some(match name.to_ascii_lowercase().as_str() {
+            "combine" | "normalizepath" | "normalizedirectory" => {
+                text(given.iter().collect::<PathBuf>())
+            }
+            "getfullpath" | "ensuretrailingslash" => first.clone(),
+            "getdirectoryname" | "getparent" => {
+                let mut path = match first.strip_suffix('/') {
+                    Some(folder) => folder.to_owned(),
+                    None => format!("{first}/.."),
+                };
+                let steps = rest.split('.').filter(|step| *step == "Parent");
+                steps.for_each(|_| path.push_str("/.."));
+                path
+            }
+            "getdirectorynameoffileabove" => text(self.above(given.get(1)?, first)?),
+            "getpathoffileabove" => {
+                let start = given.get(1).map_or(".", String::as_str);
+                text(self.above(first, start)?.join(first))
+            }
+            _ => return None,
+        })
+    }
+
+    fn filled(&self, text: &str, depth: usize) -> Option<String> {
+        const DEEPEST: usize = 8;
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some((before, after)) = rest.split_once("$(") {
+            out.push_str(before);
+            let (name, left) = to_the_end(after)?;
+            rest = left;
+            let is_of_this_file = |known: &&str| known.eq_ignore_ascii_case(name);
+            if depth > DEEPEST {
+                return None;
+            } else if name.starts_with('[') {
+                out.push_str(&self.function(name, depth)?);
+            } else if OF_THIS_FILE.iter().any(|known| is_of_this_file(&known)) {
+                out.push_str("./");
+            } else {
+                let value = self.known.get(&name.to_ascii_lowercase())?;
+                out.push_str(&self.filled(value, depth + 1)?);
+            }
+        }
+        out.push_str(rest);
+        Some(out.replace('\\', "/"))
+    }
+}
+
+pub(super) fn plain_properties<'a>(
+    texts: impl Iterator<Item = &'a str>,
+    known: &mut BTreeMap<String, String>,
+) {
+    let mut found: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
+    for (name, value) in texts.flat_map(properties) {
+        _ = found.entry(name).or_default().insert(value);
+    }
+    for (name, values) in found {
+        if let Some(value) = values.first()
+            && values.len() == 1
+            && is_plain(value)
+        {
+            _ = known.entry(name).or_insert_with(|| (*value).to_owned());
         }
     }
-    out.push_str(rest);
-    Some(out.replace('\\', "/"))
 }
 
 fn dot_net(text: &str, found: &mut Mentions) {
@@ -879,10 +984,17 @@ fn dot_net(text: &str, found: &mut Mentions) {
         return;
     }
     let text = without_comments(text);
-    let mut own = BTreeMap::new();
-    properties(&text, &mut own);
+    plain_properties(std::iter::once(text.as_ref()), &mut found.properties);
+    let own: BTreeMap<String, String> = properties(&text)
+        .filter(|(_, value)| !is_plain(value))
+        .map(|(name, value)| (name, value.to_owned()))
+        .collect();
     for (name, value) in own {
-        let value = with_properties(&value, &found.properties, 0).unwrap_or(value);
+        let known = Properties {
+            known: &found.properties,
+            folder: &found.folder,
+        };
+        let value = known.filled(&value, 0).unwrap_or(value);
         let value = if value.contains("./") && !value.contains("$(") {
             found.seen_from_here(&value)
         } else {
@@ -890,13 +1002,18 @@ fn dot_net(text: &str, found: &mut Mentions) {
         };
         drop(found.properties.insert(name, value));
     }
+    let (all, folder) = (found.properties.clone(), found.folder.clone());
+    let known = Properties {
+        known: &all,
+        folder: &folder,
+    };
     for (element, key, value) in attributes(&text) {
         if !matches!(key, "Include" | "Project" | "Path") || element == "PackageReference" {
             continue;
         }
         for path in value.split(';').filter(|path| !path.is_empty()) {
             let is_project = matches!(element, "ProjectReference" | "Project");
-            match with_properties(path, &found.properties, 0) {
+            match known.filled(path, 0) {
                 Some(path) if is_project => found.project(&path),
                 Some(path) => found.sure(&path),
                 None if element == "ProjectReference" => found.one_of(Vec::new(), false, true),
@@ -905,7 +1022,7 @@ fn dot_net(text: &str, found: &mut Mentions) {
         }
     }
     for path in elements(&text, "HintPath") {
-        if let Some(path) = with_properties(path, &found.properties, 0) {
+        if let Some(path) = known.filled(path, 0) {
             found.seen(&path);
         }
     }

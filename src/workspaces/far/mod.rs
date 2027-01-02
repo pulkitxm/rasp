@@ -862,8 +862,14 @@ impl Reader<'_> {
             let is_shared = above::is_of_dot_net(path);
             (!is_shared, is_shared.then(|| path.components().count()))
         });
+        let of_dot_net = self.texts.iter().filter(|(path, _)| {
+            let format = manifests::format_of(&path.to_string_lossy());
+            matches!(format, Some(Format::DotNet))
+        });
+        let texts = of_dot_net.map(|(_, text)| text.as_str());
+        manifests::plain_properties(texts, &mut self.properties);
         if let Some(solution) = self.solution_of_dot_net() {
-            drop(self.properties.insert("SolutionDir".to_owned(), solution));
+            drop(self.properties.insert("solutiondir".to_owned(), solution));
         }
         self.look_above();
         let texts = std::mem::take(&mut self.texts);
@@ -1273,7 +1279,7 @@ impl Reader<'_> {
 
     fn follow_ways(&mut self, ways: &BTreeSet<String>) {
         let mut seen = BTreeSet::new();
-        let mut left: Vec<(PathBuf, String)> = Vec::new();
+        let mut left: Vec<(PathBuf, String, bool)> = Vec::new();
         for way in ways {
             if way == commands::WHOLE {
                 self.whole_workspace();
@@ -1284,22 +1290,25 @@ impl Reader<'_> {
             } else if let Some(inner) = way.strip_prefix("./") {
                 self.inside(&self.dir.join(inner));
             } else {
-                left.push((self.dir.clone(), way.clone()));
+                left.push((self.dir.clone(), way.clone(), false));
             }
         }
         for path in std::mem::take(&mut self.searched) {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            left.push((folder_of(&path), name.into_owned()));
+            left.push((folder_of(&path), name.into_owned(), true));
         }
-        while let Some((folder, way)) = left.pop() {
+        while let Some((folder, way, is_of_settings)) = left.pop() {
             let text = without_glob(&way);
+            if is_of_settings && text != way {
+                continue;
+            }
             let path = folder.join(text);
             if !path.is_file() {
                 let mut endings = ways::other_names(text);
                 left.extend(
                     endings
                         .find(|name| folder.join(name).is_file())
-                        .map(|name| (folder.clone(), name)),
+                        .map(|name| (folder.clone(), name, is_of_settings)),
                 );
             }
             let Some(target) = real(&path) else {
@@ -1316,6 +1325,7 @@ impl Reader<'_> {
             }
             let is_a_folder = target.is_dir();
             let chooses_files = !is_a_folder
+                && !is_of_settings
                 && manifests::format_of(&target.to_string_lossy())
                     .is_some_and(Format::chooses_the_files_around);
             if chooses_files && let Some(around) = target.parent() {
@@ -1327,13 +1337,15 @@ impl Reader<'_> {
                 }
                 continue;
             }
-            if let Some(package) = self.package_around(&target) {
+            let package = self.package_around(&target);
+            if let Some(package) = package.filter(|_| is_a_folder || !is_of_settings) {
                 let place = Place::new(package, Vec::new(), Why::Seen);
                 _ = self.found.places.insert(place);
             } else if is_a_folder && !is_made(&target) {
                 let place = Place::new(target, Vec::new(), Why::Seen);
                 _ = self.found.places.insert(place);
-            } else if let Some(folder) = ways::folder_of_headers(&target)
+            } else if !is_of_settings
+                && let Some(folder) = ways::folder_of_headers(&target)
                 && !self.dir.starts_with(folder)
             {
                 let place = Place::new(folder.to_path_buf(), Vec::new(), Why::Seen);
@@ -1341,14 +1353,15 @@ impl Reader<'_> {
             } else if !is_a_folder {
                 let text = rasp_write::read(&target).unwrap_or_default();
                 let name = target.file_name().unwrap_or_default().to_string_lossy();
-                if let Some(format) = manifests::format_of(&target.to_string_lossy()) {
+                let format = manifests::format_of(&target.to_string_lossy());
+                if let Some(format) = format.filter(|_| !is_of_settings) {
                     self.read_as(format, &target, &String::from_utf8_lossy(&text));
                 }
                 let packages = ways::packages_named_by(&name, &text);
                 self.packages_extended(packages.into_iter());
                 let folder = folder_of(&target);
                 let more = ways::named_by(&name, &text).into_iter();
-                left.extend(more.map(|way| (folder.clone(), way)));
+                left.extend(more.map(|way| (folder.clone(), way, is_of_settings)));
                 _ = self.found.files.insert(target);
             }
         }
