@@ -255,12 +255,7 @@ fn js_member(root: &Path, path: &str, kind: Kind) -> Result<Option<Member>> {
         .and_then(Json::as_str)
         .map_or_else(|| last_segment(path), str::to_owned);
     let mut deps = Vec::new();
-    for field in [
-        "dependencies",
-        "devDependencies",
-        "peerDependencies",
-        "optionalDependencies",
-    ] {
+    for field in DEPENDENCIES {
         if let Some(map) = manifest.get(field).and_then(Json::as_object) {
             for (key, wanted) in map {
                 deps.push(key.clone());
@@ -375,15 +370,27 @@ fn add_nested(root: &Path, paths: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
-fn overridden_by_folders(package: Option<&Json>) -> Vec<String> {
+const DEPENDENCIES: [&str; 4] = [
+    "dependencies",
+    "devDependencies",
+    "peerDependencies",
+    "optionalDependencies",
+];
+
+fn overridden_by_folders(package: Option<&Json>, of_workspace: Option<&Json>) -> Vec<String> {
+    let own = |name: &str| {
+        let mut fields = DEPENDENCIES.iter();
+        fields.find_map(|field| package?.get(field)?.get(name))
+    };
     let of_pnpm = package.and_then(|package| package.get("pnpm")?.get("overrides"));
     let named = ["overrides", "resolutions"]
         .into_iter()
         .filter_map(|field| package?.get(field));
-    let mut left: Vec<&Json> = named.chain(of_pnpm).collect();
+    let mut left: Vec<&Json> = named.chain(of_pnpm).chain(of_workspace).collect();
     let mut folders = Vec::new();
     while let Some(wanted) = left.pop() {
-        folders.extend(linked_folder("", wanted));
+        let named = wanted.as_str().and_then(|text| text.strip_prefix('$'));
+        folders.extend(linked_folder("", named.and_then(own).unwrap_or(wanted)));
         left.extend(
             wanted
                 .as_object()
@@ -397,9 +404,13 @@ fn overridden_by_folders(package: Option<&Json>) -> Vec<String> {
 fn js(root: &Path, found: &mut Found) -> Result<()> {
     let package = json(&root.join("package.json"))?;
     let pnpm = read(&root.join("pnpm-workspace.yaml"))?;
+    let mut of_workspace = None;
     let (kind, patterns) = if let Some(text) = pnpm {
         let doc: serde_yaml_ng::Value =
             serde_yaml_ng::from_str(&text).context("invalid pnpm-workspace.yaml")?;
+        of_workspace = doc
+            .get("overrides")
+            .and_then(|all| serde_json::to_value(all).ok());
         let patterns = doc
             .get("packages")
             .and_then(serde_yaml_ng::Value::as_sequence)
@@ -424,7 +435,7 @@ fn js(root: &Path, found: &mut Found) -> Result<()> {
     if kind == Kind::Yarn && root.join(".yarnrc.yml").is_file() {
         add_nested(root, &mut paths)?;
     }
-    let overridden = overridden_by_folders(package.as_ref());
+    let overridden = overridden_by_folders(package.as_ref(), of_workspace.as_ref());
     for path in paths {
         if let Some(mut member) = js_member(root, &path, kind)? {
             let has_any = !member.deps.is_empty();
