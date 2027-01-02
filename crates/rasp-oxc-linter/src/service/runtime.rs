@@ -25,9 +25,9 @@ use oxc_semantic::{Semantic, SemanticBuilder};
 use oxc_span::{SourceType, Span, VALID_EXTENSIONS};
 use oxc_str::CompactStr;
 
-use crate::fixer::note_fixed;
+use crate::fixer::{fix_readably, note_fixed};
 use crate::{
-    DirectivesStore, ENGINE, Fixer, Linter, Message, PossibleFixes, RuleTimingStore,
+    DirectivesStore, ENGINE, Linter, Message, PossibleFixes, RuleTimingStore,
     context::{ContextSubHost, ContextSubHostOptions},
     loader::{
         HTML_EXTENSIONS, JavaScriptSource, LINT_PARTIAL_LOADER_EXTENSIONS, PartialLoader,
@@ -1164,14 +1164,7 @@ impl Runtime {
                             && may_fix(path, dep.source_text, &mut messages)
                         {
                             unfixed.clone_from(&messages);
-                            let fix_result = Fixer::new(
-                                dep.source_text,
-                                messages,
-                                source_type(path).ok().map(|st| {
-                                    if st.is_javascript() { st.with_jsx(true) } else { st }
-                                }),
-                            )
-                            .fix();
+                            let fix_result = fix_readably(path, dep.source_text, messages);
                             if fix_result.fixed {
                                 // write to file, replacing only the changed part
                                 let start = 0;

@@ -19,11 +19,11 @@ use oxc_diagnostics::{DiagnosticSender, DiagnosticService, NamedSource, OxcDiagn
 use oxc_span::{SourceType, Span};
 
 use super::{AllowWarnDeny, ConfigStore, DisableDirectives, ResolvedLinterState, read_to_string};
-use crate::fixer::note_fixed_by_type;
+use crate::fixer::{fix_readably, note_fixed_by_type};
 use crate::service::may_fix;
 
 use crate::{
-    CompositeFix, FixKind, Fixer, Message, PossibleFixes, RuleTimingRecord, RuleTimingSource,
+    CompositeFix, FixKind, Message, PossibleFixes, RuleTimingRecord, RuleTimingSource,
     RuleTimingStore, WEBSITE_BASE_RULES_URL, service::not_written, suppression::DiffManager,
 };
 
@@ -400,11 +400,8 @@ impl TsGoLintRun {
                 let twins = rasp_write::Twins::among(twins);
                 for (path, source_text, mut messages) in messages_requiring_fixes {
                     let _ = may_fix(&path, &source_text, &mut messages);
-                    let source_type = SourceType::from_path(&path)
-                        .ok()
-                        .map(|st| if st.is_javascript() { st.with_jsx(true) } else { st });
                     let unfixed = messages.clone();
-                    let fix_result = Fixer::new(&source_text, messages, source_type).fix();
+                    let fix_result = fix_readably(&path, &source_text, messages);
                     if !fix_result.fixed {
                         report(&path, &source_text, fix_result.messages);
                         continue;
