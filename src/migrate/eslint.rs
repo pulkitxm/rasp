@@ -854,6 +854,11 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
             "`{shown}` failed with {status}. It loads {name} with Node, so every package {name} imports must be installed: run your package manager's install, then rasp config migrate again"
         );
     }
+    let lost = std::fs::read(scratch.path().join("lost.json")).unwrap_or_default();
+    let lost: Vec<(String, String)> = serde_json::from_slice(&lost).unwrap_or_default();
+    for (what, why) in lost {
+        source.lost(what, why);
+    }
     let text =
         std::fs::read_to_string(&output).with_context(|| format!("`{shown}` wrote no {TARGET}"))?;
     let written: Json =

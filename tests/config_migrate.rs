@@ -384,7 +384,7 @@ fn files_that_one_part_of_a_flat_config_ignores_are_still_checked_by_the_others(
     let repo = Repo::new(&[
         (
             "eslint.config.mjs",
-            "export default [\n  { ignores: [\"dist/\"] },\n  { rules: { \"no-debugger\": \"error\" } },\n  [{ ignores: [\"**/*.js\", \"b.ts\"], rules: { eqeqeq: \"error\" } }],\n  { files: [\"*.ts\"], ignores: [\"c.ts\"], rules: { \"no-var\": \"error\" } },\n];\n",
+            "export default [\n  { ignores: [\"dist/\"] },\n  { rules: { \"no-debugger\": \"error\" } },\n  [{ ignores: [\"**/*.js\", \"b.ts\"], rules: { eqeqeq: \"error\" } }],\n  { files: [\"*.ts\"], ignores: [\"c.ts\"], rules: { \"no-var\": \"error\" } },\n  { files: [[\"*.ts\", \"d/**\"]], ignores: [\"e.ts\"], rules: { \"no-eval\": \"error\" } },\n  { name: \"tea\", ignores: [() => false], rules: { \"no-empty\": \"error\" } },\n  { ignores: [() => false] },\n];\n",
         ),
         ("a.js", "debugger;\nif (a == 1) f();\n"),
         ("b.ts", "if (a == 1) f();\nvar b = 1;\n"),
@@ -424,6 +424,13 @@ writeFileSync(output, JSON.stringify(made));
     );
     let (code, out) = repo.rasp_with(&["config", "migrate"], Some(Path::new(&path)));
     assert_eq!(code, 0, "{out}");
+    for said in [
+        "not imported files [\"*.ts\",\"d/**\"] of entry 5: oxlint has no pattern for",
+        "not imported a function in ignores of the entry \"tea\": only Node can ask a function",
+        "not imported a function in ignores of entry 7: only Node can ask a function",
+    ] {
+        assert!(out.contains(said), "{said}\n{out}");
+    }
     let (_, out) = repo.rasp_with(&["lint", "--format", "json"], None);
     let report: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
     let mut found: Vec<String> = report["diagnostics"]
