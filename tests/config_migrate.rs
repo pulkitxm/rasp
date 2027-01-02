@@ -1061,3 +1061,22 @@ fn folders_that_flake8_leaves_out_are_still_formatted() {
     drop(repo.rasp(&["fmt"]));
     assert_eq!(repo.read("tests/a.py"), "import os\n\nx = {}\n");
 }
+
+#[test]
+fn a_part_of_a_path_in_an_exclude_of_black_holds_at_every_depth() {
+    for (regex, path) in [
+        ("_pb2\\.py$", "a/user_pb2.py"),
+        ("/(app/gen|docs)/", "a/app/gen/b.py"),
+    ] {
+        let config = format!("[tool.black]\nextend-exclude = '{regex}'\n");
+        let repo = Repo::new(&[
+            ("pyproject.toml", &config),
+            (path, "x = {  }\n"),
+            ("b.py", "x = {  }\n"),
+        ]);
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        drop(repo.rasp(&["fmt"]));
+        assert_eq!(repo.read(path), "x = {  }\n", "{out}");
+        assert_eq!(repo.read("b.py"), "x = {}\n", "{out}");
+    }
+}
