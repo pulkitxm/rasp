@@ -303,9 +303,9 @@ pub(crate) fn turn(root: &Path) -> Result<Turn> {
     }
     writeln!(
         pipeline::stdout(),
-        "another `rasp ci` is running in this project; this one starts when it is done"
+        "another `rasp ci` is running in this project, or a deployment; this one starts when it is done"
     )?;
-    lock.lock().context("cannot wait for the other `rasp ci`")?;
+    lock.lock().context("cannot wait for the other run")?;
     Ok(Turn {
         lock: Some(lock),
         has_waited: true,

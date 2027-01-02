@@ -636,6 +636,40 @@ run = "echo begin >> $LOG; sleep 1; echo end >> $LOG"
 }
 
 #[test]
+fn another_target_does_not_build_while_the_first_one_uploads() {
+    let project = Project::new(
+        r#"
+[tasks.build]
+run = "echo $RASP_TASK >> $LOG; rm -rf dist; mkdir dist; echo page > dist/page"
+cache = false
+
+[deploy.one]
+before = "build"
+run = "echo upload >> $LOG; sleep 1; cat dist/page >> $LOG; sleep 1; cat dist/page >> $LOG"
+
+[deploy.two]
+before = "build"
+run = "echo two >> $LOG"
+"#,
+    );
+    let first = project
+        .command(&["deploy", "one"])
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_until("the first one uploads", || {
+        project.said().contains("upload")
+    });
+    let said = project.passes(&["deploy", "two"]);
+    assert!(
+        said.contains("is running in this project, or a deployment"),
+        "{said}"
+    );
+    assert!(first.wait_with_output().unwrap().status.success(), "one");
+    assert_eq!(project.said(), "build\nupload\npage\npage\nbuild\ntwo\n");
+}
+
+#[test]
 fn a_deployment_that_starts_itself_is_refused() {
     let project = Project::new(TWO_STEPS);
     let rasp = env!("CARGO_BIN_EXE_rasp").replace('\\', "/");
