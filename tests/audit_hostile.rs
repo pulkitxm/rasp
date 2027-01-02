@@ -180,8 +180,8 @@ fn a_page_that_is_never_finished_says_what_it_was_doing() {
     for (state, reason, runs) in [
         (
             "() => new Promise(() => {})",
-            "it timed out after 1s, because a script of the page never stops",
-            1,
+            "it timed out after 1s, because a script kept the page busy",
+            2,
         ),
         (
             "() => ({ result: { value: 'interactive' } })",
