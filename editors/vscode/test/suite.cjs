@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { readdir, readFile } = require("node:fs/promises");
+const { chmod, readdir, readFile, writeFile } = require("node:fs/promises");
 const path = require("node:path");
 const vscode = require("vscode");
 
@@ -31,6 +31,13 @@ const settings = () => vscode.workspace.getConfiguration("rasp");
 
 const set = (name, value) =>
   settings().update(name, value, vscode.ConfigurationTarget.Workspace);
+
+const program = async (name, text) => {
+  const file = path.join(process.env.HOME_OF_TEST, name);
+  await writeFile(file, `#!/bin/sh\n${text}\n`);
+  await chmod(file, 0o755);
+  return file;
+};
 
 async function written() {
   const logs = path.join(process.env.HOME_OF_TEST, "user", "logs");
@@ -139,6 +146,49 @@ const steps = {
     await set("path", process.env.RASP);
     await until("F401 again", () => rules(document.uri).includes("ruff/F401"));
   },
+  async "saving fixes and formats"() {
+    const document = await open("main.py");
+    const editor = vscode.workspace.getConfiguration("editor");
+    const target = vscode.ConfigurationTarget.Workspace;
+    await editor.update("defaultFormatter", "pulkitxm.rasp-lsp", target);
+    await editor.update("formatOnSave", true, target);
+    const onSave = { "source.fixAll.rasp": "explicit" };
+    await editor.update("codeActionsOnSave", onSave, target);
+    await until("a formatted file", async () => {
+      const now = Date.now();
+      await replace(document, `import os\nx = {  'a':${now} }\n`);
+      assert.ok(await document.save());
+      const saved = await readFile(document.uri.fsPath, "utf8");
+      return saved === `x = {"a": ${now}}\n`;
+    });
+    await replace(document, "def f(:\n  x\n");
+    assert.ok(await document.save());
+    assert.equal(await readFile(document.uri.fsPath, "utf8"), "def f(:\n  x\n");
+    await editor.update("formatOnSave", undefined, target);
+    await editor.update("codeActionsOnSave", undefined, target);
+  },
+  async "a server that is killed comes back"() {
+    const document = await open("main.py");
+    const file = path.join(process.env.HOME_OF_TEST, "number");
+    const counted = await program(
+      "counted",
+      `echo $$ > '${file}'\nexec '${process.env.RASP}' "$@"`,
+    );
+    await replace(document, "import os\n");
+    await set("path", counted);
+    const running = () =>
+      readFile(file, "utf8").then(
+        (text) => Number(text),
+        () => 0,
+      );
+    const first = await until("the first server", running);
+    await until("F401", () => unused(document) === 1);
+    process.kill(first, "SIGKILL");
+    await until("another server", async () => (await running()) !== first);
+    await replace(document, "import os\nimport sys\n");
+    await until("both", () => unused(document) === 2);
+    await set("path", process.env.RASP);
+  },
   async "the messages are in the log only while they are asked for"() {
     const document = await open("main.py");
     const count = async () =>
@@ -159,6 +209,33 @@ const steps = {
     });
     await set("trace.server", undefined);
     await vscode.commands.executeCommand("rasp.showLog");
+  },
+  async "a program that never answers can be replaced"() {
+    const document = await open("main.py");
+    await set("path", await program("silent", "exec sleep 600"));
+    await until("no findings", () => rules(document.uri).length === 0);
+    await set("path", process.env.RASP);
+    await until("F401 again", () => unused(document) === 1);
+  },
+  async "a program that fails at first is started once more and not twice"() {
+    const document = await open("main.py");
+    const mark = path.join(process.env.HOME_OF_TEST, "was here");
+    const flaky = await program(
+      "flaky",
+      `[ -e '${mark}' ] || { : > '${mark}'; exit 1; }\nexec '${process.env.RASP}' "$@"`,
+    );
+    await set("path", flaky);
+    await until("the first start", () =>
+      readFile(mark).then(
+        () => true,
+        () => false,
+      ),
+    );
+    await vscode.commands.executeCommand("rasp.restart");
+    await until("F401", () => unused(document) > 0);
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    assert.equal(unused(document), 1);
+    await set("path", process.env.RASP);
   },
 };
 
