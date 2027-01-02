@@ -56,3 +56,61 @@ fn a_project_named_through_a_link_is_linted_with_its_own_config() {
         }
     }
 }
+
+#[test]
+fn folders_that_link_to_each_other_are_walked_to_an_end_and_read_once() {
+    let top = tempfile::tempdir().unwrap();
+    let names: Vec<String> = (0..14).map(|at| format!("p{at}")).collect();
+    for root in ["repo", "old"] {
+        for name in &names {
+            let folder = top.path().join(root).join(name);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("a.js"), "debugger;\n").unwrap();
+            for other in names.iter().filter(|other| *other != name) {
+                let link = folder.join(format!("to-{other}"));
+                std::os::unix::fs::symlink(format!("../{other}"), link).unwrap();
+            }
+        }
+    }
+    let repo = top.path().join("repo");
+    let proto = "syntax = \"proto3\";\npackage a.v1;\nmessage A { string x = 1; }\n";
+    for root in ["repo", "old"] {
+        let folder = top.path().join(root).join("a/v1");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.proto"), proto).unwrap();
+    }
+    let settings = "[lint.protobuf]\nagainst = \"../old\"\n";
+    std::fs::write(repo.join("rasp.toml"), settings).unwrap();
+    let run = |program: &str, args: &[&str]| {
+        let mut child = Command::new(program)
+            .args(args)
+            .current_dir(&repo)
+            .env("RASP_NO_DAEMON", "1")
+            .env("RASP_NO_CACHE", "1")
+            .env("NO_COLOR", "1")
+            .stdout(std::fs::File::create(top.path().join("said")).unwrap())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let started = std::time::Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            if started.elapsed() > std::time::Duration::from_mins(1) {
+                child.kill().unwrap();
+                _ = child.wait().unwrap();
+                panic!("{args:?} did not come to an end");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        std::fs::read_to_string(top.path().join("said")).unwrap()
+    };
+    drop(run("git", &["init", "-q"]));
+    let rasp = env!("CARGO_BIN_EXE_rasp");
+    let said = run(rasp, &["lint"]);
+    assert_eq!(
+        said.matches("oxlint/eslint/no-debugger").count(),
+        14,
+        "{said}"
+    );
+    assert!(said.contains("14 warnings in 14 files"), "{said}");
+    assert!(run(rasp, &["doctor"]).contains("no-debugger"));
+}

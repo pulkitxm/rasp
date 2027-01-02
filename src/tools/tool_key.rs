@@ -312,6 +312,7 @@ impl Key {
             let mut walk = rasp_grep::ignore::WalkBuilder::new(folder);
             walk.standard_filters(false)
                 .follow_links(true)
+                .enter_links_in_links_once(true)
                 .own()
                 .into_iter()
                 .map(rasp_grep::ignore::DirEntry::into_path)

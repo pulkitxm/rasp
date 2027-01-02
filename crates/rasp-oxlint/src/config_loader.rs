@@ -105,7 +105,8 @@ pub fn discover_configs_in_tree(
         .parents(false) // disable gitignore from parent dirs
         .ignore(false) // disable .ignore files
         .git_global(false) // disable global gitignore
-        .follow_links(true);
+        .follow_links(true)
+        .enter_links_in_links_once(true);
 
     let mut configs = Vec::new();
     let mut errors = Vec::new();
