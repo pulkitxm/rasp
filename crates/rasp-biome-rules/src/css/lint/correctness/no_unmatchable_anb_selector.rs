@@ -3,8 +3,7 @@ use biome_analyze::{
 };
 use biome_console::markup;
 use biome_css_syntax::{
-    AnyCssPseudoClassNth, AnyCssPseudoClassNthValue, CssPseudoClassFunctionSelectorList,
-    CssPseudoClassNthSelector, CssSyntaxToken,
+    AnyCssPseudoClassNth, CssPseudoClassFunctionSelectorList, CssPseudoClassNthSelector,
 };
 use biome_diagnostics::Severity;
 use biome_rowan::{AstNode, SyntaxNodeCast};
@@ -108,54 +107,22 @@ impl Rule for NoUnmatchableAnbSelector {
 }
 
 fn is_unmatchable(nth: &AnyCssPseudoClassNth) -> bool {
-    match nth {
-        AnyCssPseudoClassNth::CssPseudoClassNthIdentifier(_) => false,
-        AnyCssPseudoClassNth::CssPseudoClassNth(nth) => {
-            let coefficient = match nth.value() {
-                Some(value) => match static_nth_value(value) {
-                    Some(StaticNthValue::Number(token)) => Some(token),
-                    Some(StaticNthValue::Dynamic) | None => return false,
-                },
-                None => None,
-            };
-            let constant = match nth.offset() {
-                Some(offset) => match offset.value().ok().and_then(static_nth_value) {
-                    Some(StaticNthValue::Number(token)) => Some(token),
-                    Some(StaticNthValue::Dynamic) | None => return false,
-                },
-                None => None,
-            };
-
-            match (coefficient, constant) {
-                (Some(a), Some(b)) => a.text_trimmed() == "0" && b.text_trimmed() == "0",
-                (Some(a), None) => a.text_trimmed() == "0",
-                _ => false,
-            }
-        }
-        AnyCssPseudoClassNth::CssPseudoClassNthNumber(nth) => nth
-            .value()
-            .ok()
-            .and_then(static_nth_value)
-            .is_some_and(|value| match value {
-                StaticNthValue::Number(token) => token.text_trimmed() == "0",
-                StaticNthValue::Dynamic => false,
-            }),
-    }
-}
-
-enum StaticNthValue {
-    Number(CssSyntaxToken),
-    Dynamic,
-}
-
-fn static_nth_value(value: AnyCssPseudoClassNthValue) -> Option<StaticNthValue> {
-    match value {
-        AnyCssPseudoClassNthValue::CssNumber(number) => {
-            number.value_token().ok().map(StaticNthValue::Number)
-        }
-        AnyCssPseudoClassNthValue::ScssInterpolation(_)
-        | AnyCssPseudoClassNthValue::ScssInterpolatedNthValue(_) => Some(StaticNthValue::Dynamic),
-    }
+    let text = nth.to_trimmed_text().text().to_ascii_lowercase();
+    let text: String = text.split_whitespace().collect();
+    let Some((step, start)) = text.split_once('n') else {
+        return text.parse::<i64>().is_ok_and(|place| place <= 0);
+    };
+    let step = match step {
+        "" | "+" => Ok(1),
+        "-" => Ok(-1),
+        _ => step.parse::<i64>(),
+    };
+    let start = if start.is_empty() {
+        Ok(0)
+    } else {
+        start.parse::<i64>()
+    };
+    matches!((step, start), (Ok(..=0), Ok(..=0)))
 }
 
 // Check if the nth selector is effective within a `not` pseudo class

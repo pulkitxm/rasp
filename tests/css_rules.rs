@@ -1039,3 +1039,27 @@ fn a_keyframe_may_share_a_place_with_another() {
         )],
     );
 }
+
+#[test]
+fn a_negative_formula_matches_nothing() {
+    nothing_found(
+        "css-unmatchable-anb-selector",
+        &[
+            "a:nth-child(-n+3) { top: 0; }\n",
+            "a:nth-child(2n-1) { top: 0; }\n",
+            "a:nth-child(0n+1) { top: 0; }\n",
+            "a:nth-child(even) { top: 0; }\n",
+        ],
+    );
+    each_found(
+        "css-unmatchable-anb-selector",
+        &[
+            ("a:nth-child(0) { top: 0; }\n", "1:13"),
+            ("a:nth-child(-2) { top: 0; }\n", "1:13"),
+            ("a:nth-child(-n) { top: 0; }\n", "1:13"),
+            ("a:nth-child(-2n-1) { top: 0; }\n", "1:13"),
+            ("a:nth-child(0n) { top: 0; }\n", "1:13"),
+            ("a:nth-child(-n-1 of .b) { top: 0; }\n", "1:13"),
+        ],
+    );
+}
