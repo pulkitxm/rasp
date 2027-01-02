@@ -556,7 +556,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       path: "app.css",
       code: "",
       output:
-        "app.css:2:1: error [css-empty-source] An empty source is not allowed.",
+        "app.css:1:1: error [css-empty-source] An empty source is not allowed.",
     },
     fix: ["Remove the file, and the lines that load it."],
     options: [

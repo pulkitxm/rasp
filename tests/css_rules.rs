@@ -435,3 +435,24 @@ fn a_year_or_a_name_says_which_css_counts_as_supported() {
     assert_eq!(count("available = \"soon\"").0, Some(2));
     assert_eq!(count("available = 24").0, Some(2));
 }
+
+#[test]
+fn the_page_of_the_rule_for_empty_files_shows_what_rasp_prints() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = "preset = \"none\"\n\n[rules]\ncss-empty-source = \"error\"\n";
+    std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
+    std::fs::write(dir.path().join("app.css"), "").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["check", "--format", "compact"])
+        .current_dir(dir.path())
+        .env("RASP_NO_CACHE", "1")
+        .output()
+        .unwrap();
+    let told = String::from_utf8(out.stdout).unwrap();
+    let line = told.lines().next().unwrap();
+    assert!(line.contains("[css-empty-source]"), "{told}");
+    assert!(
+        include_str!("../site/src/data/rules.ts").contains(line),
+        "{line}"
+    );
+}
