@@ -38,5 +38,5 @@ Each point was checked against the code before anything was changed.
 
 ## Open
 
-- State at 13:16 UTC: the first macOS run builds the tests, the second run of the whole suite on Linux is nearly done.
+- State at 13:38 UTC: the first macOS run runs the changed tests.
 - macOS and starts side by side on macOS.
