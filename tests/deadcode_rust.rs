@@ -135,3 +135,17 @@ fn a_dependency_of_one_system_is_shown_on_its_line() {
         [("Cargo.toml".to_owned(), "nix".to_owned(), 7, true)]
     );
 }
+
+#[test]
+fn a_manifest_without_any_code_is_named_and_gets_no_finding() {
+    let dir = project(&[
+        ("Cargo.toml", &manifest("")),
+        ("src/main.rs", "fn main() {}\n"),
+        ("testdata/Cargo.toml", &manifest("a = \"1\"\nb = \"1\"\n")),
+    ]);
+    let output = deadcode(dir.path(), &["--lang", "rust", "testdata"]);
+    let shown = said(&output);
+    assert_eq!(output.status.code(), Some(0), "{shown}");
+    assert!(!shown.contains("unused dependency"), "{shown}");
+    assert!(shown.contains("its folder holds no Rust file"), "{shown}");
+}

@@ -371,9 +371,15 @@ fn written_out_by(name: &str) -> Option<&str> {
         .find_map(|ending| name.strip_suffix(ending))
 }
 
-pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
+#[derive(Debug, Default)]
+pub(crate) struct Analysis {
+    pub(crate) findings: Vec<Finding>,
+    pub(crate) without_code: Vec<PathBuf>,
+}
+
+pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Analysis> {
     let Some(root) = manifest_root(start) else {
-        return Ok(Vec::new());
+        return Ok(Analysis::default());
     };
     let root_text = crate::skipped::text(&root.join("Cargo.toml")).unwrap_or_default();
     let workspace_ignored = ignored(&root_text);
@@ -381,6 +387,7 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
     let packages = members(&root);
     let mut crates: Option<Vec<PathBuf>> = None;
     let mut findings = Vec::new();
+    let mut without_code = Vec::new();
     for dir in &packages {
         let manifest = dir.join("Cargo.toml");
         let Some(text) = crate::skipped::text(&manifest) else {
@@ -392,6 +399,10 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
         }
         let skip = ignored(&text);
         let code = sources(dir, &packages);
+        if code.is_empty() && crate::skipped::unread_so_far().is_empty() {
+            without_code.push(dir.clone());
+            continue;
+        }
         let idents: BTreeMap<String, String> = deps
             .iter()
             .map(|d| (d.key.clone(), lib_name(&d.key)))
@@ -465,7 +476,10 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
             });
         }
     }
-    Ok(findings)
+    Ok(Analysis {
+        findings,
+        without_code,
+    })
 }
 
 pub(crate) fn fix(
