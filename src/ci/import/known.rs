@@ -7,6 +7,7 @@ pub(super) enum Judgement {
 }
 
 const LOCAL: &[&str] = &[
+    "aclocal",
     "asv",
     "lscpu",
     "php-cs-fixer",
@@ -44,8 +45,10 @@ const LOCAL: &[&str] = &[
     "attw",
     "autoconf",
     "autoflake",
+    "autoheader",
     "automake",
     "autopep8",
+    "autopoint",
     "autoreconf",
     "ava",
     "awk",
@@ -221,6 +224,7 @@ const LOCAL: &[&str] = &[
     "ldd",
     "less",
     "let",
+    "libtoolize",
     "license-checker",
     "llvm-cov",
     "llvm-profdata",

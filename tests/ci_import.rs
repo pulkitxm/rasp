@@ -3527,3 +3527,26 @@ fn a_job_that_lost_its_clone_stays_out_of_the_pipeline() {
     );
     assert!(is_in, "{said}");
 }
+
+#[test]
+fn a_configure_script_that_is_not_made_keeps_the_job_out() {
+    for (autogen, is_made) in [
+        (
+            "#!/bin/sh\nautopoint --force\naclocal\nlibtoolize --copy\nautoheader\nautoreconf -i\n",
+            true,
+        ),
+        ("#!/bin/sh\nsudo ldconfig\nautoreconf -i\n", false),
+    ] {
+        let dir = made_of(&[
+            ("autogen.sh", autogen),
+            ("configure.ac", "AC_INIT([shop], [1])\n"),
+            ("Makefile.am", "SUBDIRS = src\n"),
+        ]);
+        let file = workflow("      - run: ./autogen.sh\n      - run: make check\n");
+        write(dir.path(), CI, &file);
+        let out = rasp(dir.path(), &["ci", "import"]);
+        let said = text(&out.stdout) + &text(&out.stderr);
+        assert_eq!(!said.contains("left out"), is_made, "{said}");
+        assert_eq!(said.contains("not in the ci pipeline"), !is_made, "{said}");
+    }
+}
