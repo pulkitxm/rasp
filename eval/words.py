@@ -18,6 +18,7 @@ from pathlib import Path
 LANGUAGES = {
     "py": "python",
     "pyi": "python",
+    "ipynb": "python",
     "rs": "rust",
     "go": "go",
     "c": "c",
@@ -28,11 +29,10 @@ LANGUAGES = {
     "hpp": "c",
     "hh": "c",
     "hxx": "c",
-    "inc": "c",
     "ipp": "c",
+    "inl": "c",
     "cu": "c",
-    "ino": "c",
-    "m": "c",
+    "cuh": "c",
     "mm": "c",
     "java": "java",
     "kt": "kotlin",
@@ -42,6 +42,10 @@ LANGUAGES = {
     "rb": "ruby",
     "rake": "ruby",
     "gemspec": "ruby",
+    "podspec": "ruby",
+    "ru": "ruby",
+    "thor": "ruby",
+    "jbuilder": "ruby",
     "php": "php",
     "sql": "sql",
     "sh": "shell",
@@ -55,18 +59,38 @@ LANGUAGES = {
     "hcl": "terraform",
     "proto": "proto",
 }
+NAMES = {
+    "Rakefile": "rb",
+    "Gemfile": "rb",
+    "Vagrantfile": "rb",
+    "Podfile": "rb",
+    "Fastfile": "rb",
+    ".bashrc": "bash",
+    ".profile": "sh",
+    "PKGBUILD": "sh",
+    "configure": "sh",
+    "Pipfile": "toml",
+}
 WORD = re.compile(rb"[0-9A-Za-z_\x80-\xff]+")
 MARK = re.compile(rb"[^0-9A-Za-z_\x80-\xff\s]")
 NUMBER = re.compile(
-    rb"(?<![0-9A-Za-z_\x80-\xff])(?:0[xX][0-9A-Fa-f_]+|\.?[0-9][0-9_]*(?:\.[0-9_]*)?)"
+    rb"(?<![0-9A-Za-z_\x80-\xff])"
+    rb"(?:0[xX][0-9A-Fa-f_]+|\.?[0-9][0-9_]*(?:\.(?:[0-9][0-9_]*|(?![A-Za-z_])))?)"
     rb"(?:[eEpP][+-]?[0-9_]+)?(?:[0-9A-Za-z_]|'(?=[0-9A-Fa-f]))*"
 )
-LINE_BREAK = re.compile(rb"\\[nrt](?=\w)")
+CONTROL = re.compile(rb"\\[abfnrtv]")
+BLANKS = rb"(?:\xc2\xa0|\xe2\x80\xa8|\xef\xbb\xbf)"
+OUTER_BLANKS = re.compile(
+    rb"%s+(?=[ \t\f\v]*(?:[\r\n]|\Z))|(?:(?<=[\r\n])|(?<=\A))[ \t\f\v]*%s+" % (BLANKS, BLANKS)
+)
 ESCAPE = re.compile(rb"\\(?:x|u|U|N\{)[0-9A-Fa-f]+")
 STRINGS = (
     rb"\"\"\".*?\"\"\"|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`[^`]*`"
 )
 SLASH_COMMENTS = rb"//[^\n]*|/\*.*?\*/"
+LEADERS = re.compile(
+    rb"\A(?://[/!]*|/\*[*!]*)<?|\*+/\Z|^[ \t]*\*+(?=[ \t\r]|$)|\\[ \t]*$", re.MULTILINE
+)
 QUOTED = {
     "php": rb"//[^\n]*|#(?!\[)[^\n]*|/\*.*?\*/|'(?:\\.|[^'\\])*'|"
     rb"\"(?:\\.|[^\"\\])*\"|`[^`]*`",
@@ -99,6 +123,17 @@ def once(pattern):
     return rewrite
 
 
+def without_namespace_ends(text):
+    names = set(re.findall(rb"\bnamespace[ \t]+([\w:]+)", text))
+    names |= {part for name in names for part in name.split(b"::")} | {b""}
+    return re.sub(
+        rb"\}[ \t;]*(?://|/\*)[ \t]*([\w:]*)\.?[ \t]*(?:\*/)?$",
+        lambda found: b"}" if found[1] in names else found[0],
+        text,
+        flags=re.MULTILINE,
+    )
+
+
 def without_heredoc_ends(text):
     names = set(re.findall(rb"<<-?[ \t]*\\?['\"]?(\w+)", text))
     return re.sub(
@@ -127,7 +162,8 @@ def without_unused_imports(pattern, anywhere=False):
         def kept(found):
             is_own = home and found["home"].rstrip(b".") == home[1]
             is_known = is_own or found["home"] == b"java.lang."
-            return found[0] if found["name"] in used and not is_known else b" "
+            is_used = found["name"] in used | {b"*"}
+            return found[0] if is_used and not is_known else b" "
 
         return line.sub(kept, text)
 
@@ -152,7 +188,7 @@ EMPTY = "an empty statement goes"
 BODY = "a short body gets or loses them"
 COMMENT_SIGNS = (
     "a comment that is broken or joined has its signs on other lines",
-    in_comments(lambda text: re.sub(rb"[/*<\\]", b" ", text)),
+    in_comments(functools.partial(LEADERS.sub, b" ")),
 )
 PYTHON_PREFIX = rb"""(?<![0-9A-Za-z_\x80-\xff])[fFbBuUrRtT]{1,2}(?=["'])"""
 JOINED = rb"""["'][ \t\r\n]*(?:\\\r?\n[ \t]*)*["']"""
@@ -219,7 +255,7 @@ ALLOWED = {
             ),
             (
                 "a name behind the end of a namespace becomes such a comment",
-                swap(rb"\}[ \t;]*(?://|/\*)[ \t]*[\w:]*\.?[ \t]*(?:\*/)?$", b"}"),
+                without_namespace_ends,
             ),
             COMMENT_SIGNS,
             ("a long string is split", swap(rb"\"(?:[ \t\r\n]|\\\r?\n)*(?:@|L|u8?|U)?\"", b"")),
@@ -245,15 +281,16 @@ ALLOWED = {
         "rewrites": (
             (
                 "javadoc gets <p> between paragraphs, and its list items are not closed",
-                swap(rb"</?[pP][ \t]*/?>|</(?:li|dt|dd|LI|DT|DD)>", b" "),
+                swap(rb"(?i)</?p[\s*]*/?>|</(?:li|dt|dd)[\s*]*>", b" "),
             ),
             (
                 "an import that nothing uses goes",
                 without_unused_imports(
-                    rb"^[ \t]*import\s+(?:static\s+)?(?P<home>(?:\w+\.)*)(?P<name>\w+)\s*;"
+                    rb"^[ \t]*import\s+(?:static\s+)?(?P<home>(?:\w+\.)*)(?P<name>\w+|\*)\s*;"
                 ),
             ),
             ("an import that is there twice goes", once(rb"^[ \t]*import\s[^;]*;")),
+            ("a long string is split", swap(rb"\"\s*\+\s*\"", b"")),
             ("javadoc writes <br> in small letters", swap(rb"<BR ?/?>", b"<br>")),
             COMMENT_SIGNS,
         ),
@@ -344,6 +381,7 @@ ALLOWED = {
         "marks": {
             b"-": "<<-A is written as <<~A",
             b"~": "<<-A is written as <<~A",
+            b"\\": "a continued line is joined",
             b"#": "an empty comment goes, a space that the text begins with is #{' '}",
             b"'": "a space that the text begins with is #{' '}",
             b"{": "a space that the text begins with is #{' '}",
@@ -377,6 +415,7 @@ ALLOWED = {
         "marks": {},
         "rewrites": (
             ("keywords get the case of the file", outside_quotes("sql", rb"\w+", bytes.upper)),
+            ("a hard space is a space", outside_quotes("sql", BLANKS, lambda _: b" ")),
         ),
     },
     "shell": {
@@ -389,6 +428,7 @@ ALLOWED = {
             b")": "`a` is written as $(a)",
         },
         "rewrites": (
+            ("a continued line is joined", swap(rb"\\\r?\n", b"")),
             ("a heredoc that never ends gets its end", without_heredoc_ends),
         ),
     },
@@ -425,14 +465,15 @@ def lower(found):
 
 
 def number(found):
-    return found[0].lower().replace(b"_", b"").replace(b"'", b"")
+    return found[0].lower().translate(None, b"_'+")
 
 
 def read(text, language):
     allowed = ALLOWED[language]
+    text = CONTROL.sub(rb" \\ ", OUTER_BLANKS.sub(b"", text))
     for _, rewrite in allowed.get("rewrites", ()):
         text = rewrite(text)
-    text = ESCAPE.sub(lower, LINE_BREAK.sub(b" ", NUMBER.sub(number, text)))
+    text = ESCAPE.sub(lower, NUMBER.sub(number, text))
     found = Counter(WORD.findall(text)) + Counter(MARK.findall(text))
     for known in (*allowed["marks"], *allowed.get("words", ())):
         del found[known]
@@ -504,6 +545,25 @@ SWITCHES = {
     "toml": (b" # prettier-ignore\n", b"\n# prettier-ignore\n"),
     "shell": (b" # shfmt:off\n",),
 }
+BLOCKS = (
+    b"/** %s */",
+    b"/*%s*/",
+    b" /*\n * %s, a\n     b\n*/ ",
+    b"\n\n/* %s */\n\n",
+)
+LINES = (b"\n/// %s\n", b"\n//%s\n", b" /* %s */ // a\n", b"\n// %s\n// a\n\n//! b\n")
+HASH_LINES = (b"\n#%s\n", b"\n## %s\n", b"\n#: %s\n#a\n\n# b\n", b"\n#! %s\n")
+COMMENTS = {
+    "python": HASH_LINES,
+    "ruby": (*HASH_LINES, b"\n=begin\n%s\n=end\n"),
+    "shell": HASH_LINES,
+    "toml": HASH_LINES,
+    "php": (*BLOCKS, *LINES, *HASH_LINES),
+    "terraform": (*BLOCKS, *LINES, *HASH_LINES),
+    "sql": (*BLOCKS, b"--%s\n", b"\n-- %s\n-- a\n\n-- b\n", b"\n# %s\n"),
+}
+RULERS = (b" // =~=~=\n", b" /*=~=~=*/ ", b"\n//\n// =~=~=\n//\n", b"\n\n/* =~=~= */\n\n")
+HASH_RULERS = (b" # =~=~=\n", b"\n#\n# =~=~=\n#\n", b"\n#=~=~=\n")
 ODD = (b"\r", b" \r\n", b"\x0c", b"\x0b", b"\xc2\xa0", b"\xef\xbb\xbf", b"\xe2\x80\xa8", b"\\\n")
 
 
@@ -512,6 +572,12 @@ def forms_of(language, kind):
         return SWITCHES.get(language, ())
     if kind == "odd":
         return ODD
+    if kind == "rulers":
+        return {HASHES: HASH_RULERS, SLASHES: RULERS}.get(
+            MARKS.get(language, SLASHES), RULERS + HASH_RULERS
+        )
+    if kind == "comments":
+        return COMMENTS.get(language, BLOCKS + LINES)
     return MARKS.get(language, SLASHES)
 
 
@@ -525,13 +591,18 @@ def marked(path, language, forms):
             yield f"{path}@{place}:{number}", text[:place] + mark + text[place:]
 
 
+def suffix_of(path):
+    name = os.path.basename(path)
+    return NAMES.get(name) or name.rpartition(".")[2].lower()
+
+
 def sources(folders):
     for folder in folders:
         for place, folders_inside, names in os.walk(folder):
             folders_inside.sort()
             for name in sorted(names):
-                language = LANGUAGES.get(name.rpartition(".")[2].lower())
-                if language and "." in name:
+                language = LANGUAGES.get(suffix_of(name))
+                if language and ("." in name or name in NAMES):
                     yield os.path.join(place, name), language
 
 
@@ -543,7 +614,7 @@ def run_batch(job):
             shutil.copytree(setup, root, dirs_exist_ok=True)
         jobs = []
         for number, (path, language, text) in enumerate(batch):
-            suffix = re.sub(r"@\d+:\d$", "", path).rsplit(".", 1)[-1].lower()
+            suffix = suffix_of(re.sub(r"@\d+:\d+$", "", path))
             target = root / f"d{number // 200}" / f"f{number}.{suffix}"
             target.parent.mkdir(exist_ok=True)
             if text is None:
@@ -600,7 +671,7 @@ def main():
     parser.add_argument("--out")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--marks", type=int, default=0)
-    parser.add_argument("--kind", choices=("words", "switches", "odd"), default="words")
+    parser.add_argument("--kind", choices=("words", "comments", "rulers", "switches", "odd"), default="words")
     parser.add_argument("--largest", type=int, default=1500)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--part", default="1/1")
