@@ -124,6 +124,36 @@ fn lint_accepts_attributes_that_older_php_reads_as_comments() {
 }
 
 #[test]
+fn lint_warns_about_syntax_that_the_oldest_php_of_the_project_cannot_read() {
+    let source =
+        "<?php\n\ndeclare(strict_types=1);\n\nenum Suit: string\n{\n    case Hearts = 'H';\n}\n";
+    let wanted = "5:1  warn   Enums are only available in PHP 8.1 and above. Your composer.json allows PHP 7.4.  mago/semantics";
+    for (constraint, is_told) in [("^7.4", true), ("^7.4 || ^8.1", true), ("^8.1", false)] {
+        let manifest = format!("{{\"require\": {{\"php\": \"{constraint}\"}}}}");
+        let (_dir, root) = project(&[("composer.json", &manifest), ("src/Suit.php", source)]);
+        let found = rasp(&root, &["lint", "."]);
+        assert_eq!(found.contains(wanted), is_told, "{constraint}: {found}");
+        assert_eq!(found.contains("mago/semantics"), is_told, "{found}");
+        assert!(!found.contains("1 error"), "{found}");
+    }
+}
+
+#[test]
+fn lint_warns_about_an_attribute_that_older_php_cannot_skip() {
+    let manifest = ("composer.json", "{\"require\": {\"php\": \"^7.4\"}}");
+    for (attribute, is_told) in [
+        ("#[Route(path: '/', name: 'home')]", false),
+        ("#[Route(\n    path: '/',\n)]", true),
+    ] {
+        let source =
+            format!("<?php\n\ndeclare(strict_types=1);\n\n{attribute}\nfinal class Home\n{{\n}}\n");
+        let (_dir, root) = project(&[manifest, ("src/Home.php", &source)]);
+        let found = rasp(&root, &["lint", "."]);
+        assert_eq!(found.contains("mago/semantics"), is_told, "{found}");
+    }
+}
+
+#[test]
 fn lint_reads_the_mago_config_above_a_package() {
     let manifest = "{\"require\": {\"php\": \"^8.2\"}}";
     let source = "<?php\n\n$list = array(1);\n";

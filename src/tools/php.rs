@@ -144,6 +144,25 @@ impl Issue {
         self.code == "semantics" && self.message.contains("available in PHP")
     }
 
+    fn is_a_comment_to(&self, php: &str) -> bool {
+        let is_attribute = ["Attributes ", "Constant attributes "]
+            .iter()
+            .any(|start| self.message.starts_with(start));
+        let is_old = oldest_allowed(php).is_some_and(|php| php < (8, 0));
+        is_attribute && is_old && self.start.line == self.end.line
+    }
+
+    fn of_a_project_with(mut self, php: Option<&str>) -> Option<Self> {
+        if let Some(php) = php.filter(|_| self.needs_newer_php()) {
+            if self.is_a_comment_to(php) {
+                return None;
+            }
+            self.is_error = false;
+            self.message = format!("{} Your composer.json allows PHP {php}.", self.message);
+        }
+        Some(self)
+    }
+
     fn is_unreadable(&self) -> bool {
         UNREADABLE.contains(&self.code.as_str())
     }
@@ -484,11 +503,10 @@ fn lint_folder(root: &Path, dir: &Path, files: &[PathBuf]) -> Result<Linted> {
                 Skipped::by_design(&path, "left out by mago.toml")
             }));
         }
-        let of_the_project = |issue: &Issue| !(given.sets_php() && issue.needs_newer_php());
         Ok(answer
             .issues
             .into_iter()
-            .filter(of_the_project)
+            .filter_map(|issue| issue.of_a_project_with(given.php()))
             .map(|issue| found(root, dir, issue))
             .collect())
     })?;

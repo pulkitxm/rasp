@@ -61,6 +61,9 @@ with open(sys.argv[1], "w") as file:
 """
 
 
+OLDER_PHP = "Your composer.json allows PHP "
+
+
 def fetch(project, folder):
     folder.mkdir(parents=True)
     git = ["git", "-C", str(folder)]
@@ -149,7 +152,9 @@ def findings(done):
     except json.JSONDecodeError:
         raise SystemExit(f"no report, code {done['code']}: {done['stderr'][-3000:]}")
     return collections.Counter(
-        json.dumps(one, sort_keys=True) for one in report["diagnostics"]
+        json.dumps(one, sort_keys=True)
+        for one in report["diagnostics"]
+        if OLDER_PHP not in one.get("message", "")
     )
 
 
