@@ -22,6 +22,7 @@ pub(crate) enum Fault {
     Gone,
     Silent,
     Refused,
+    Private,
 }
 
 #[derive(Debug, Clone)]
@@ -183,7 +184,7 @@ fn of_io(error: &io::Error, slow: &str, unknown: &str) -> Failure {
     .any(|sign| text.contains(sign));
     let (fault, reason) = match error.kind() {
         _ if is_unknown => (Fault::Gone, unknown),
-        _ if text == PRIVATE => (Fault::Refused, PRIVATE),
+        _ if text == PRIVATE => (Fault::Private, PRIVATE),
         _ if text.contains("certificate") => (Fault::Gone, text.as_str()),
         ErrorKind::ConnectionRefused => (
             Fault::Gone,

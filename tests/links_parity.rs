@@ -233,6 +233,11 @@ fn online_links_match_lychee() {
         }
     }
     assert_eq!(want.len(), 2, "{want:?}");
+    std::fs::write(
+        root.join("rasp.toml"),
+        "[lint.links]\nprivate_hosts = [\"127.0.0.1\"]\n",
+    )
+    .unwrap();
     let run = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--online", "--output-format", "json", "."])
         .current_dir(&root)

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use serde::de::{Error as _, IgnoredAny};
 use serde::{Deserialize, Deserializer};
+use url::Url;
 
 const FILES: [&str; 4] = [
     "lychee.toml",
@@ -271,6 +272,8 @@ pub struct Settings {
     pub verbose: Option<IgnoredAny>,
 
     #[serde(skip)]
+    pub private_hosts: Vec<String>,
+    #[serde(skip)]
     file: Option<&'static str>,
     #[serde(skip)]
     sources: String,
@@ -320,6 +323,29 @@ fn parse(file: &str, text: &str) -> Result<Option<Settings>, String> {
         }
         _ => toml::from_str(text).map(Some).map_err(toml),
     }
+}
+
+pub(crate) fn host_of(address: &str) -> Option<String> {
+    let (scheme, rest) = address.trim().split_once("://")?;
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, _) = rest.split_at(end);
+    let authority = authority.rsplit('@').next().unwrap_or_default();
+    let authority = authority.split('$').next().unwrap_or_default();
+    let name = match authority.rsplit_once(':') {
+        Some((name, port)) if !port.ends_with(']') => name,
+        _ => authority,
+    };
+    let url = Url::parse(&format!("{scheme}://{name}/")).ok()?;
+    url.host_str().map(str::to_owned)
+}
+
+#[must_use]
+pub fn host_name(name: &str) -> Option<String> {
+    if name.contains('*') {
+        return None;
+    }
+    let host = url::Host::parse(name).or_else(|_| url::Host::parse(&format!("[{name}]")));
+    host.ok().map(|host| host.to_string())
 }
 
 fn patterns(text: &str) -> impl Iterator<Item = String> {
@@ -375,6 +401,17 @@ impl Settings {
             anchors: true,
             text: false,
         })
+    }
+
+    pub(crate) fn named_hosts(&self) -> HashSet<String> {
+        let remaps = self.remap.iter().filter_map(|rule| {
+            let (_, to) = rule.trim().split_once(char::is_whitespace)?;
+            host_of(to)
+        });
+        let base = self.base_url.as_deref().and_then(host_of);
+        let hosts = self.hosts.keys().filter_map(|name| host_name(name));
+        let private = self.private_hosts.iter().cloned();
+        hosts.chain(private).chain(base).chain(remaps).collect()
     }
 
     #[must_use]
@@ -499,6 +536,44 @@ mod tests {
             assert_eq!((settings.timeout, settings.file()), (Some(timeout), file));
         }
         assert_eq!(read(&[("package.json", plain)]).unwrap().timeout, None);
+    }
+
+    #[test]
+    fn hosts_are_named_by_settings() {
+        let text = "base_url = \"http://docs.corp/x\"\nremap = [\"https://a.dev/(.*) http://localhost:3000/$1\", \"b http://$1.dev/\", \"c http://127.0.0.1:$1/\", \"d http://[::1]:80/\", \"e http://me:pw@side.corp$1\"]\n[hosts.\"Wiki.Corp\"]\n";
+        let mut settings = read(&[("lychee.toml", text)]).unwrap();
+        settings.private_hosts.push("10.0.0.1".to_owned());
+        let mut named: Vec<String> = settings.named_hosts().into_iter().collect();
+        named.sort();
+        assert_eq!(
+            named,
+            [
+                "10.0.0.1",
+                "127.0.0.1",
+                "[::1]",
+                "docs.corp",
+                "localhost",
+                "side.corp",
+                "wiki.corp"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_host_is_a_name_or_an_address() {
+        for (given, wanted) in [
+            ("Wiki.Corp", Some("wiki.corp")),
+            ("127.0.0.1", Some("127.0.0.1")),
+            ("::1", Some("[::1]")),
+            ("[::1]", Some("[::1]")),
+            ("localhost:3000", None),
+            ("http://localhost", None),
+            ("a/b", None),
+            ("*.corp", None),
+            ("", None),
+        ] {
+            assert_eq!(host_name(given).as_deref(), wanted, "{given}");
+        }
     }
 
     #[test]

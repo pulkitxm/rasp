@@ -60,7 +60,7 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
             table: table(settings, name, &mut source),
             source,
             path: &["lint", "links"],
-            beside: &["online"],
+            beside: &["online", "private_hosts"],
             native: None,
             proof: Proof::Links,
             is_draft: false,

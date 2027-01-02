@@ -10,7 +10,10 @@ use std::time::{Duration, Instant};
 
 use rasp_links::{Net, Outcome, Settings, check};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use ureq::unversioned::resolver::DefaultResolver;
+use ureq::config::Config;
+use ureq::http::Uri;
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::NextTimeout;
 
 #[derive(Debug, Clone)]
 struct Asked {
@@ -153,6 +156,25 @@ const PATIENCE: Duration = Duration::from_secs(8);
 const QUICK: &str = "host_request_interval = \"0\"\nretry_wait_time = 0\n";
 
 fn outcomes_in(folder: &Path, settings: &str, links: &[String]) -> Vec<String> {
+    let named = if settings.contains("[hosts") {
+        String::new()
+    } else {
+        "hosts.\"127.0.0.1\" = {}\n".to_owned()
+    };
+    outcomes_with(folder, &format!("{named}{settings}"), links)
+}
+
+fn outcomes_with(folder: &Path, settings: &str, links: &[String]) -> Vec<String> {
+    let resolver: Arc<dyn Resolver> = Arc::new(DefaultResolver::default());
+    outcomes_by(folder, settings, links, &resolver)
+}
+
+fn outcomes_by(
+    folder: &Path,
+    settings: &str,
+    links: &[String],
+    resolver: &Arc<dyn Resolver>,
+) -> Vec<String> {
     std::fs::write(folder.join("lychee.toml"), format!("{QUICK}{settings}")).unwrap();
     let text: Vec<String> = links
         .iter()
@@ -163,7 +185,7 @@ fn outcomes_in(folder: &Path, settings: &str, links: &[String]) -> Vec<String> {
     let settings = Settings::read(folder).unwrap();
     let net = Net {
         roots: ureq::tls::RootCerts::Specific(Arc::new(Vec::new())),
-        resolver: Arc::new(DefaultResolver::default()),
+        resolver: Arc::clone(resolver),
         agent: "rasp/1".to_owned(),
         token: None,
         api: String::new(),
@@ -303,8 +325,7 @@ fn redirects_are_followed_to_their_end() {
         after("/file"),
         "The page leads to `file:///etc/hosts`, which is no web address"
     );
-    let refused =
-        "Network error: a redirect leads to a private address that no file of the project names";
+    let refused = "Network error: a redirect leads to a private address that no setting names";
     assert_eq!(after("/inside"), refused);
     assert_eq!(after("/meta"), refused);
     let before = server.asked().len();
@@ -315,6 +336,68 @@ fn redirects_are_followed_to_their_end() {
         outcome(two, server.at("/a")),
         "Rejected status code: 302 Found"
     );
+}
+
+#[test]
+fn a_private_address_is_asked_only_when_a_setting_names_it() {
+    let server = Server::with(|_, _| page("200 OK", "", ""));
+    let folder = tempfile::tempdir().unwrap();
+    let links = [
+        server.at("/secret"),
+        format!("http://localhost:{}/", server.port),
+        format!("http://[::ffff:127.0.0.1]:{}/", server.port),
+        "http://169.254.169.254/latest/meta-data/".to_owned(),
+    ];
+    let hosts = [
+        "127.0.0.1",
+        "localhost",
+        "[::ffff:7f00:1]",
+        "169.254.169.254",
+    ];
+    let skipped = hosts.map(|host| {
+        format!(
+            "{host} is in a private network and no setting names it, so the link was not checked"
+        )
+    });
+    assert_eq!(outcomes_with(folder.path(), "", &links), skipped);
+    assert_eq!(server.asked().len(), 0);
+    let remap = format!(
+        "remap = [\"https://a.dev/(.*) http://127.0.0.1:{}/$1\"]\n",
+        server.port
+    );
+    let found = outcomes_with(folder.path(), &remap, &["https://a.dev/x".to_owned()]);
+    assert_eq!(found, ["fine"]);
+}
+
+#[derive(Debug)]
+struct Inside;
+
+impl Resolver for Inside {
+    fn resolve(
+        &self,
+        uri: &Uri,
+        _: &Config,
+        _: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let mut found = self.empty();
+        found.push(([127, 0, 0, 1], uri.port_u16().unwrap_or(80)).into());
+        Ok(found)
+    }
+}
+
+#[test]
+fn a_name_of_a_private_address_is_asked_only_when_a_setting_names_it() {
+    let server = Server::with(|_, _| page("200 OK", "", ""));
+    let folder = tempfile::tempdir().unwrap();
+    let links = [format!("http://wiki.corp:{}/", server.port)];
+    let inside: Arc<dyn Resolver> = Arc::new(Inside);
+    let asked = |settings| outcomes_by(folder.path(), settings, &links, &inside);
+    assert_eq!(
+        asked(""),
+        ["wiki.corp is in a private network and no setting names it, so the link was not checked"]
+    );
+    assert_eq!(server.asked().len(), 0);
+    assert_eq!(asked("[hosts.\"wiki.corp\"]\n"), ["fine"]);
 }
 
 #[test]
@@ -330,7 +413,7 @@ fn secrets_do_not_follow_a_redirect_to_another_host() {
             "",
         ),
     });
-    let settings = "basic_auth = [\"127.0.0.1 me:pass\"]\n[header]\nX-Key = \"secret\"\nAccept-Language = \"de\"\n[hosts.\"127.0.0.1\".headers]\nX-Host = \"own\"\n";
+    let settings = "basic_auth = [\"127.0.0.1 me:pass\"]\n[header]\nX-Key = \"secret\"\nAccept-Language = \"de\"\n[hosts.\"127.0.0.1\".headers]\nX-Host = \"own\"\n[hosts.localhost]\n";
     let links = [server.at("/x"), there.replace("/there", "/named")];
     assert_eq!(outcomes(settings, &links), ["fine", "fine"]);
     for path in ["/x", "/y"] {

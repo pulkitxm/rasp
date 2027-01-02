@@ -1,0 +1,98 @@
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::net::{TcpListener, TcpStream};
+use std::path::Path;
+use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn answer(mut stream: TcpStream) {
+    let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+    let first = lines.next().and_then(Result::ok).unwrap_or_default();
+    _ = lines
+        .map_while(Result::ok)
+        .take_while(|line| !line.is_empty())
+        .count();
+    let status = match first.split(' ').nth(1).unwrap_or_default() {
+        "/ok" => "200 OK",
+        "/busy" => "503 Service Unavailable\r\nRetry-After: 3600",
+        _ => "404 Not Found",
+    };
+    let rest = "Content-Length: 0\r\nConnection: close";
+    drop(write!(stream, "HTTP/1.1 {status}\r\n{rest}\r\n\r\n"));
+}
+
+fn serve() -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&asked);
+    drop(std::thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            _ = count.fetch_add(1, Ordering::SeqCst);
+            drop(std::thread::spawn(move || answer(stream)));
+        }
+    }));
+    (base, asked)
+}
+
+fn lint(root: &Path) -> (Option<i32>, String) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    for name in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+        _ = command.env_remove(name).env_remove(name.to_lowercase());
+    }
+    let output = command
+        .args(["lint", "--online", "."])
+        .current_dir(root)
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (output.status.code(), text)
+}
+
+fn project(text: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::write(dir.path().join("README.md"), text).unwrap();
+    dir
+}
+
+const NAMED: &str = "[lint.links]\nprivate_hosts = [\"127.0.0.1\"]\n";
+
+#[test]
+fn a_private_address_of_a_page_waits_for_private_hosts() {
+    let (base, asked) = serve();
+    let dir = project(&format!("# A\n\n[a]({base}/ok)\n\n[b]({base}/gone)\n"));
+    let (code, text) = lint(dir.path());
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("2 links to 127.0.0.1, like the one at README.md:3, were not checked, because it is in a private network; name it in `private_hosts` under [lint.links] in rasp.toml to check it"),
+        "{text}"
+    );
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    std::fs::write(dir.path().join("rasp.toml"), NAMED).unwrap();
+    let (code, text) = lint(dir.path());
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("       5:1  error  Rejected status code: 404 Not Found")
+            && text.contains("1 error and 0 warnings"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_server_that_names_a_long_pause_gives_a_warning() {
+    let (base, _) = serve();
+    let dir = project(&format!("# A\n\n[a]({base}/busy)\n"));
+    std::fs::write(dir.path().join("rasp.toml"), NAMED).unwrap();
+    let (code, text) = lint(dir.path());
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("1 link to 127.0.0.1, like the one at README.md:3, was not checked, because the server asks for fewer requests; try again later"),
+        "{text}"
+    );
+}

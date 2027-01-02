@@ -1,10 +1,10 @@
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::num::NonZeroU32;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use ureq::Agent;
-use ureq::http::{HeaderMap, Method, StatusCode};
+use ureq::http::{HeaderMap, Method, StatusCode, Uri};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::unversioned::resolver::Resolver;
 use ureq::unversioned::transport::DefaultConnector;
@@ -15,7 +15,7 @@ use crate::fragments::{self, Targets};
 use crate::guard::{self, Guard, PRIVATE};
 use crate::logins::Logins;
 use crate::quirks::{self, Repository};
-use crate::settings::{Codes, Fragments, Settings};
+use crate::settings::{Codes, Fragments, Settings, host_name, host_of};
 use crate::{Skip, Why};
 
 const LONGEST_WAIT: Duration = Duration::from_mins(1);
@@ -48,7 +48,8 @@ struct Pace {
 #[derive(Debug)]
 pub(crate) struct Web {
     agent: Agent,
-    named: HashSet<String>,
+    guard: Guard,
+    inside: Mutex<HashMap<String, bool>>,
     accept: Codes,
     takes_timeouts: bool,
     headers: HeaderMap,
@@ -88,7 +89,7 @@ fn tls(net: &Net, settings: &Settings) -> TlsConfig {
 }
 
 impl Web {
-    pub(crate) fn new(net: Net, settings: &Settings, urls: &[Url]) -> Result<Self, String> {
+    pub(crate) fn new(net: Net, settings: &Settings) -> Result<Self, String> {
         let timeout = Duration::from_secs(settings.timeout.unwrap_or(20));
         let config = Agent::config_builder()
             .tls_config(tls(&net, settings))
@@ -98,14 +99,11 @@ impl Web {
             .timeout_connect(Some(timeout.min(CONNECT)))
             .user_agent(settings.user_agent.clone().unwrap_or(net.agent))
             .build();
-        let hosts = urls.iter().filter_map(|url| url.host_str());
-        let named: HashSet<String> = hosts
-            .chain(settings.hosts.keys().map(String::as_str))
-            .map(str::to_owned)
-            .collect();
+        let mut named = settings.named_hosts();
+        named.extend(host_of(&net.api));
         let guard = Guard {
             inner: net.resolver,
-            named: named.clone(),
+            named: Arc::new(named),
         };
         let pace = Pace {
             together: settings.host_concurrency.unwrap_or(4).max(1),
@@ -116,6 +114,7 @@ impl Web {
         let mut paces = HashMap::new();
         let mut of_hosts = HashMap::new();
         for (name, host) in &settings.hosts {
+            let name = host_name(name).unwrap_or_else(|| name.clone());
             _ = of_hosts.insert(name.clone(), exchange::headers(&host.headers)?);
             let own = Pace {
                 together: host.concurrency.unwrap_or(pace.together).max(1),
@@ -129,8 +128,9 @@ impl Web {
         });
         let method = method.transpose()?;
         Ok(Self {
-            agent: Agent::with_parts(config, DefaultConnector::new(), guard),
-            named,
+            agent: Agent::with_parts(config, DefaultConnector::new(), guard.clone()),
+            guard,
+            inside: Mutex::default(),
             accept: settings.accepted(),
             takes_timeouts: settings.accept_timeouts == Some(true),
             headers: exchange::headers(&settings.header)?,
@@ -283,15 +283,31 @@ impl Web {
         }
     }
 
+    fn leads_inside(&self, url: &Url) -> bool {
+        let host = url.host_str().unwrap_or_default();
+        let known = || self.inside.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = known().get(host).copied();
+        before.unwrap_or_else(|| {
+            let uri = Uri::try_from(url.as_str());
+            let config = self.agent.config();
+            let leads = uri.is_ok_and(|uri| self.guard.leads_a_proxy_inside(&uri, config));
+            _ = known().insert(host.to_owned(), leads);
+            leads
+        })
+    }
+
     fn send(&self, job: &Job) -> Result<Reply, Failure> {
         let url = &job.ask.url;
+        if guard::is_refused(url, &self.guard.named) || self.leads_inside(url) {
+            return Err(Failure {
+                fault: Fault::Private,
+                reason: format!("Network error: {PRIVATE}"),
+            });
+        }
         let refused = |reason: String| Failure {
             fault: Fault::Refused,
             reason,
         };
-        if job.hops > 0 && guard::is_refused(url, &self.named) {
-            return Err(refused(format!("Network error: {PRIVATE}")));
-        }
         let of_host = url.host_str().and_then(|host| self.of_hosts.get(host));
         let request =
             exchange::request(&job.ask, &self.headers, of_host, &self.logins).map_err(refused)?;
@@ -377,12 +393,19 @@ impl Web {
     }
 
     fn failed(&self, job: &mut Job, failure: Failure) -> Step {
+        if failure.fault == Fault::Private && job.hops == 0 {
+            let host = job.ask.url.host_str().unwrap_or_default().to_owned();
+            return done(Err(Why::NotAsked(Skip::Private, host)));
+        }
         let is_late = matches!(failure.fault, Fault::Slow | Fault::Silent);
         if is_late && self.takes_timeouts {
             return done(Ok(StatusCode::OK.as_u16()));
         }
         if self.is_guess(job)
-            && matches!(failure.fault, Fault::Broken | Fault::Refused | Fault::Slow)
+            && matches!(
+                failure.fault,
+                Fault::Broken | Fault::Refused | Fault::Private | Fault::Slow
+            )
         {
             job.start_with_get();
             if is_late {
@@ -395,7 +418,9 @@ impl Web {
         }
         done(Err(match failure.fault {
             Fault::Gone | Fault::Silent => Why::NoHost(failure.reason),
-            Fault::Slow | Fault::Broken | Fault::Refused => Why::Other(failure.reason),
+            Fault::Slow | Fault::Broken | Fault::Refused | Fault::Private => {
+                Why::Other(failure.reason)
+            }
         }))
     }
 
