@@ -8,7 +8,8 @@ use super::remedies::{FIXES, Kind};
 use crate::audit::budget::TargetResult;
 use crate::audit::config::CATEGORIES;
 use crate::audit::problem::Source;
-use crate::audit::summary::{Change, Report};
+use crate::audit::static_audit::rule_description;
+use crate::audit::summary::{Change, Report, Shared};
 use crate::diagnostic::Diagnostic;
 
 const MOST_PLACES: usize = 10;
@@ -43,6 +44,8 @@ pub(crate) struct Left {
     #[serde(default)]
     pub(crate) more_pages: usize,
     pub(crate) places: Vec<Source>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) todo: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -123,6 +126,7 @@ pub(crate) fn left(plan: &Plan, name: &dyn Fn(usize) -> Option<String>) -> Vec<L
                 pages,
                 more_pages,
                 places,
+                todo: todo(rule),
             }
         })
         .collect()
@@ -151,7 +155,24 @@ fn unexplained(rule: &str, reason: &str, mut pages: Vec<String>) -> Left {
         pages,
         more_pages,
         places: Vec::new(),
+        todo: todo(rule),
     }
+}
+
+fn todo(rule: &str) -> String {
+    rule_description(rule).unwrap_or_default().to_owned()
+}
+
+fn places(problem: &Shared) -> Vec<Source> {
+    let mut places: Vec<Source> = problem
+        .causes
+        .iter()
+        .filter_map(|cause| cause.source.clone().or_else(|| cause.place.built.clone()))
+        .collect();
+    places.sort();
+    places.dedup();
+    places.truncate(MOST_PLACES);
+    places
 }
 
 pub(crate) fn without_fix(
@@ -263,7 +284,11 @@ pub(crate) fn still_there(report: &Report, told: &Told) -> Vec<Left> {
             } else {
                 UNFIXABLE
             };
-            (!pages.is_empty()).then(|| unexplained(&problem.audit, reason, pages))
+            (!pages.is_empty()).then(|| Left {
+                places: places(problem),
+                todo: problem.fix.clone(),
+                ..unexplained(&problem.audit, reason, pages)
+            })
         })
         .collect()
 }
@@ -308,12 +333,22 @@ pub(crate) fn scores(before: &[TargetResult], after: &[TargetResult]) -> Vec<Cha
 #[cfg(test)]
 mod tests {
     use super::{Told, UNCERTAIN, UNFIXABLE, still_there};
-    use crate::audit::summary::{Report, Shared};
+    use crate::audit::problem::Source;
+    use crate::audit::summary::{Cause, Report, Shared};
 
     #[test]
     fn a_problem_is_listed_for_every_page_that_was_not_told() {
+        let source = Source {
+            file: "src/a.astro".to_owned(),
+            line: 3,
+        };
         let problem = |audit: &str, pages: &[&str]| Shared {
             audit: audit.to_owned(),
+            fix: format!("Repair {audit}."),
+            causes: vec![Cause {
+                source: Some(source.clone()),
+                ..Cause::default()
+            }],
             pages: pages.iter().map(|page| (*page).to_owned()).collect(),
             ..Shared::default()
         };
@@ -351,5 +386,7 @@ mod tests {
                 ("aria-roles", UNCERTAIN, "/b.html".to_owned()),
             ]
         );
+        assert_eq!(left[1].todo, "Repair color-contrast.");
+        assert_eq!(left[1].places, [source]);
     }
 }

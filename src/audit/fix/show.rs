@@ -47,6 +47,9 @@ fn left_line(left: &Left) -> String {
             .collect();
         _ = write!(text, " ({})", places.join(", "));
     }
+    if !left.todo.is_empty() {
+        _ = write!(text, ". {}", left.todo);
+    }
     text
 }
 
