@@ -1,4 +1,7 @@
-use rustc_hash::FxHashSet;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::file::{File, Location};
 use super::options::Severity;
@@ -175,6 +178,7 @@ impl<'a> Region<'a> {
     {
         let commands: Vec<_> = commands.collect();
         let mut regions: Vec<Self> = Vec::new();
+        let mut known: FxHashMap<(Location, Location), usize> = FxHashMap::default();
         let mut disabled = FxHashSet::default();
         for (index, command) in commands.iter().enumerate() {
             match command.action {
@@ -189,10 +193,8 @@ impl<'a> Region<'a> {
             if start >= end {
                 continue;
             }
-            let same = regions
-                .iter_mut()
-                .find(|region| region.start == start && region.end == end);
-            if let Some(region) = same {
+            let place = *known.entry((start, end)).or_insert(regions.len());
+            if let Some(region) = regions.get_mut(place) {
                 region.disabled.extend(disabled.iter().copied());
             } else {
                 regions.push(Self {
@@ -206,28 +208,74 @@ impl<'a> Region<'a> {
     }
 }
 
+struct FirstRegions {
+    steps: Vec<((Location, bool), Option<usize>)>,
+}
+
+impl FirstRegions {
+    fn of(regions: &[&Region<'_>]) -> Self {
+        let ends: Vec<_> = regions.iter().map(|region| (region.end, true)).collect();
+        let mut starts: Vec<_> = regions
+            .iter()
+            .enumerate()
+            .map(|(index, region)| ((region.start, false), index))
+            .collect();
+        starts.sort_unstable();
+        let mut places: Vec<_> = starts.iter().map(|(start, _)| *start).collect();
+        places.extend(&ends);
+        places.sort_unstable();
+        places.dedup();
+        let mut starts = starts.into_iter().peekable();
+        let mut open = BinaryHeap::new();
+        let step = |place| {
+            while let Some((_, index)) = starts.next_if(|(start, _)| *start <= place) {
+                open.push(Reverse(index));
+            }
+            while let Some(Reverse(first)) = open.peek().copied() {
+                if ends.get(first).is_some_and(|end| *end > place) {
+                    return (place, Some(first));
+                }
+                _ = open.pop();
+            }
+            (place, None)
+        };
+        Self {
+            steps: places.into_iter().map(step).collect(),
+        }
+    }
+
+    fn at(&self, location: Location) -> Option<usize> {
+        let next = self
+            .steps
+            .partition_point(|(place, _)| *place <= (location, false));
+        self.steps.get(next.checked_sub(1)?)?.1
+    }
+}
+
 pub struct Commands<'a> {
-    pub written: Vec<Command<'a>>,
     expanded: Vec<Command<'a>>,
     regions: Vec<Region<'a>>,
+    first_regions: FirstRegions,
 }
 
 impl<'a> Commands<'a> {
     pub fn new(file: &File<'a>) -> Self {
-        let written = Command::all(file);
-        let expanded: Vec<_> = written.iter().flat_map(Command::expand).collect();
+        let expanded: Vec<_> = Command::all(file)
+            .iter()
+            .flat_map(Command::expand)
+            .collect();
         let regions = Region::of(expanded.iter());
         Self {
-            written,
             expanded,
+            first_regions: FirstRegions::of(&regions.iter().collect::<Vec<_>>()),
             regions,
         }
     }
 
     pub fn is_enabled(&self, identifiers: &[&str], location: Location) -> bool {
-        self.regions
-            .iter()
-            .find(|region| region.contains(location))
+        self.first_regions
+            .at(location)
+            .and_then(|index| self.regions.get(index))
             .is_none_or(|region| !region.disables(identifiers))
     }
 
@@ -245,6 +293,12 @@ impl<'a> Commands<'a> {
             .iter()
             .filter(|region| region.disables(&[SUPERFLUOUS_DISABLE_COMMAND]))
             .collect();
+        let disabling = FirstRegions::of(&disabling);
+        let mut places: Vec<_> = violations
+            .iter()
+            .map(|violation| violation.location)
+            .collect();
+        places.sort_unstable();
         let relevant = Region::of(self.expanded.iter().filter(|command| {
             command
                 .rules
@@ -254,12 +308,10 @@ impl<'a> Commands<'a> {
         let mut found = Vec::new();
         for (rule, region) in per_identifier(&relevant) {
             let is_ours = identifiers.contains(&rule);
-            let is_allowed = disabling
-                .iter()
-                .any(|disabling| disabling.contains(region.start));
-            let is_used = violations
-                .iter()
-                .any(|violation| region.contains(violation.location));
+            let is_allowed = disabling.at(region.start).is_some();
+            let is_used = places
+                .get(places.partition_point(|place| *place < region.start))
+                .is_some_and(|place| region.contains(*place));
             if is_ours && !is_allowed && !is_used {
                 found.push(Violation {
                     rule: SUPERFLUOUS_DISABLE_COMMAND.into(),
@@ -327,4 +379,70 @@ fn per_identifier<'a>(regions: &[Region<'a>]) -> Vec<(&'a str, Region<'a>)> {
             (rule, region)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write as _;
+
+    use super::{END, FirstRegions, Location, Region};
+    use crate::lint::tests::findings;
+
+    #[test]
+    fn many_commands_take_little_time() {
+        let text = |count| {
+            (0..count).fold(String::new(), |mut text, number| {
+                let (command, call) = if number % 2 == 0 {
+                    ("// swiftlint:disable:next force_cast", "")
+                } else {
+                    ("", " // swiftlint:disable:this force_cast")
+                };
+                writeln!(text, "{command}\nlet a{number} = b as! C{call}").unwrap();
+                text
+            })
+        };
+        crate::growth::in_a_straight_line("commands", 24_000, text, |text| {
+            assert!(findings("force_cast", "{}", text).is_empty());
+            let rules = "force_cast, superfluous_disable_command, blanket_disable_command";
+            let config = format!("only_rules: [{rules}]\n");
+            let config = crate::lint::Configuration::from_yaml(&config).unwrap();
+            let found = crate::lint::lint(std::path::Path::new("a.swift"), text, &config);
+            assert_eq!(found, Ok(Vec::new()));
+        });
+    }
+
+    #[test]
+    fn the_first_region_with_a_place_counts() {
+        let place = |line: usize, character: usize| Location {
+            line,
+            character: (character > 0).then_some(character),
+        };
+        let places: Vec<Location> = (0..7)
+            .flat_map(|line| (0..4).map(move |character| place(line, character)))
+            .chain([END])
+            .collect();
+        let mut seed = 7_usize;
+        let mut next = |limit: usize| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) % limit
+        };
+        for _ in 0..500 {
+            let count = next(6);
+            let regions: Vec<Region<'_>> = (0..count)
+                .map(|_| {
+                    let (one, other) = (places[next(29)], places[next(29)]);
+                    Region {
+                        start: one.min(other),
+                        end: one.max(other),
+                        disabled: rustc_hash::FxHashSet::default(),
+                    }
+                })
+                .collect();
+            let first = FirstRegions::of(&regions.iter().collect::<Vec<_>>());
+            for at in &places {
+                let expected = regions.iter().position(|region| region.contains(*at));
+                assert_eq!(first.at(*at), expected, "{at:?} {regions:?}");
+            }
+        }
+    }
 }
