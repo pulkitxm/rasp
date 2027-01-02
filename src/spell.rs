@@ -44,7 +44,7 @@ mod checker {
     use crate::diagnostic::{Diagnostic, Finding, Severity};
     use crate::engine::{self, IgnoreRules, Outcome, Request};
     use crate::keep::Scope;
-    use crate::skipped::Skipped;
+    use crate::skipped::{EXCLUDED_BY_SPELL, HOLDS_SPELLING_SETTINGS, LEFT_OUT_BY_TYPOS, Skipped};
     use crate::write::{Fix, Linked, update_linked};
 
     use super::RULE;
@@ -440,17 +440,20 @@ mod checker {
             Ok(())
         }
 
-        fn policy_in(&self, home: &Home, path: &Path) -> Option<Resolved<'_>> {
+        fn policy_in(&self, home: &Home, path: &Path) -> Result<Resolved<'_>, &'static str> {
             let Some((own, locales)) = self.own.get(home.key()) else {
                 return self.policy(path);
             };
             let explicit = self.starts.named.contains_key(path);
-            if own::is_a_config(path) || (!explicit && own.excludes(path)) {
-                return None;
+            if own::is_a_config(path) {
+                return Err(HOLDS_SPELLING_SETTINGS);
+            }
+            if !explicit && own.excludes(path) {
+                return Err(EXCLUDED_BY_SPELL);
             }
             let policy = own.policy(path);
             let locale = locales.of(policy.file_type);
-            Some(Resolved {
+            Ok(Resolved {
                 policy,
                 locale,
                 explicit,
@@ -484,16 +487,13 @@ mod checker {
             }
         }
 
-        fn policy(&self, path: &Path) -> Option<Resolved<'_>> {
-            let name = path.file_name()?;
-            if typos_cli::config::SUPPORTED_FILE_NAMES
-                .iter()
-                .any(|config| name == *config)
-            {
-                return None;
+        fn policy(&self, path: &Path) -> Result<Resolved<'_>, &'static str> {
+            let is_it = |config: &&str| path.file_name().is_some_and(|name| name == *config);
+            if typos_cli::config::SUPPORTED_FILE_NAMES.iter().any(is_it) {
+                return Err(HOLDS_SPELLING_SETTINGS);
             }
             if let Some(place) = self.starts.named.get(path) {
-                return Some(self.resolved(path, *place, true));
+                return Ok(self.resolved(path, *place, true));
             }
             let Some(start) = self
                 .starts
@@ -503,14 +503,17 @@ mod checker {
                 .filter(|start| path.starts_with(&start.dir))
                 .max_by_key(|start| start.dir.components().count())
             else {
-                return Some(Resolved {
+                return Ok(Resolved {
                     policy: Policy::new(),
                     locale: Locale::default(),
                     explicit: false,
                     config: 0,
                 });
             };
-            (!start.skips(path)).then(|| self.resolved(path, start.place, false))
+            if start.skips(path) {
+                return Err(LEFT_OUT_BY_TYPOS);
+            }
+            Ok(self.resolved(path, start.place, false))
         }
     }
 
@@ -746,12 +749,16 @@ mod checker {
                     found
                 };
                 from_root((|| {
-                    let Some(resolved) = speller
-                        .policy_in(home, path)
-                        .filter(|_| level != Severity::Off)
-                    else {
+                    if level == Severity::Off {
                         leave_out(crate::skipped::TURNED_OFF);
                         return Vec::new();
+                    }
+                    let resolved = match speller.policy_in(home, path) {
+                        Ok(resolved) => resolved,
+                        Err(reason) => {
+                            leave_out(reason);
+                            return Vec::new();
+                        }
                     };
                     let policy = &resolved.policy;
                     let shown = || home.shown(request.root, &rel);
@@ -829,6 +836,7 @@ mod checker {
                 let level = scope.plan.engine_level(RULE, &scope.group.home.rel(path));
                 let resolved = speller
                     .policy_in(&scope.group.home, path)
+                    .ok()
                     .filter(|_| level != Severity::Off);
                 resolved.is_some_and(|resolved| resolved.policy.check_files)
             })
@@ -968,7 +976,7 @@ mod checker {
 
     fn unread_kind(rel: &str, policy: &Policy<'_>) -> Option<&'static str> {
         if !policy.check_files {
-            return Some(engine::name_skip(rel).unwrap_or(crate::skipped::LEFT_OUT_BY_TYPOS));
+            return Some(engine::name_skip(rel).unwrap_or(LEFT_OUT_BY_TYPOS));
         }
         engine::is_encrypted(rel).then_some("encrypted")
     }
@@ -1123,7 +1131,7 @@ mod checker {
             for (name, expected) in locales {
                 let policy = speller.policy(&root.join(name));
                 let found = policy.map(|found| (format!("{:?}", found.locale), found.explicit));
-                assert_eq!(found, expected, "{name}");
+                assert_eq!(found.ok(), expected, "{name}");
             }
             let starts =
                 Starts::new(&root, &[root.join("a"), root.join("b/deep")], &tree(&root)).unwrap();
