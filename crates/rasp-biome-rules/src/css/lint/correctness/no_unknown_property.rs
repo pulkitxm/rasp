@@ -1,7 +1,9 @@
+use crate::css::utils::is_office_property;
 use biome_analyze::{
     Ast, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
 };
 use biome_console::markup;
+use biome_css_syntax::CssSupportsFeatureDeclaration;
 use biome_css_syntax::{
     AnyCssAtRule, AnyCssDashedIdentifier, AnyCssDeclarationName, CssContainerAtRule,
     CssFunctionAtRule, CssGenericProperty, CssLayerAtRule, CssMediaAtRule, CssScopeAtRule,
@@ -123,6 +125,15 @@ impl Rule for NoUnknownProperty {
             return None;
         }
 
+        let is_condition = node
+            .syntax()
+            .ancestors()
+            .skip(1)
+            .any(|ancestor| CssSupportsFeatureDeclaration::can_cast(ancestor.kind()));
+        if is_condition {
+            return None;
+        }
+
         let property_name = node.name().ok()?;
         let property_name_token = declaration_name_value_token(&property_name)?;
         let nested_name = match node
@@ -158,6 +169,7 @@ impl Rule for NoUnknownProperty {
             && property_name_lower != "composes"
             && !is_known_properties(&property_name_lower)
             && !vendor_prefixed(&property_name_lower)
+            && !is_office_property(&property_name_lower)
             && !should_ignore(&property_name_lower, ctx.options())
         {
             return Some(NoUnknownPropertyState {
