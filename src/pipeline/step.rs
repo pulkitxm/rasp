@@ -223,7 +223,7 @@ fn above(
     };
     let mut found = Vec::new();
     for dir in folders_above(node, loaded) {
-        found.extend(cache::files_in(dir)?);
+        found.extend(loaded.around.files_in(dir)?.iter().cloned());
     }
     Ok(found
         .into_iter()
@@ -309,11 +309,14 @@ fn named_by_settings(
     loaded: &Loaded,
     files: &[String],
 ) -> Result<Vec<(String, PathBuf)>> {
-    let mut settings: Vec<PathBuf> = files.iter().map(|file| node.dir.join(file)).collect();
+    let own = files.iter().map(|file| node.dir.join(file)).collect();
+    let named = around::named_by_settings(own).into_iter();
+    let mut named: BTreeSet<PathBuf> = named.collect();
     for folder in folders_above(node, loaded) {
-        settings.extend(cache::files_in(folder)?);
+        let above = loaded.around.named_in_settings_of(folder)?;
+        named.extend(above.iter().cloned());
     }
-    Ok(around::named_by_settings(settings)
+    Ok(named
         .into_iter()
         .map(|path| (crate::engine::relative(&loaded.root, &path), path))
         .collect())
