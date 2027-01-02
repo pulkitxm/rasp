@@ -148,7 +148,7 @@ impl Rule for UseSimpleNumberKeys {
             WrongNumberLiteralName::WithUnderscore => {
                 "Number literal with underscore is not allowed here."
             }
-            WrongNumberLiteralName::Binary => "Binary number literal in is not allowed here.",
+            WrongNumberLiteralName::Binary => "Binary number literal is not allowed here.",
             WrongNumberLiteralName::Hexadecimal => {
                 "Hexadecimal number literal is not allowed here."
             }
@@ -170,6 +170,11 @@ impl Rule for UseSimpleNumberKeys {
         let mut mutation = ctx.root().begin();
         let token = literal.token().ok()?;
         let token_text = token.text_trimmed().to_string();
+        if token_text.ends_with('n')
+            && !literal.to_base_ten().is_some_and(|number| number <= LARGEST_EXACT)
+        {
+            return None;
+        }
 
         let message = match reason {
             WrongNumberLiteralName::Binary
@@ -194,6 +199,8 @@ impl Rule for UseSimpleNumberKeys {
         ))
     }
 }
+
+const LARGEST_EXACT: f64 = 9_007_199_254_740_991.0;
 
 pub struct NumberLiteralError;
 
@@ -255,6 +262,14 @@ impl TryFrom<AnyJsObjectMember> for NumberLiteral {
                         }
                     }
                     value.push(b as char);
+                }
+
+                if is_first_char_zero
+                    && is_second_char_a_letter.is_none()
+                    && !value.starts_with(|first: char| first.is_ascii_digit())
+                {
+                    is_first_char_zero = false;
+                    value.insert(0, '0');
                 }
 
                 if contains_dot {
