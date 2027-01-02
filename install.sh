@@ -88,8 +88,11 @@ if command -v sha256sum >/dev/null 2>&1; then
 else
   actual="$(shasum -a 256 "$tmp/$asset" | cut -d' ' -f1)"
 fi
-if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
-  fail "checksum mismatch for $asset"
+if [ -z "$expected" ]; then
+  fail "$base/SHA256SUMS has no checksum for $asset; a proxy or a login page may have answered instead of GitHub"
+fi
+if [ "$expected" != "$actual" ]; then
+  fail "checksum mismatch for $asset: the download is $actual, SHA256SUMS says $expected"
 fi
 
 tar -xJf "$tmp/$asset" -C "$tmp" rasp ||
