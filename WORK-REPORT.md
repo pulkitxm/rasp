@@ -2,9 +2,9 @@
 
 **Group three of 0.1.11, migrations: NOT taken over by this session (11:03 UTC).** READ-FIRST.md asks for it, with a push to `wip-group-three-migrations`. The brief of this session allows pushes to `no-lost-words-code` and its wip branch only, and changes only to the formatters of its languages. Please give it to another session. Nothing of it was started. READ-FIRST.md and FOR-THE-INTEGRATOR.md stay here untouched.
 
-Work in progress: the last runs with the repaired build are still missing.
+Work in progress: the run of all tests is still missing.
 
-Four faults were found in which `rasp fmt` loses text. All four are in the released 0.1.10. Each has a test that fails without the repair, one commit, and applies to `1d51d125d` without a conflict (tried with `git cherry-pick`, in this order). A fifth commit closes the gap in the check that let the Ruby fault through.
+Five faults were found in which `rasp fmt` loses text. All five are in the released 0.1.10. Each has a test that fails without the repair, one commit, and applies to `1d51d125d` without a conflict (tried with `git cherry-pick`, in this order). One more commit closes the gap in the check that let the Ruby fault through, and another one corrects that commit.
 
 ## What was wrong and what changed
 
@@ -60,7 +60,7 @@ The same files with the repairs:
 | Language | Files | Changed | Refused | Words lost |
 | --- | ---: | ---: | ---: | --- |
 | Java | 89,977 | 83,105 | 315, as before | none |
-| Go | 75,269 | 1,577 | 244 | none |
+| Go | 75,269 | 1,577 | 244 | none (this run was before the second repair of Go) |
 | PHP | 42,289 | 37,722 | 182, before 180 | none |
 | Ruby | 38,003 | 19,644 | 208 | none |
 
@@ -74,3 +74,23 @@ The folder had grown by a few files between the two runs of Go and Ruby. So both
 - Marks between every two tokens, one after the other, in samples of every syntax form: no language loses one apart from the Ruby fault. Each language ran with three sets of settings, among them narrow lines and the optional rules. A second set of samples holds the newest syntax of each language.
 - Two to four comments at once at random places: 1,000 to 1,500 files per language and seed, several seeds and settings, samples and real files. Two losses, the Ruby and the Go fault.
 - Comments with random content (HTML tags, Javadoc tags, lists, code blocks, tables, odd blanks): 1,000 to 1,500 files per language with the default settings. 21 Java files lost text, all through the Javadoc fault. With the repairs 4,500 files each of Java, Go, Ruby and PHP lose nothing.
+
+## Speed
+
+`scripts/bench.py count`, both programs built like in the job "No command gets slower": every command between -0.3% and +0.1%. The project of that script holds no Ruby, Go, Java or PHP, so `rasp fmt` was counted over 60 real files of each as well: Ruby -0.10%, Go 0.00%, Java -0.32%, PHP +0.11%.
+
+## Still open
+
+- Swift: a `/// note` in front of the `;` after an enum case is written twice. Text is added, none is lost.
+- Kotlin: some `when` entries on one line with comments between them end in an internal error. The file stays as it is.
+- Go: a `// +build` line that only differs in signs, such as `!linux` beside `//go:build linux`, is written anew from the `//go:build` line, as gofmt does. No word is lost.
+- C and C++: a closing note that holds only the name of a namespace, such as `// end namespace a` or a wrong name, is replaced by the right one, as clang-format does. A note with any other word stays.
+- Ruby: `rasp check --fix` runs more rules than `rasp fmt`, and its check does not compare comments. Only the rule in which the fault was found was repaired there.
+- Lua, Nix and Dockerfile are not formatted by rasp, so nothing was tested for them.
+
+## For the release notes
+
+- `rasp fmt` keeps text in Javadoc comments behind an unfinished `</p`, `</li`, `</dt` or `</dd`, and a `<p>` with attributes at the start of a comment.
+- `rasp fmt` and `rasp check --fix` keep a comment in the head of an endless Ruby method with a long first line.
+- `rasp fmt` keeps notes behind the `// +build` lines of Go files.
+- `rasp fmt` leaves PHP files with an empty group of imports as they are and says so.
