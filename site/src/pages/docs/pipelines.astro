@@ -911,9 +911,25 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     After a task with <code>setup = true</code>, rasp looks the programs up
     again, so a later task counts a program as it is after the installation. Put
     the installing task in the <code>deps</code> of the task that uses the
-    program, so that it always comes first. When every task that needs the
-    installing task is cached, rasp does not start it, so a newer version that
-    it would fetch is only noticed once one of them has to run again.
+    program, so that it always comes first.
+  </p>
+  <p>
+    A program that is missing and that a setup task in front names counts by
+    that setup task: by its command, its inputs, its variables, and the system,
+    the version of the system and the processor it runs on. So a new machine of
+    the same kind uses the stored result, and when every task that needs the
+    installing task is cached, rasp does not start it. A program that is there
+    counts by what it contains. A result is stored in this way only when the
+    program is on the <code>PATH</code> after the setup task, and a setup task
+    that names a program and does not bring it is started on every new machine.
+  </p>
+  <p>
+    An installation that does not name a version, such as{" "}
+    <code>apt-get install -y ffmpeg</code>, would bring a newer version one day.
+    rasp does not see that: it uses the result of the older version until a task
+    that needs the program has to run again. Write the version into the script,
+    or into a variable that <code>pass_env</code> of the setup task lists, and a
+    new version runs both again.
   </p>
   <Alert>
     <p>

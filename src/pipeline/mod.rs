@@ -6,6 +6,7 @@ pub(crate) mod graph;
 pub(crate) mod init;
 mod machine;
 mod programs;
+mod provided;
 mod report;
 mod scene;
 pub(crate) mod secrets;
@@ -291,6 +292,14 @@ fn inputs_for(node: &Node) -> Option<Vec<String>> {
 #[derive(Debug)]
 struct Keys {
     keys: Vec<Option<String>>,
+    setups: provided::Setups,
+}
+
+impl Keys {
+    fn of(&self, index: usize) -> Option<&String> {
+        let key = self.keys.get(index)?.as_ref()?;
+        Some(self.setups.start(index).unwrap_or(key))
+    }
 }
 
 fn affected_base(graph: &Graph, loaded: &Loaded) -> Result<Option<String>> {
@@ -404,6 +413,23 @@ struct Keyring<'a> {
     secrets: &'a Secrets,
     cache: &'a Cache,
     base: Option<&'a String>,
+    starts: Option<&'a BTreeMap<usize, String>>,
+}
+
+impl<'a> Keyring<'a> {
+    fn start<'b>(self, index: usize) -> Option<&'b String>
+    where
+        'a: 'b,
+    {
+        self.starts?.get(&index)
+    }
+
+    fn stored(self, key: &str) -> Option<String> {
+        if self.starts.is_some() {
+            return provided::stored_behind(self.cache, &self.loaded.around, key);
+        }
+        self.cache.load(key).map(|_| key.to_owned())
+    }
 }
 
 fn shared_by_packages(graph: &Graph, node: &Node, hashes: &mut Hashes) -> Result<Option<String>> {
@@ -508,7 +534,7 @@ fn node_key(
     let dep_keys: Option<Vec<String>> = node
         .deps
         .iter()
-        .map(|dep| keys.get(*dep).cloned().flatten())
+        .map(|dep| ring.start(*dep).or(keys.get(*dep)?.as_ref()).cloned())
         .collect();
     let Some(dep_keys) = dep_keys else {
         return Ok(None);
@@ -568,7 +594,6 @@ fn usable_key(
     index: usize,
     keys: &[Option<String>],
     hashes: &mut Hashes,
-    cache: &Cache,
 ) -> Result<Option<String>> {
     let is_limited = ring.base.is_some()
         && ring
@@ -578,7 +603,7 @@ fn usable_key(
             .is_some_and(Node::follows_affected);
     if is_limited {
         let whole = node_key(Keyring { base: None, ..ring }, index, keys, hashes)?;
-        if whole.as_ref().is_some_and(|key| cache.load(key).is_some()) {
+        if whole.as_ref().is_some_and(|key| ring.stored(key).is_some()) {
             return Ok(whole);
         }
     }
@@ -595,6 +620,49 @@ fn without_unreadable(key: Result<Option<String>>) -> Result<(Option<String>, Op
     }
 }
 
+fn start_key(
+    ring: Keyring<'_>,
+    setups: &provided::Setups,
+    index: usize,
+    find: impl FnOnce(Keyring<'_>) -> Result<Option<String>>,
+) -> Result<Option<String>> {
+    let around = &ring.loaded.around;
+    let node = ring.graph.nodes.get(index);
+    let Some(before) = node.and_then(|node| setups.before(index, node)) else {
+        return Ok(None);
+    };
+    let ring = Keyring {
+        starts: Some(setups.starts()),
+        ..ring
+    };
+    let (key, _) = around.at(provided::Moment::before(before), || find(ring));
+    without_unreadable(key).map(|(key, _)| key)
+}
+
+fn learn(
+    ring: Keyring<'_>,
+    setups: &mut provided::Setups,
+    index: usize,
+    keys: &[Option<String>],
+    hashes: &mut Hashes,
+) -> Result<()> {
+    if let Some(node) = ring.graph.nodes.get(index).filter(|node| node.spec.setup) {
+        let key = keys.get(index).and_then(Option::as_ref);
+        let is_current = key.is_some_and(|key| setup::is_current(ring.cache, node, key));
+        if !setups.settle(index, is_current) {
+            let wanted = Hashed::of(node).filter(|_| node.spec.inputs.is_some());
+            let content = wanted.and_then(|wanted| hashes.get(&wanted).cloned());
+            let files = content.as_ref().map_or(&[][..], |known| &known.files);
+            setups.learn(index, node, files);
+        }
+    }
+    let start = start_key(ring, setups, index, |ring| {
+        usable_key(ring, index, keys, hashes)
+    })?;
+    setups.note_start(index, start);
+    Ok(())
+}
+
 fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache) -> Result<Keys> {
     let base = affected_base(graph, loaded)?;
     let ring = Keyring {
@@ -603,20 +671,23 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache
         secrets,
         cache,
         base: base.as_ref(),
+        starts: None,
     };
     let mut hashes = Hashes::new();
     let mut keys: Vec<Option<String>> = vec![None; graph.nodes.len()];
+    let mut setups = provided::Setups::of(graph);
     crate::tools::forget_sql_folders();
     for level in &graph.levels {
         for index in level {
-            let key = usable_key(ring, *index, &keys, &mut hashes, cache);
+            let key = usable_key(ring, *index, &keys, &mut hashes);
             let (key, _) = without_unreadable(key)?;
             if let Some(slot) = keys.get_mut(*index) {
                 *slot = key;
             }
+            learn(ring, &mut setups, *index, &keys, &mut hashes)?;
         }
     }
-    Ok(Keys { keys })
+    Ok(Keys { keys, setups })
 }
 
 fn relative_dir(root: &Path, dir: &Path) -> String {
@@ -628,14 +699,27 @@ fn relative_dir(root: &Path, dir: &Path) -> String {
     }
 }
 
-fn planned(graph: &Graph, keys: &Keys, cache: &Cache, index: usize) -> &'static str {
+fn is_stored(keys: &Keys, loaded: &Loaded, cache: &Cache, index: usize, key: &str) -> bool {
+    keys.setups.start(index).map_or_else(
+        || cache.load(key).is_some(),
+        |start| provided::stored_behind(cache, &loaded.around, start).is_some(),
+    )
+}
+
+fn planned(
+    graph: &Graph,
+    keys: &Keys,
+    loaded: &Loaded,
+    cache: &Cache,
+    index: usize,
+) -> &'static str {
     if graph.nodes.get(index).is_some_and(|node| node.spec.setup) {
         let mut users = graph
             .nodes
             .iter()
             .enumerate()
             .filter(|(_, node)| node.deps.contains(&index))
-            .map(|(user, _)| planned(graph, keys, cache, user) == "cached")
+            .map(|(user, _)| planned(graph, keys, loaded, cache, user) == "cached")
             .peekable();
         if users.peek().is_some() && users.all(|is_cached| is_cached) {
             return "cached";
@@ -648,7 +732,7 @@ fn planned(graph: &Graph, keys: &Keys, cache: &Cache, index: usize) -> &'static 
                 if node.spec.setup {
                     setup::is_current(cache, node, &key)
                 } else {
-                    cache.load(&key).is_some()
+                    is_stored(keys, loaded, cache, index, &key)
                 }
             }) =>
         {
@@ -677,7 +761,7 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
     let cache = Cache::new(&loaded.root);
     let secrets = secrets_or_none(&graph, &loaded);
     let keys = compute_keys(&graph, &loaded, &secrets, &cache)?;
-    let status = |index: usize| planned(&graph, &keys, &cache, index);
+    let status = |index: usize| planned(&graph, &keys, &loaded, &cache, index);
     let mut out = std::io::stdout().lock();
     if args.json {
         let nodes: Vec<_> = graph
@@ -701,7 +785,7 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
                     "envFile": node.spec.env_file,
                     "needsEnv": node.spec.needs_env,
                     "serves": node.spec.serves,
-                    "key": keys.keys.get(index).cloned().flatten(),
+                    "key": keys.of(index),
                     "status": status(index),
                 })
             })
@@ -896,6 +980,7 @@ struct Scheduler<'a> {
     use_cache: bool,
     force: bool,
     printer: Printer,
+    setups: provided::Setups,
     keys: Vec<Option<String>>,
     hashes: Hashes,
     unread: BTreeMap<usize, String>,
@@ -1006,8 +1091,89 @@ impl Scheduler<'_> {
         for index in wanted {
             let key = self.key(index)?;
             self.remember(index, key);
+            self.learn(index)?;
         }
         Ok(())
+    }
+
+    fn learn(&mut self, index: usize) -> Result<()> {
+        let ring = Keyring {
+            graph: self.graph,
+            loaded: self.loaded,
+            secrets: self.secrets,
+            cache: &self.cache,
+            base: self.base.as_ref(),
+            starts: None,
+        };
+        learn(ring, &mut self.setups, index, &self.keys, &mut self.hashes)
+    }
+
+    fn own_start(&mut self, index: usize, base: Option<&String>) -> Result<Option<String>> {
+        let ring = Keyring {
+            graph: self.graph,
+            loaded: self.loaded,
+            secrets: self.secrets,
+            cache: &self.cache,
+            base,
+            starts: None,
+        };
+        let (keys, hashes) = (&self.keys, &mut self.hashes);
+        start_key(ring, &self.setups, index, |ring| {
+            node_key(ring, index, keys, hashes)
+        })
+    }
+
+    fn begin_setup(&mut self, index: usize, node: &Node) -> Result<()> {
+        let around = &self.loaded.around;
+        let before: Option<provided::Before> = self.setups.before(index, node);
+        let (_, counted) = self.counting(index, before)?;
+        self.setups.begin(around, self.graph, index, &counted);
+        Ok(())
+    }
+
+    fn counting(
+        &mut self,
+        index: usize,
+        before: Option<provided::Before>,
+    ) -> Result<(Option<String>, programs::Tools)> {
+        let around = &self.loaded.around;
+        let (key, counted) = around.at(provided::Moment::counting(before), || self.own_key(index));
+        Ok((key?, counted))
+    }
+
+    fn is_read_by_a_running_task(&self, index: usize) -> bool {
+        self.graph.nodes.iter().enumerate().any(|(user, node)| {
+            self.started.get(user).is_some_and(|started| *started)
+                && self.outcomes.get(user).is_some_and(Option::is_none)
+                && node.deps.contains(&index)
+        })
+    }
+
+    fn follow_the_installed(&mut self, index: usize) {
+        let graph = self.graph;
+        let deps = graph.nodes.get(index).map_or_default(|node| &*node.deps);
+        for dep in self.with_deps(deps, |dep| self.is_setup(dep)) {
+            let is_done = self.outcomes.get(dep).is_some_and(Option::is_some);
+            let node = graph.nodes.get(dep).filter(|_| is_done);
+            let Some(node) = node.filter(|_| self.setups.start(dep).is_some()) else {
+                continue;
+            };
+            if self.is_read_by_a_running_task(dep) {
+                continue;
+            }
+            let end = if node.spec.setup {
+                let before = self.keys.get(dep).cloned().flatten();
+                let end = before.and_then(|before| self.key_after(dep, node, Some(&before)).0);
+                self.setups.note_what_it_lacks(dep, node);
+                end
+            } else {
+                let end = self.setups.end(dep, node);
+                end.cloned()
+            };
+            if end.is_some() {
+                self.remember(dep, end);
+            }
+        }
     }
 
     fn key(&mut self, index: usize) -> Result<Option<String>> {
@@ -1017,8 +1183,9 @@ impl Scheduler<'_> {
             secrets: self.secrets,
             cache: &self.cache,
             base: self.base.as_ref(),
+            starts: None,
         };
-        let key = usable_key(ring, index, &self.keys, &mut self.hashes, &self.cache);
+        let key = usable_key(ring, index, &self.keys, &mut self.hashes);
         without_unreadable(key).map(|(key, why)| {
             if let Some(why) = why {
                 drop(self.unread.insert(index, why));
@@ -1038,6 +1205,7 @@ impl Scheduler<'_> {
             secrets: self.secrets,
             cache: &self.cache,
             base,
+            starts: None,
         };
         let key = node_key(ring, index, &self.keys, &mut self.hashes);
         without_unreadable(key).map(|(key, _)| key)
@@ -1126,19 +1294,133 @@ impl Scheduler<'_> {
         drop(self.made.insert(index, outputs.collect()));
     }
 
-    fn keys_to_drop(&mut self, index: usize) -> Vec<String> {
-        if !self.use_cache {
-            for next in self.with_deps(&[index], |dep| dep != index) {
-                if next != index && self.keys.get(next).is_none_or(Option::is_none) {
-                    let key = self.key(next).ok().flatten();
-                    self.remember(next, key);
-                }
+    fn find_the_keys_before(&mut self, index: usize) {
+        for next in self.with_deps(&[index], |dep| dep != index) {
+            if next != index && self.keys.get(next).is_none_or(Option::is_none) {
+                let key = self.key(next).ok().flatten();
+                self.remember(next, key);
+                let start = self.own_start(next, self.base.clone().as_ref());
+                self.setups.note_start(next, start.ok().flatten());
             }
         }
+    }
+
+    fn keys_to_drop(&mut self, index: usize) -> Vec<String> {
+        if !self.use_cache {
+            self.find_the_keys_before(index);
+        }
+        let base = self.base.clone();
         let started_with = self.keys.get(index).cloned().flatten();
         let own = self.own_key(index).ok().flatten();
         let whole = self.key_with(index, None).ok().flatten();
-        [started_with, own, whole].into_iter().flatten().collect()
+        let start = self.own_start(index, base.as_ref()).ok().flatten();
+        let whole_start = self.own_start(index, None).ok().flatten();
+        [started_with, own, whole, start, whole_start]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    fn finish_up_to_date(
+        &mut self,
+        out: &mut dyn std::io::Write,
+        index: usize,
+        node: &Node,
+    ) -> Result<()> {
+        let outcome = Outcome {
+            status: Status::Cached,
+            reason: Some(UP_TO_DATE.to_owned()),
+            ..Self::skipped(node, None)
+        };
+        self.setups.note_what_it_lacks(index, node);
+        self.finish(out, index, outcome)
+    }
+
+    fn prepare_setup(&mut self, index: usize, node: &Node) -> Result<bool> {
+        programs::forget();
+        if !self.use_cache {
+            self.find_the_keys_before(index);
+        }
+        let key = self.key(index)?;
+        self.remember(index, key.clone());
+        self.learn(index)?;
+        let is_current = self.use_cache
+            && !self.force
+            && key.is_some_and(|key| setup::is_current(&self.cache, node, &key));
+        if !is_current {
+            self.begin_setup(index, node)?;
+        }
+        if !self.use_cache {
+            self.remember(index, None);
+        }
+        Ok(is_current)
+    }
+
+    fn reuse(
+        &mut self,
+        out: &mut dyn std::io::Write,
+        index: usize,
+        node: &Node,
+        waits: bool,
+    ) -> Result<bool> {
+        self.follow_the_installed(index);
+        let key = self.key(index)?;
+        self.remember(index, key.clone());
+        self.learn(index)?;
+        self.setups.note_what_it_lacks(index, node);
+        let around = &self.loaded.around;
+        let start = self.setups.start(index).cloned();
+        let may_be_without = start.is_none() || !waits && self.setups.lacks(index);
+        let start = start.filter(|_| !self.setups.tried_in_vain(index, node));
+        let led = start.as_ref();
+        let led = led.and_then(|start| provided::stored_behind(&self.cache, around, start));
+        let start = start.filter(|_| led.is_some());
+        let Some(found) = led.or_else(|| key.filter(|_| may_be_without)) else {
+            return Ok(false);
+        };
+        let Some(outcome) = self.cached(index, node, &found, out)? else {
+            return Ok(false);
+        };
+        if let Some(start) = start {
+            self.remember(index, Some(start));
+            self.setups.note_end(index, found);
+            self.setups.lacks_nothing(index);
+        }
+        self.finish(out, index, outcome)?;
+        Ok(true)
+    }
+
+    fn key_after(
+        &mut self,
+        index: usize,
+        node: &Node,
+        before: Option<&String>,
+    ) -> (Option<String>, programs::Tools) {
+        let start = self.setups.start(index).cloned();
+        let has_a_start = start.is_some();
+        if node.spec.setup {
+            let base = self.base.clone();
+            let now = self.own_start(index, base.as_ref()).ok().flatten();
+            let key = self.own_key(index).ok().flatten();
+            let is_the_same = now.as_ref().or(key.as_ref()) == start.as_ref().or(before);
+            self.setups.note_start(index, now);
+            return (key.filter(|_| is_the_same), programs::Tools::new());
+        }
+        let found = if has_a_start {
+            self.counting(index, None).ok()
+        } else {
+            let key = self.own_key(index).ok();
+            key.map(|key| (key, programs::Tools::new()))
+        };
+        let (key, tools) = found.unwrap_or_default();
+        (key.filter(|key| Some(key) == before), tools)
+    }
+
+    fn keep_lead(&self, index: usize, node: &Node, end: (&programs::Tools, &str)) -> Result<()> {
+        let around = &self.loaded.around;
+        self.setups
+            .lead(around, index, node, end)
+            .map_or(Ok(()), |(start, lead)| self.cache.keep_lead(&start, &lead))
     }
 
     fn warn(&self, out: &mut dyn std::io::Write, text: &str) -> Result<()> {
@@ -1327,37 +1609,16 @@ impl Scheduler<'_> {
                 self.demand(&undemanded);
                 return Ok(Next::Demanded);
             }
-            if self.use_cache {
-                let key = self.key(index)?;
-                self.remember(index, key.clone());
-                if !self.force
-                    && let Some(key) = &key
-                    && setup::is_current(&self.cache, node, key)
-                {
-                    let outcome = Outcome {
-                        status: Status::Cached,
-                        reason: Some(UP_TO_DATE.to_owned()),
-                        ..Self::skipped(node, None)
-                    };
-                    self.finish(out, index, outcome)?;
-                    return Ok(Next::Done);
-                }
+            if self.prepare_setup(index, node)? {
+                self.finish_up_to_date(out, index, node)?;
+                return Ok(Next::Done);
             }
             setup::forget(&self.cache, node);
         } else {
-            let key = if self.use_cache {
-                self.key(index)?
-            } else {
-                None
-            };
-            self.remember(index, key.clone());
             if !node.spec.outputs.is_empty() {
                 self.files = Files::Changed;
             }
-            if let Some(key) = &key
-                && let Some(outcome) = self.cached(index, node, key, out)?
-            {
-                self.finish(out, index, outcome)?;
+            if self.use_cache && self.reuse(out, index, node, !undemanded.is_empty())? {
                 return Ok(Next::Done);
             }
             if !undemanded.is_empty() {
@@ -1367,6 +1628,8 @@ impl Scheduler<'_> {
             if self.use_cache {
                 let key = self.own_key(index)?;
                 self.remember(index, key);
+                let start = self.own_start(index, self.base.clone().as_ref())?;
+                self.setups.note_start(index, start);
             }
         }
         if let Some(slot) = self.started.get_mut(index) {
@@ -1390,6 +1653,8 @@ impl Scheduler<'_> {
         };
         if node.spec.setup {
             programs::forget();
+        } else {
+            programs::forget_the_changed();
         }
         if let Err(error) = &message.result
             && let Some(why) = refusal(error)
@@ -1413,15 +1678,17 @@ impl Scheduler<'_> {
         });
         let before = self.keys.get(message.index).cloned().flatten();
         let is_done = finished.success && finished.background == exec::Background::Quiet;
-        let after = if is_done && before.is_some() {
-            self.own_key(message.index).ok().flatten()
+        let (after, tools) = if is_done && before.is_some() {
+            self.key_after(message.index, node, before.as_ref())
         } else {
-            None
+            (None, programs::Tools::new())
         };
         let doubt = self.doubt(message.index, &finished.passing);
         let after = after.filter(|_| doubt.is_none());
-        if finished.success && after != before {
+        self.setups.note_what_it_lacks(message.index, node);
+        if finished.success && after.is_none() && before.is_some() {
             self.remember(message.index, None);
+            self.setups.note_start(message.index, None);
             if is_done {
                 self.warn(
                     out,
@@ -1436,9 +1703,9 @@ impl Scheduler<'_> {
         if finished.success
             && !finished.waits
             && finished.failed.is_empty()
-            && after == before
             && let Some(key) = after
         {
+            self.remember(message.index, Some(key.clone()));
             let mut record = Record {
                 key,
                 id: node.id.clone(),
@@ -1454,7 +1721,9 @@ impl Scheduler<'_> {
             let stored = if node.spec.setup {
                 setup::remember(&self.cache, node, &record.key)
             } else {
-                self.cache.store(node, &mut record)
+                self.cache
+                    .store(node, &mut record)
+                    .and_then(|()| self.keep_lead(message.index, node, (&tools, &record.key)))
             };
             self.note_outputs(message.index, node, &record);
             if let Err(error) = stored {
@@ -1711,6 +1980,7 @@ pub(crate) fn execute(
             detail,
             grouped: crate::variables::is_on("GITHUB_ACTIONS"),
         },
+        setups: provided::Setups::of(graph).start_every(options.force || options.no_cache),
         keys: vec![None; graph.nodes.len()],
         hashes: Hashes::new(),
         unread: BTreeMap::new(),

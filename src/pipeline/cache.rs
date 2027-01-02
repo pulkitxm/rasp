@@ -940,6 +940,17 @@ impl Cache {
         serde_json::from_str(&text).ok()
     }
 
+    pub(super) fn lead(&self, start: &str) -> Option<super::provided::Lead> {
+        let text = crate::cache::read_shared(&self.record_path(start)).ok()?;
+        serde_json::from_str(&text).ok()
+    }
+
+    pub(super) fn keep_lead(&self, start: &str, lead: &super::provided::Lead) -> Result<()> {
+        let dir = self.dir.join("runs");
+        crate::cache::write_shared(&dir, &self.record_path(start), &serde_json::to_vec(lead)?)
+            .map(drop)
+    }
+
     pub(super) fn named(&self, hash: &str) -> Option<Named> {
         let text = crate::cache::read_shared(&self.dir.join(NAMED).join(hash)).ok()?;
         serde_json::from_str(&text).ok()

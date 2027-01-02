@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context as _, Result};
 use rayon::prelude::*;
@@ -11,6 +11,8 @@ use twox_hash::XxHash3_128;
 use super::Hashed;
 use super::cache::{Cache, Content, Found};
 use super::config::Step;
+use super::programs::Tools;
+use super::provided::Moment;
 use crate::cache::{FileState, ResultCache};
 use crate::output::hex;
 
@@ -90,6 +92,7 @@ pub(super) struct Around {
     cache: PathBuf,
     tools: Option<Mutex<KeptTools>>,
     seen: Mutex<Seen>,
+    moment: Mutex<Moment>,
 }
 
 impl Around {
@@ -109,11 +112,26 @@ impl Around {
             cache,
             tools,
             seen: Mutex::default(),
+            moment: Mutex::default(),
         }
     }
 
     fn seen<T>(&self, look: impl FnOnce(&mut Seen) -> T) -> T {
         look(&mut self.seen.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn moment(&self) -> MutexGuard<'_, Moment> {
+        self.moment.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn at<T>(&self, moment: Moment, look: impl FnOnce() -> T) -> (T, Tools) {
+        *self.moment() = moment;
+        let found = look();
+        (found, std::mem::take(&mut *self.moment()).counted())
+    }
+
+    pub(super) fn at_this_moment(&self, found: Tools) -> Tools {
+        self.moment().see(found)
     }
 
     pub(super) fn starts_at(&self, folder: &Path) -> bool {

@@ -9,9 +9,10 @@ use super::around::Around;
 use super::machine::{JAVA_HOME, set};
 use super::started::Started;
 use crate::browsers;
+use crate::cache::{Mark, mark};
 
 pub(super) type Names = BTreeSet<String>;
-type Tools = BTreeMap<String, Arc<Tool>>;
+pub(super) type Tools = BTreeMap<String, Arc<Tool>>;
 
 const PROGRAMS: [&str; 67] = [
     "bun",
@@ -601,7 +602,9 @@ pub(super) const fn to_build_an_addon() -> [&'static str; 6] {
 #[derive(Debug, Default)]
 pub(super) struct Tool {
     pub(super) seen: Vec<u8>,
+    pub(super) is_there: bool,
     starts: Names,
+    files: Vec<(PathBuf, Mark)>,
 }
 
 type Found = Arc<OnceLock<Arc<Tool>>>;
@@ -616,6 +619,15 @@ static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
 
 pub(super) fn forget() {
     *KNOWN.lock().unwrap_or_else(PoisonError::into_inner) = None;
+}
+
+pub(super) fn forget_the_changed() {
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = known.as_mut() {
+        known
+            .tools
+            .retain(|_, place| !place.get().is_some_and(|tool| tool.has_changed()));
+    }
 }
 
 fn with_known<T>(look: impl FnOnce(&mut Known) -> T) -> T {
@@ -636,7 +648,7 @@ fn with_known<T>(look: impl FnOnce(&mut Known) -> T) -> T {
 pub(super) fn tools(around: &Around, mut next: Names) -> Tools {
     let mut all = Tools::new();
     while !next.is_empty() {
-        let found = look_up(around, &next);
+        let found = around.at_this_moment(look_up(around, &next));
         next = found
             .values()
             .flat_map(|tool| &tool.starts)
@@ -649,7 +661,7 @@ pub(super) fn tools(around: &Around, mut next: Names) -> Tools {
     all
 }
 
-fn look_up(around: &Around, names: &Names) -> Tools {
+pub(super) fn look_up(around: &Around, names: &Names) -> Tools {
     let (folders, places) = with_known(|known| {
         let places = names.iter().map(|name| {
             let place = known.tools.entry(name.clone()).or_default();
@@ -668,6 +680,24 @@ fn look_up(around: &Around, names: &Names) -> Tools {
     } else {
         places.into_iter().map(look).collect()
     }
+}
+
+pub(super) fn missing(names: &Names) -> Names {
+    let is_there = |folders: &[PathBuf], name: &String| {
+        if name == BROWSERS {
+            let mut all = browsers::names();
+            return all.any(|name| !on_path(folders, name).is_empty())
+                || !browsers::places().is_empty();
+        }
+        !on_path(folders, name).is_empty()
+    };
+    with_known(|known| {
+        let missing = names.iter().filter(|name| {
+            let tool = known.tools.get(*name).and_then(|place| place.get());
+            !tool.map_or_else(|| is_there(&known.folders, name), |tool| tool.is_there)
+        });
+        missing.cloned().collect()
+    })
 }
 
 const AS_A_SHELL_LOOKS: &[&str] = if cfg!(windows) { &[".exe", ""] } else { &[""] };
@@ -723,12 +753,32 @@ pub(super) fn add_length(seen: &mut Vec<u8>, path: &Path) {
     );
 }
 
+fn started_by(name: &str) -> Names {
+    let starts = STARTS.iter().filter(|(starter, _)| *starter == name);
+    let started = starts.flat_map(|(_, started)| started.iter());
+    started.map(|name| (*name).to_owned()).collect()
+}
+
 impl Tool {
+    pub(super) fn to_come(name: &str, seen: Vec<u8>) -> Self {
+        Self {
+            seen,
+            starts: started_by(name),
+            ..Self::default()
+        }
+    }
+
+    fn has_changed(&self) -> bool {
+        let mut files = self.files.iter();
+        files.any(|(path, seen)| mark(path) != *seen)
+    }
+
     fn browsers(around: &Around, folders: &[PathBuf]) -> Self {
         let named = browsers::names().flat_map(|name| on_path(folders, name));
         let mut tool = Self::default();
         let mut seen = BTreeSet::new();
         for path in named.chain(browsers::places()) {
+            tool.is_there = true;
             let mut started = Started::default();
             started.add(around, &path);
             _ = seen.insert(started.seen);
@@ -754,11 +804,12 @@ impl Tool {
             return tool;
         };
         let real = dunce::canonicalize(path).unwrap_or_else(|_| path.clone());
+        tool.is_there = true;
+        let seen = |path: &PathBuf| (path.clone(), mark(path));
+        tool.files = paths.iter().map(seen).collect();
         tool.seen.extend(name.as_bytes());
         tool.seen.push(0);
-        let starts = STARTS.iter().filter(|(starter, _)| *starter == name);
-        let started = starts.flat_map(|(_, started)| started.iter());
-        tool.starts.extend(started.map(|name| (*name).to_owned()));
+        tool.starts.extend(started_by(name));
         if path.parent().is_some_and(|dir| dir.ends_with("Scripts")) {
             _ = tool.starts.insert("python".to_owned());
         }
