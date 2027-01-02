@@ -692,7 +692,8 @@ fn flake8_setting(
         "max-line-length" => match raw.int() {
             Some(width) => {
                 let formatter = writer.integer(&[], "line-length");
-                if has_black || formatter.is_some() {
+                let pycodestyle = writer.integer(&["lint", "pycodestyle"], "max-line-length");
+                if has_black || formatter.is_some() || pycodestyle.is_some() {
                     let formatter = formatter.unwrap_or(BLACK_WIDTH);
                     if width == formatter {
                         source.imported(format!("{shown} (the same as line-length)"));
