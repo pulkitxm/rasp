@@ -36,14 +36,14 @@ SIGNATURES = ["asc", "sig", "sign", "minisig", "p7s", "sigstore", "sigstore.json
 LARGEST = 2 << 20
 HEX = re.compile(
     rb"(?<![0-9A-Za-z])(?:[0-9a-f]{128}|[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})(?![0-9A-Za-z])",
-    re.I,
+    re.IGNORECASE,
 )
 BASE64 = re.compile(
     rb"(?<![0-9A-Za-z+/])(?:[0-9A-Za-z+/]{86}==|[0-9A-Za-z+/]{64}|[0-9A-Za-z+/]{43}=)(?![0-9A-Za-z+/=])"
 )
 SEALED = [
     re.compile(rb"ENC\[[A-Za-z0-9_-]+,[^\]\n]*\]"),
-    re.compile(rb"-----BEGIN ([A-Z0-9 ]+)-----.*?-----END \1-----", re.S),
+    re.compile(rb"-----BEGIN ([A-Z0-9 ]+)-----.*?-----END \1-----", re.DOTALL),
     re.compile(rb"\$ANSIBLE_VAULT;[^\n]*(?:\n[ \t]*[0-9a-f]{20,})+"),
 ]
 
@@ -118,17 +118,17 @@ LEXERS = {
     ".rake": ["ruby", str(HERE / "tokens.rb")],
     ".php": ["php", str(HERE / "tokens.php")],
     ".go": ["go-tokens"],
-    **dict.fromkeys(
-        [".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"],
-        ["node", "--stack-size=4000", str(HERE / "tokens.mjs")],
-    ),
+    **{
+        suffix: ["node", "--stack-size=4000", str(HERE / "tokens.mjs")]
+        for suffix in (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
+    },
 }
 
 
 RAW = r'R"(?P<tag>[^()\\\s]{0,16})\(.*?\)(?P=tag)"|b?r(?P<hashes>#+)".*?"(?P=hashes)|(?:@|\$@|@\$)"(?:[^"]|"")*"'
 TOKENS = re.compile(
     rf"""(?P<skip>//[^\n]*|/\*.*?\*/|[^\S\n]+)|{RAW}|\"\"\"(?:\\.|.)*?\"\"\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\\n])+'|\w+|.""",
-    re.S,
+    re.DOTALL,
 )
 SPACES = re.compile(r"\s+")
 C_LIKE = {
@@ -259,11 +259,11 @@ def data_change(suffix, before, after, step):
         return None
     try:
         old = reader(before)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
     try:
         return "data changed" if old != reader(after) else "same"
-    except Exception:
+    except Exception:  # noqa: BLE001
         return "no longer parses"
 
 

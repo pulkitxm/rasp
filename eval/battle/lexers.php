@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 ini_set('memory_limit', '1G');
 error_reporting(0);
 
@@ -9,7 +11,10 @@ const MODIFIERS = [T_PUBLIC, T_PRIVATE, T_PROTECTED, T_STATIC, T_FINAL, T_ABSTRA
 
 function words(array $tokens): array
 {
-    $kept = $comments = $imports = $modifiers = [];
+    $kept = [];
+    $comments = [];
+    $imports = [];
+    $modifiers = [];
     $depth = 0;
     $import = null;
     foreach ($tokens as $at => $token) {

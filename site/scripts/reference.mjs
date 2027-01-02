@@ -32,6 +32,10 @@ const styles = {
   36: "cyan",
 };
 
+const color = `${String.fromCharCode(27)}\\[([0-9;]*)m`;
+const eachColor = new RegExp(`(${color.replace(/[()]/g, "")})`);
+const onlyColor = new RegExp(`^${color}$`);
+
 function ansiToSegments(output) {
   return output
     .replace(/\n+$/, "")
@@ -39,8 +43,8 @@ function ansiToSegments(output) {
     .map((line) => {
       const segments = [];
       let active = [];
-      for (const part of line.split(/(\x1b\[[0-9;]*m)/)) {
-        const code = part.match(/^\x1b\[([0-9;]*)m$/);
+      for (const part of line.split(eachColor)) {
+        const code = part.match(onlyColor);
         if (code) {
           for (const value of code[1].split(";").map(Number)) {
             if (value === 0) active = [];

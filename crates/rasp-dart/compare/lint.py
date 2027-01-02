@@ -13,13 +13,14 @@ from format import configure
 
 def rules():
     source = pathlib.Path(__file__).parent.parent / "src/lint/rules.rs"
-    listed = re.search(r"RULES: &\[&str\] = &\[(.*?)\]", source.read_text(), re.S)
+    listed = re.search(r"RULES: &\[&str\] = &\[(.*?)\]", source.read_text(), re.DOTALL)
     return re.findall(r'"(\w+)"', listed[1])
 
 
 def dependencies(folder):
     imports = re.compile(
-        r"""^\s*(?:import|export|part)\s+['"](?:package:(\w+)/|(dart:ui))""", re.M
+        r"""^\s*(?:import|export|part)\s+['"](?:package:(\w+)/|(dart:ui))""",
+        re.MULTILINE,
     )
     found = set()
     for path in (folder / "lib").rglob("*.dart"):
@@ -35,7 +36,9 @@ def installed(corpus, packages):
         pubspec = corpus / package / "pubspec.yaml"
         if pubspec.is_file():
             name = re.search(
-                r"^name:\s*[\"']?(\w+)", pubspec.read_text(errors="replace"), re.M
+                r"^name:\s*[\"']?(\w+)",
+                pubspec.read_text(errors="replace"),
+                re.MULTILINE,
             )
             if name:
                 names[name[1]] = package
@@ -55,7 +58,7 @@ def prepare(corpus, packages, root, folders):
             corpus / package,
             root / package,
             symlinks=True,
-            ignore=lambda folder, names: [
+            ignore=lambda folder, names, package=package: [
                 name
                 for name in names
                 if name == "analysis_options.yaml"
@@ -79,6 +82,7 @@ def analyze(dart, folders):
         capture_output=True,
         text=True,
         timeout=3600,
+        check=False,
     )
     lines = [line for line in run.stdout.splitlines() if line.count("|") >= 7]
     if run.returncode not in (0, 1, 2, 3) or "crash" in run.stderr.lower():
@@ -106,7 +110,7 @@ def main():
     )
     options = parser.parse_args()
     version = subprocess.run(
-        [options.dart, "--version"], capture_output=True, text=True
+        [options.dart, "--version"], capture_output=True, text=True, check=False
     )
     if version.returncode:
         sys.exit("the comparison did not run: there is no Dart SDK")
@@ -141,7 +145,7 @@ def main():
     left_out = [result["units"] for result in known["results"] if "error" in result]
     for units in left_out:
         print(f"left out, dart analyze stopped: {' '.join(units)}")
-    compared = subprocess.run([options.compare, found]).returncode
+    compared = subprocess.run([options.compare, found], check=False).returncode
     sys.exit(compared or bool(left_out))
 
 

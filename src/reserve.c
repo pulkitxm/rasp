@@ -1,7 +1,7 @@
 #include <stdlib.h>
 #include <sys/resource.h>
 
-#define MORE_THAN_RESERVED ((rlim_t)16 << 30)
+#define MORE_THAN_RESERVED ((rlim_t)16 << 30U)
 
 __attribute__((constructor(100))) static void reserve_no_space(void) {
   struct rlimit limit;

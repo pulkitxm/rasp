@@ -12,7 +12,7 @@ WORDS = r"""
 a b.txt /tmp/x "b" 'q' $x "$x" ${x:-y} "${x%%.*}" `c` {a,b} {1..3} *.sh $((1+2)) "$'" $'a\'b'
 \$x a\ b --foo=bar -x "a\"b" x=y [a-z]* a#b 100% ${x[0]} "${x[@]}" ${x//a/b} "{a," ! "$" @(a|b)
 ~/x é ${x#'}'} : a:b $(%s) "$(%s)" <(%s) "${x:-$(%s)}"
-""".split()
+""".split()  # noqa: SIM905
 COMMANDS = (
     r"""
 sudo %s;cd %s;apt-get install -y %s;apt-get update;rm -rf %s;echo %s;curl %s;wget %s

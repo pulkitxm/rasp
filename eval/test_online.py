@@ -77,9 +77,9 @@ class PrepareTest(unittest.TestCase):
                     ran.append(
                         (" ".join(command[:3]), str(cwd.relative_to(path.parent)))
                     )
-                if command[:2] in (["gem", "env"], ["rustup", "toolchain"]):
-                    if command[2] in ("gempath", "list"):
-                        return "/system\n", None
+                is_listing = command[:2] in (["gem", "env"], ["rustup", "toolchain"])
+                if is_listing and command[2] in ("gempath", "list"):
+                    return "/system\n", None
                 if command[1] == "locate-project":
                     return f"{path / 'Cargo.toml'}\n", None
                 return None, "no network" if command[0] == "gem" else None
@@ -136,9 +136,11 @@ class PrepareTest(unittest.TestCase):
             self.assertFalse(alive.exists())
 
     def test_a_repo_cannot_use_more_than_its_time_to_download(self):
-        with mock.patch.object(online, "_deadline", 0):
-            with self.assertRaisesRegex(online.OutOfTime, "used up"):
-                online.attempt(["git"], Path(__file__).parent)
+        with (
+            mock.patch.object(online, "_deadline", 0),
+            self.assertRaisesRegex(online.OutOfTime, "used up"),
+        ):
+            online.attempt(["git"], Path(__file__).parent)
 
     def test_a_slow_first_build_neither_fails_a_repo_nor_uses_up_its_time(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -198,7 +200,7 @@ class PrepareTest(unittest.TestCase):
         for listed in ([None, "stable\n"], ["stable\n", None]):
             ran = []
 
-            def attempt(command, _, listed=listed):
+            def attempt(command, _, listed=listed, ran=ran):
                 if command[1:3] == ["toolchain", "list"]:
                     return listed.pop(0), "failed"
                 ran.append(command)
