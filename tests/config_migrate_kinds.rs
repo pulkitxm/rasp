@@ -404,3 +404,18 @@ fn a_parser_of_a_plugin_stops_no_other_option_of_prettier() {
         "{out}"
     );
 }
+
+#[test]
+fn a_default_of_isort_that_ruff_has_set_otherwise_is_named() {
+    let project =
+        "[tool.isort]\nprofile = \"black\"\n\n[tool.ruff.lint.isort]\nlength-sort = true\n";
+    let repo = Repo::new(&[("pyproject.toml", project)]);
+    let out = repo.migrate();
+    for said in [
+        "not imported lint.isort.length-sort = false (isort's default): pyproject.toml already sets it to true",
+        "left out split-on-trailing-comma = false (isort's default): ruff keeps an import that ends with a comma on several lines",
+        "kept [tool.isort] in pyproject.toml: 1 setting not imported",
+    ] {
+        assert!(out.contains(said), "{said} is missing:\n{out}");
+    }
+}
