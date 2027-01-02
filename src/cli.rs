@@ -2655,19 +2655,24 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
 
 const UNREADABLE_PYTHON: &str = "ruff/E902";
 
-fn note_unread_python(setup: &Setup, found: &[Diagnostic]) {
+fn note_unread_python(setup: &Setup, found: &[Diagnostic]) -> Vec<engine::ToolFailure> {
+    let mut failed = Vec::new();
     let is_quiet = setup.extras.rest.iter().any(|arg| is_quiet(arg));
     let is_shown = |diagnostic: &Diagnostic| !is_quiet || diagnostic.rule != UNREADABLE_PYTHON;
     for (path, reason) in python::unread() {
         let path = path.canonicalize().unwrap_or(path);
         let rel = engine::relative(&setup.root, &path);
-        if !found
+        let mut shown = found
             .iter()
-            .any(|diagnostic| diagnostic.path == rel && is_shown(diagnostic))
-        {
+            .filter(|diagnostic| diagnostic.path == rel && is_shown(diagnostic))
+            .peekable();
+        if shown.peek().is_none() {
             crate::skipped::unchecked(&path, &reason);
+        } else if shown.any(|diagnostic| diagnostic.rule == UNREADABLE_PYTHON) {
+            failed.push(unread_python(&path, &reason));
         }
     }
+    failed
 }
 
 fn add_unread(failed: &mut Vec<engine::ToolFailure>, code: u8) -> Result<u8> {
@@ -2681,18 +2686,11 @@ fn add_unread(failed: &mut Vec<engine::ToolFailure>, code: u8) -> Result<u8> {
     } else {
         2
     };
-    let is_named = |path: &Path| {
-        let name = crate::skipped::shown(path);
-        unread.iter().any(|failure| failure.message.contains(&name))
-    };
-    let python = python::unread();
-    let python = python.iter().filter(|(path, _)| !is_named(path));
-    failed.extend(python.map(unread_python));
     failed.extend(unread);
     Ok(code)
 }
 
-fn unread_python((path, reason): &(PathBuf, String)) -> engine::ToolFailure {
+fn unread_python(path: &Path, reason: &str) -> engine::ToolFailure {
     let message = format!("{} was not checked: {reason}", crate::skipped::shown(path));
     engine::ToolFailure {
         tool: "ruff".to_owned(),
@@ -2736,9 +2734,11 @@ fn show_lint(
         }
     };
     found.failed.extend(unreadable);
-    note_unread_python(setup, &found.diagnostics);
+    let unread = note_unread_python(setup, &found.diagnostics);
     setup.add_reported(&mut found.skipped);
+    let python_checked = python_checked.saturating_sub(unread.len());
     let files_checked = scan.checked(&setup.root, &found, python_checked, passed_over);
+    found.failed.extend(unread);
     let code = add_unread(&mut found.failed, code)?;
     found.failed.extend(crash::failures());
     let outcome = engine::Outcome {
@@ -2844,9 +2844,11 @@ fn lint_to_file(
         }
     };
     found.failed.extend(unreadable);
-    note_unread_python(setup, &found.diagnostics);
+    let unread = note_unread_python(setup, &found.diagnostics);
     setup.add_reported(&mut found.skipped);
+    let python_checked = python_checked.saturating_sub(unread.len());
     let files_checked = scan.checked(&setup.root, &found, python_checked, passed_over);
+    found.failed.extend(unread);
     let code = add_unread(&mut found.failed, code)?;
     found.failed.extend(crash::failures());
     let outcome = engine::Outcome {
