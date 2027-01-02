@@ -1142,3 +1142,15 @@ fn a_hidden_control_takes_no_focus() {
         &[("<button aria-hidden=\"true\">Tea</button>\n", "1:1")],
     );
 }
+
+#[test]
+fn an_attribute_in_capitals_is_the_same() {
+    nothing_found(
+        "html-duplicate-attributes",
+        &["<p class=\"a\" id=\"a\">Tea</p>\n"],
+    );
+    each_found(
+        "html-duplicate-attributes",
+        &[("<p class=\"a\" CLASS=\"b\">Tea</p>\n", "1:14")],
+    );
+}

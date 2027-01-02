@@ -6,7 +6,7 @@ use biome_diagnostics::Severity;
 use biome_html_syntax::{AnyHtmlAttribute, AnyVueDirective, HtmlAttributeList};
 use biome_rowan::{AstNodeList, TextRange, TokenText};
 use biome_rule_options::no_duplicate_attributes::NoDuplicateAttributesOptions;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 declare_lint_rule! {
     /// Disallow duplication of attributes.
@@ -76,7 +76,7 @@ impl Rule for NoDuplicateAttributes {
 
     fn run(ctx: &RuleContext<Self>) -> Self::Signals {
         let node = ctx.query();
-        let mut seen = HashSet::<(TokenText, TextRange)>::new();
+        let mut seen = HashMap::<String, TextRange>::new();
         let mut violations = Vec::new();
 
         for attribute in node.iter() {
@@ -84,14 +84,15 @@ impl Rule for NoDuplicateAttributes {
                 continue;
             };
 
-            if let Some((_, original_range)) = seen.iter().find(|(tt, _)| tt == &key.0) {
+            let (name, range) = key;
+            if let Some(original_range) = seen.get(&name.text().to_ascii_lowercase()) {
                 violations.push(State {
                     range: attribute.range(),
-                    name: key.0.clone(),
+                    name,
                     original_range: *original_range,
                 });
             } else {
-                seen.insert(key);
+                seen.insert(name.text().to_ascii_lowercase(), range);
             }
         }
 
