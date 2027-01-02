@@ -543,6 +543,9 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             .unwrap_or(config::KeyStyle::Camel),
         separator,
         function,
+        framework: catalog
+            .as_ref()
+            .and_then(|(path, kind, _)| discover::framework_of(*kind, &ctx.root, path)),
         writes: args.write,
     };
     let plan = extract::plan(&files, &existing, &options)?;

@@ -569,6 +569,11 @@ fn framework_for(kind: Kind, frameworks: &[&'static str]) -> Option<&'static str
     })
 }
 
+pub(crate) fn framework_of(kind: Kind, root: &Path, catalog: &Path) -> Option<&'static str> {
+    let catalog = normalize(catalog.strip_prefix(root).unwrap_or(catalog));
+    Frameworks::default().of_bundle(kind, root, &catalog)
+}
+
 #[derive(Default)]
 struct Frameworks {
     by_dir: BTreeMap<PathBuf, Vec<&'static str>>,

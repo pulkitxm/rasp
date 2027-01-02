@@ -57,6 +57,28 @@ pub(crate) struct Candidate {
     pub(crate) message: String,
     pub(crate) args: Vec<(String, String)>,
     pub(crate) attribute: Option<String>,
+    #[serde(skip)]
+    words: String,
+    #[serde(skip)]
+    trouble: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Form {
+    Icu,
+    I18next,
+    Vue,
+}
+
+impl Form {
+    fn of(framework: Option<&str>, syntax: Syntax) -> Self {
+        match framework {
+            Some("i18next") => Self::I18next,
+            Some("vue-i18n") => Self::Vue,
+            None if syntax == Syntax::Vue => Self::Vue,
+            _ => Self::Icu,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -64,7 +86,7 @@ pub(crate) struct Translator {
     start: u32,
     end: u32,
     namespace: String,
-    dynamic: bool,
+    why_by_hand: Option<&'static str>,
 }
 
 fn translator_at(translators: &[Translator], at: usize) -> Option<&Translator> {
@@ -100,8 +122,149 @@ pub(crate) fn syntax_of(path: &Path) -> Option<Syntax> {
     }
 }
 
+const OPEN: char = '\u{0}';
+const CLOSE: char = '\u{1}';
+const AMPERSAND: char = '\u{2}';
+
 fn collapse(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    text.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn named(name: &str, syntax: Syntax) -> Option<String> {
+    let known = match name {
+        "amp" => "&",
+        "lt" => "<",
+        "gt" => ">",
+        "quot" => "\"",
+        "apos" => "'",
+        "nbsp" => "\u{a0}",
+        _ => {
+            #[cfg(any(feature = "js", feature = "spell"))]
+            return markdown::decode_named(name, syntax != Syntax::Jsx);
+            #[cfg(not(any(feature = "js", feature = "spell")))]
+            return None;
+        }
+    };
+    Some(known.to_owned())
+}
+
+fn character(reference: &str, syntax: Syntax) -> Option<String> {
+    let Some(number) = reference.strip_prefix('#') else {
+        return named(reference, syntax);
+    };
+    let code = match number.strip_prefix(['x', 'X']) {
+        Some(digits) => u32::from_str_radix(digits, 16),
+        None => number.parse(),
+    };
+    char::from_u32(code.ok()?)
+        .filter(|found| *found > AMPERSAND)
+        .map(String::from)
+}
+
+fn without_references(text: &str, syntax: Syntax) -> (String, bool) {
+    let mut out = String::with_capacity(text.len());
+    let mut is_known = true;
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('&') {
+        out.push_str(before);
+        let name = after
+            .split_once(';')
+            .map(|(name, _)| name)
+            .filter(|name| !name.is_empty())
+            .filter(|name| name.chars().all(|c| c.is_ascii_alphanumeric() || c == '#'));
+        rest = after;
+        match name.map(|name| (name, character(name, syntax))) {
+            Some((name, Some(found))) => {
+                out.push_str(&found);
+                rest = after.get(name.len() + 1..).unwrap_or_default();
+            }
+            Some((_, None)) => {
+                is_known = false;
+                out.push('&');
+            }
+            None => out.push('&'),
+        }
+    }
+    out.push_str(rest);
+    (out, is_known)
+}
+
+fn icu(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut is_quoted = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let next = chars.peek().copied();
+        let is_special = matches!(c, '{' | '}')
+            || c == '<' && next.is_some_and(|next| next.is_alphabetic() || next == '/');
+        if is_special != is_quoted && (is_special || c != '\'') {
+            out.push('\'');
+            is_quoted = is_special;
+        }
+        match c {
+            OPEN => out.push('{'),
+            CLOSE => out.push('}'),
+            '\'' if is_quoted => out.push_str("''"),
+            '\'' if next
+                .is_some_and(|next| matches!(next, OPEN | '{' | '}' | '<' | '>' | '\'')) =>
+            {
+                out.push_str("''");
+            }
+            _ => out.push(c),
+        }
+    }
+    if is_quoted {
+        out.push('\'');
+    }
+    out
+}
+
+fn message_in(form: Form, text: &str) -> Result<String, &'static str> {
+    match form {
+        Form::Icu => Ok(icu(text)),
+        Form::I18next => {
+            let is_unclear = ["{{", "}}", "{\u{0}", "\u{1}}", "$t("]
+                .iter()
+                .any(|part| text.contains(part));
+            if is_unclear {
+                return Err("i18next reads more into its braces or `$t(` than the text says");
+            }
+            Ok(text.replace(OPEN, "{{").replace(CLOSE, "}}"))
+        }
+        Form::Vue => {
+            let mut out = String::with_capacity(text.len());
+            for c in text.chars() {
+                match c {
+                    OPEN => out.push('{'),
+                    CLOSE => out.push('}'),
+                    '{' | '}' | '@' | '|' => out.extend(["{'", c.encode_utf8(&mut [0; 4]), "'}"]),
+                    _ => out.push(c),
+                }
+            }
+            Ok(out)
+        }
+    }
+}
+
+fn jsx_text(raw: &str) -> String {
+    let lines: Vec<&str> = raw.lines().collect();
+    let last = lines.len().saturating_sub(1);
+    let ends_a_line = raw.ends_with('\n');
+    let kept = lines.iter().enumerate().map(|(at, line)| {
+        let line = if at == 0 {
+            line
+        } else {
+            line.trim_start_matches([' ', '\t'])
+        };
+        if at == last && !ends_a_line {
+            line
+        } else {
+            line.trim_end_matches([' ', '\t'])
+        }
+    });
+    kept.filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 pub(crate) fn translatable(text: &str, ignore: &[regex::Regex]) -> bool {
@@ -129,19 +292,22 @@ pub(crate) fn translatable(text: &str, ignore: &[regex::Regex]) -> bool {
 #[derive(Debug)]
 enum Piece {
     Text(usize, usize),
+    Literal(String, usize, usize),
     Arg(String, String, usize, usize),
 }
 
 fn arg_name(expression: &str) -> Option<String> {
     let expression = expression.trim();
-    let valid = !expression.is_empty()
-        && expression.split('.').all(|part| {
-            let mut chars = part.chars();
-            chars
-                .next()
-                .is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
-                && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
-        });
+    let valid = !matches!(
+        expression,
+        "children" | "props.children" | "this.props.children"
+    ) && expression.split('.').all(|part| {
+        let mut chars = part.chars();
+        chars
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
+            && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+    });
     valid.then(|| {
         expression
             .rsplit('.')
@@ -152,81 +318,116 @@ fn arg_name(expression: &str) -> Option<String> {
     })
 }
 
-fn finish_run(
-    source: &str,
-    run: &mut Vec<Piece>,
-    out: &mut Vec<Candidate>,
-    ignore: &[regex::Regex],
-) {
-    let pieces = std::mem::take(run);
-    let has_text = pieces.iter().any(|p| matches!(p, Piece::Text(s, e) if source.get(*s..*e).is_some_and(|t| translatable(t, ignore))));
-    if !has_text {
-        return;
-    }
-    let mut message = String::new();
-    let mut args: Vec<(String, String)> = Vec::new();
-    for piece in &pieces {
+#[derive(Clone, Copy)]
+struct Page<'s> {
+    source: &'s str,
+    syntax: Syntax,
+    form: Form,
+    attributes: &'s [String],
+    ignore: &'s [regex::Regex],
+}
+
+impl Page<'_> {
+    fn shown(&self, piece: &Piece) -> Option<String> {
         match piece {
-            Piece::Text(s, e) => message.push_str(source.get(*s..*e).unwrap_or("")),
-            Piece::Arg(name, expression, _, _) => {
-                let mut unique = name.clone();
-                let mut n = 2;
-                while args.iter().any(|(a, e)| *a == unique && e != expression) {
-                    unique = format!("{name}{n}");
-                    n += 1;
-                }
-                if !args.iter().any(|(a, _)| *a == unique) {
-                    args.push((unique.clone(), expression.clone()));
-                }
-                message.push('\u{0}');
-                message.push_str(&unique);
-                message.push('\u{1}');
+            Piece::Text(start, end) => {
+                let raw = self.source.get(*start..*end).unwrap_or_default();
+                Some(if self.syntax == Syntax::Jsx {
+                    jsx_text(raw)
+                } else {
+                    raw.to_owned()
+                })
             }
+            Piece::Literal(text, _, _) => Some(text.replace('&', "\u{2}")),
+            Piece::Arg(..) => None,
         }
     }
-    let message = collapse(&message)
-        .replace('\u{0}', "{")
-        .replace('\u{1}', "}");
-    let mut start = pieces.first().map_or(0, |p| match p {
-        Piece::Text(s, _) | Piece::Arg(_, _, s, _) => *s,
-    });
-    let mut end = pieces.last().map_or(0, |p| match p {
-        Piece::Text(_, e) | Piece::Arg(_, _, _, e) => *e,
-    });
-    while source
-        .get(start..end)
-        .is_some_and(|t| t.starts_with(char::is_whitespace))
-    {
-        start += source
-            .get(start..)
-            .and_then(|t| t.chars().next())
-            .map_or(1, char::len_utf8);
+
+    fn candidate(
+        &self,
+        place: std::ops::Range<usize>,
+        text: &str,
+        args: Vec<(String, String)>,
+        attribute: Option<String>,
+    ) -> Candidate {
+        let (text, is_known) = without_references(&collapse(text), self.syntax);
+        let text = text.replace(AMPERSAND, "&");
+        let trouble = (!is_known && self.syntax != Syntax::Jsx)
+            .then_some("rasp does not know one of its character references");
+        let (message, trouble) = match message_in(self.form, &text) {
+            Ok(message) => (message, trouble),
+            Err(why) => (text.replace(OPEN, "{").replace(CLOSE, "}"), Some(why)),
+        };
+        Candidate {
+            start: place.start,
+            end: place.end,
+            message,
+            args,
+            attribute,
+            words: text
+                .replace(['{', '}'], " ")
+                .replace(OPEN, "{")
+                .replace(CLOSE, "}"),
+            trouble,
+        }
     }
-    while source
-        .get(start..end)
-        .is_some_and(|t| t.ends_with(char::is_whitespace))
-    {
-        end -= source
-            .get(..end)
-            .and_then(|t| t.chars().next_back())
-            .map_or(1, char::len_utf8);
+
+    fn finish_run(&self, run: &mut Vec<Piece>, out: &mut Vec<Candidate>) {
+        let mut pieces = std::mem::take(run);
+        let is_text = |piece: &Piece| {
+            self.shown(piece)
+                .is_some_and(|text| translatable(&text, self.ignore))
+        };
+        if !pieces.iter().any(is_text) {
+            return;
+        }
+        let is_space = |piece: &Piece| {
+            self.shown(piece)
+                .is_some_and(|text| text.trim_ascii().is_empty())
+        };
+        while pieces.pop_if(|piece| is_space(piece)).is_some() {}
+        let first = pieces.iter().position(|piece| !is_space(piece));
+        let pieces = pieces.get(first.unwrap_or_default()..).unwrap_or_default();
+        let mut message = String::new();
+        let mut args: Vec<(String, String)> = Vec::new();
+        for piece in pieces {
+            let Piece::Arg(name, expression, _, _) = piece else {
+                message.push_str(&self.shown(piece).unwrap_or_default());
+                continue;
+            };
+            let mut unique = name.clone();
+            let mut n = 2;
+            while args.iter().any(|(a, e)| *a == unique && e != expression) {
+                unique = format!("{name}{n}");
+                n += 1;
+            }
+            if !args.iter().any(|(a, _)| *a == unique) {
+                args.push((unique.clone(), expression.clone()));
+            }
+            message.push(OPEN);
+            message.push_str(&unique);
+            message.push(CLOSE);
+        }
+        let mut start = pieces.first().map_or(0, |p| match p {
+            Piece::Text(s, _) | Piece::Literal(_, s, _) | Piece::Arg(_, _, s, _) => *s,
+        });
+        let mut end = pieces.last().map_or(0, |p| match p {
+            Piece::Text(_, e) | Piece::Literal(_, _, e) | Piece::Arg(_, _, _, e) => *e,
+        });
+        let text = self.source.get(start..end).unwrap_or_default();
+        start += text.len() - text.trim_ascii_start().len();
+        end -= text.len() - text.trim_ascii_end().len();
+        out.push(self.candidate(start..end, &message, args, None));
     }
-    out.push(Candidate {
-        start,
-        end,
-        message,
-        args,
-        attribute: None,
-    });
 }
 
 #[cfg(feature = "js")]
 mod jsx {
     use oxc_allocator::Allocator;
     use oxc_ast::ast::{
-        ArrowFunctionExpression, BindingPattern, Function, JSXAttributeItem, JSXAttributeName,
-        JSXAttributeValue, JSXChild, JSXElement, JSXExpression, JSXFragment, PropertyKey,
-        VariableDeclarator,
+        Argument, ArrowFunctionExpression, BindingPattern, CallExpression, Expression, Function,
+        JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild, JSXElement, JSXExpression,
+        JSXFragment, PropertyKey, VariableDeclarator,
     };
     use oxc_ast_visit::{Visit, walk};
     use oxc_parser::Parser;
@@ -235,18 +436,17 @@ mod jsx {
 
     use crate::i18n::ast::{factory_call, namespace_of, why_too_deep};
 
-    use super::{Candidate, Piece, SKIPPED_ELEMENTS, finish_run, translatable};
+    use super::{Candidate, Page, Piece, SKIPPED_ELEMENTS, translatable};
 
     struct Collector<'s> {
-        source: &'s str,
-        attributes: &'s [String],
-        ignore: &'s [regex::Regex],
+        page: Page<'s>,
         out: Vec<Candidate>,
     }
 
     impl Collector<'_> {
         fn slice(&self, span: oxc_span::Span) -> &str {
-            self.source
+            self.page
+                .source
                 .get(span.start as usize..span.end as usize)
                 .unwrap_or("")
         }
@@ -261,14 +461,20 @@ mod jsx {
                     )),
                     JSXChild::ExpressionContainer(container) => match &container.expression {
                         JSXExpression::StringLiteral(literal)
-                            if literal
+                            if let Some(text) = literal
                                 .value
                                 .as_str()
-                                .is_some_and(|v| v.chars().any(char::is_alphabetic)) =>
+                                .filter(|v| !v.chars().any(char::is_alphabetic)) =>
                         {
-                            finish_run(self.source, &mut run, &mut self.out, self.ignore);
+                            run.push(Piece::Literal(
+                                text.to_owned(),
+                                container.span.start as usize,
+                                container.span.end as usize,
+                            ));
                         }
-                        JSXExpression::StringLiteral(_) | JSXExpression::EmptyExpression(_) => {}
+                        JSXExpression::StringLiteral(_) | JSXExpression::EmptyExpression(_) => {
+                            self.page.finish_run(&mut run, &mut self.out);
+                        }
                         expression => {
                             let span = container.span;
                             let text = self.slice(expression.span()).to_owned();
@@ -280,17 +486,17 @@ mod jsx {
                                     span.end as usize,
                                 )),
                                 None => {
-                                    finish_run(self.source, &mut run, &mut self.out, self.ignore);
+                                    self.page.finish_run(&mut run, &mut self.out);
                                 }
                             }
                         }
                     },
                     JSXChild::Element(_) | JSXChild::Fragment(_) | JSXChild::Spread(_) => {
-                        finish_run(self.source, &mut run, &mut self.out, self.ignore);
+                        self.page.finish_run(&mut run, &mut self.out);
                     }
                 }
             }
-            finish_run(self.source, &mut run, &mut self.out, self.ignore);
+            self.page.finish_run(&mut run, &mut self.out);
         }
     }
 
@@ -308,20 +514,18 @@ mod jsx {
                     JSXAttributeName::Identifier(id) => id.name.to_string(),
                     JSXAttributeName::NamespacedName(_) => continue,
                 };
-                if !self.attributes.contains(&attr_name) {
+                if !self.page.attributes.contains(&attr_name) {
                     continue;
                 }
                 if let Some(JSXAttributeValue::StringLiteral(literal)) = &attribute.value
                     && let Some(value) = literal.value.as_str()
-                    && translatable(value, self.ignore)
+                    && translatable(value, self.page.ignore)
                 {
-                    self.out.push(Candidate {
-                        start: literal.span.start as usize,
-                        end: literal.span.end as usize,
-                        message: super::collapse(value),
-                        args: Vec::new(),
-                        attribute: Some(attr_name),
-                    });
+                    let place = literal.span.start as usize..literal.span.end as usize;
+                    let found = self
+                        .page
+                        .candidate(place, value, Vec::new(), Some(attr_name));
+                    self.out.push(found);
                 }
             }
             self.children(&it.children);
@@ -371,11 +575,39 @@ mod jsx {
                         start,
                         end,
                         namespace,
-                        dynamic,
+                        why_by_hand: dynamic.then_some("is bound to a namespace built at runtime"),
                     });
                 }
             }
             walk::walk_variable_declarator(self, it);
+        }
+
+        fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
+            let is_over_items = matches!(
+                &it.callee,
+                Expression::StaticMemberExpression(member)
+                    if matches!(member.property.name.as_str(), "map" | "flatMap" | "forEach" | "filter")
+            );
+            let (params, span) = match it.arguments.first() {
+                Some(Argument::ArrowFunctionExpression(function)) => {
+                    (&function.params, function.span)
+                }
+                Some(Argument::FunctionExpression(function)) => (&function.params, function.span),
+                _ => return walk::walk_call_expression(self, it),
+            };
+            let names = params
+                .items
+                .iter()
+                .flat_map(|item| item.pattern.get_binding_identifiers());
+            if is_over_items && names.into_iter().any(|id| id.name == self.function) {
+                self.out.push(super::Translator {
+                    start: span.start,
+                    end: span.end,
+                    namespace: String::new(),
+                    why_by_hand: Some("is something else there"),
+                });
+            }
+            walk::walk_call_expression(self, it);
         }
     }
 
@@ -409,32 +641,23 @@ mod jsx {
 
     pub(super) fn collect(
         path: &std::path::Path,
-        source: &str,
-        attributes: &[String],
-        ignore: &[regex::Regex],
+        page: Page<'_>,
     ) -> anyhow::Result<Vec<Candidate>> {
-        crate::deadcode::with_room(source, || candidates(path, source, attributes, ignore))
+        crate::deadcode::with_room(page.source, || candidates(path, page))
     }
 
-    fn candidates(
-        path: &std::path::Path,
-        source: &str,
-        attributes: &[String],
-        ignore: &[regex::Regex],
-    ) -> anyhow::Result<Vec<Candidate>> {
+    fn candidates(path: &std::path::Path, page: Page<'_>) -> anyhow::Result<Vec<Candidate>> {
         let allocator = Allocator::default();
         let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
-        if let Some(reason) = why_too_deep(source, source_type) {
+        if let Some(reason) = why_too_deep(page.source, source_type) {
             anyhow::bail!("{} is {reason}", path.display());
         }
-        let parsed = Parser::new(&allocator, source, source_type).parse();
+        let parsed = Parser::new(&allocator, page.source, source_type).parse();
         if !parsed.diagnostics.is_empty() && parsed.program.body.is_empty() {
             anyhow::bail!("cannot parse {}", path.display());
         }
         let mut collector = Collector {
-            source,
-            attributes,
-            ignore,
+            page,
             out: Vec::new(),
         };
         collector.visit_program(&parsed.program);
@@ -454,15 +677,23 @@ mod jsx {
 
     pub(super) fn collect(
         path: &std::path::Path,
-        _: &str,
-        _: &[String],
-        _: &[regex::Regex],
+        _: super::Page<'_>,
     ) -> anyhow::Result<Vec<super::Candidate>> {
         anyhow::bail!(
             "{} needs the JS parser, which this build of rasp leaves out",
             path.display()
         )
     }
+}
+
+static LANGUAGE: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| super::message::pattern(r#"\slang\s*=\s*["']?([\w-]+)"#));
+
+fn language_of_template(source: &str) -> Option<&str> {
+    let open = source.find("<template")?;
+    let tag = source.get(open..tag_end(source, open, source.len()))?;
+    let language = LANGUAGE.captures(tag)?.get(1)?.as_str();
+    (language != "html").then_some(language)
 }
 
 fn template_region(source: &str, syntax: Syntax) -> Vec<(usize, usize)> {
@@ -514,12 +745,29 @@ fn template_region(source: &str, syntax: Syntax) -> Vec<(usize, usize)> {
     }
 }
 
-fn markup(
-    source: &str,
-    syntax: Syntax,
-    attributes: &[String],
-    ignore: &[regex::Regex],
-) -> Vec<Candidate> {
+fn expression_end(source: &str, start: usize, limit: usize) -> Option<usize> {
+    let mut quote: Option<char> = None;
+    let mut is_escaped = false;
+    let mut depth = 0_usize;
+    for (offset, c) in source.get(start..limit)?.char_indices() {
+        if quote.is_some() && (is_escaped || c == '\\') {
+            is_escaped = !is_escaped;
+            continue;
+        }
+        match (quote, c) {
+            (Some(open), c) if c == open => quote = None,
+            (None, '"' | '\'' | '`') => quote = Some(c),
+            (None, '{') => depth += 1,
+            (None, '}') if depth <= 1 => return Some(start + offset + 1),
+            (None, '}') => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn markup(page: Page<'_>) -> Vec<Candidate> {
+    let (source, syntax) = (page.source, page.syntax);
     let mut out = Vec::new();
     for (from, to) in template_region(source, syntax) {
         let mut at = from;
@@ -528,7 +776,7 @@ fn markup(
         while at < to {
             let rest = source.get(at..to).unwrap_or("");
             if rest.starts_with("<!--") {
-                finish_run(source, &mut run, &mut out, ignore);
+                page.finish_run(&mut run, &mut out);
                 at = rest.find("-->").map_or(to, |i| at + i + 3);
                 continue;
             }
@@ -537,7 +785,7 @@ fn markup(
                     r.starts_with(|c: char| c.is_alphabetic() || c == '/' || c == '!')
                 })
             {
-                finish_run(source, &mut run, &mut out, ignore);
+                page.finish_run(&mut run, &mut out);
                 let end = tag_end(source, at, to);
                 let tag = source.get(at..end).unwrap_or("");
                 let name: String = tag
@@ -546,17 +794,7 @@ fn markup(
                     .take_while(|c| c.is_alphanumeric() || *c == '-' || *c == ':' || *c == '.')
                     .collect();
                 if !tag.starts_with("</") {
-                    attributes_of(
-                        source,
-                        at,
-                        end,
-                        &Markup {
-                            syntax,
-                            attributes,
-                            ignore,
-                        },
-                        &mut out,
-                    );
+                    attributes_of(page, at, end, &mut out);
                     if SKIPPED_ELEMENTS.contains(&name.as_str()) && !tag.ends_with("/>") {
                         let close = format!("</{name}");
                         at = source
@@ -575,7 +813,12 @@ fn markup(
                 ("{", "}")
             };
             if rest.starts_with(open) {
-                let end = rest.find(close).map_or(to, |i| at + i + close.len());
+                let end = if syntax == Syntax::Vue {
+                    rest.find(close).map(|i| at + i + close.len())
+                } else {
+                    expression_end(source, at, to)
+                };
+                let end = end.unwrap_or(to);
                 let inner = source
                     .get(at + open.len()..end.saturating_sub(close.len()))
                     .unwrap_or("")
@@ -583,7 +826,7 @@ fn markup(
                 let block = syntax == Syntax::Svelte && inner.starts_with(['#', ':', '/', '@']);
                 match arg_name(inner).filter(|_| !block) {
                     Some(name) => run.push(Piece::Arg(name, inner.to_owned(), at, end)),
-                    None => finish_run(source, &mut run, &mut out, ignore),
+                    None => page.finish_run(&mut run, &mut out),
                 }
                 at = end;
                 continue;
@@ -594,7 +837,7 @@ fn markup(
             }
             at = next;
         }
-        finish_run(source, &mut run, &mut out, ignore);
+        page.finish_run(&mut run, &mut out);
     }
     out
 }
@@ -615,25 +858,17 @@ fn tag_end(source: &str, start: usize, limit: usize) -> usize {
     limit
 }
 
-struct Markup<'a> {
-    syntax: Syntax,
-    attributes: &'a [String],
-    ignore: &'a [regex::Regex],
-}
-
 static ATTRIBUTE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     super::message::pattern(r#"(?:^|\s)([:@]?[A-Za-z_][\w:.-]*)\s*=\s*("([^"]*)"|'([^']*)')"#)
 });
 
-fn attributes_of(
-    source: &str,
-    start: usize,
-    end: usize,
-    markup: &Markup<'_>,
-    out: &mut Vec<Candidate>,
-) {
-    let (syntax, attributes, ignore) = (markup.syntax, markup.attributes, markup.ignore);
-    let tag = source.get(start..end).unwrap_or("");
+fn attributes_of(page: Page<'_>, start: usize, end: usize, out: &mut Vec<Candidate>) {
+    let tag = page.source.get(start..end).unwrap_or("");
+    let tag = &if page.syntax == Syntax::Svelte {
+        without_expressions(tag)
+    } else {
+        tag.to_owned()
+    };
     let re = &*ATTRIBUTE;
     for captures in re.captures_iter(tag) {
         let (Some(name), Some(whole)) = (captures.get(1), captures.get(0)) else {
@@ -645,23 +880,49 @@ fn attributes_of(
             .map_or("", |m| m.as_str());
         if name.as_str().starts_with([':', '@'])
             || name.as_str().contains(':')
-            || !attributes.iter().any(|a| a == name.as_str())
+            || !page.attributes.iter().any(|a| a == name.as_str())
         {
             continue;
         }
-        if (syntax == Syntax::Svelte && value.contains('{')) || !translatable(value, ignore) {
+        if (page.syntax == Syntax::Svelte && value.contains('{'))
+            || !translatable(value, page.ignore)
+        {
             continue;
         }
         let attr_start =
             start + whole.start() + (whole.as_str().len() - whole.as_str().trim_start().len());
-        out.push(Candidate {
-            start: attr_start,
-            end: start + whole.end(),
-            message: collapse(value),
-            args: Vec::new(),
-            attribute: Some(name.as_str().to_owned()),
-        });
+        let name = name.as_str().to_owned();
+        out.push(page.candidate(
+            attr_start..start + whole.end(),
+            value,
+            Vec::new(),
+            Some(name),
+        ));
     }
+}
+
+fn without_expressions(tag: &str) -> String {
+    let mut out = String::with_capacity(tag.len());
+    let mut quote: Option<char> = None;
+    let mut at = 0;
+    while let Some(c) = tag.get(at..).and_then(|rest| rest.chars().next()) {
+        if quote.is_none()
+            && c == '{'
+            && let Some(end) = expression_end(tag, at, tag.len())
+        {
+            out.extend(std::iter::repeat_n('.', end - at));
+            at = end;
+            continue;
+        }
+        if quote == Some(c) {
+            quote = None;
+        } else if quote.is_none() && matches!(c, '"' | '\'') {
+            quote = Some(c);
+        }
+        out.push(c);
+        at += c.len_utf8();
+    }
+    out
 }
 
 pub(crate) fn collect(
@@ -669,11 +930,27 @@ pub(crate) fn collect(
     source: &str,
     attributes: &[String],
     ignore: &[regex::Regex],
+    framework: Option<&str>,
 ) -> Result<Vec<Candidate>> {
-    let mut found = match syntax_of(path) {
-        Some(Syntax::Jsx) => jsx::collect(path, source, attributes, ignore)?,
-        Some(syntax) => markup(source, syntax, attributes, ignore),
-        None => Vec::new(),
+    let Some(syntax) = syntax_of(path) else {
+        return Ok(Vec::new());
+    };
+    let page = Page {
+        source,
+        syntax,
+        form: Form::of(framework, syntax),
+        attributes,
+        ignore,
+    };
+    if syntax == Syntax::Vue
+        && let Some(language) = language_of_template(source)
+    {
+        bail!("its template is written in {language}, which rasp does not read");
+    }
+    let mut found = if syntax == Syntax::Jsx {
+        jsx::collect(path, page)?
+    } else {
+        markup(page)
     };
     found.sort_by_key(|c| c.start);
     Ok(found)
@@ -815,6 +1092,7 @@ pub(crate) struct Options<'a> {
     pub(crate) style: KeyStyle,
     pub(crate) separator: &'a str,
     pub(crate) function: Option<&'a str>,
+    pub(crate) framework: Option<&'static str>,
     pub(crate) writes: bool,
 }
 
@@ -843,13 +1121,18 @@ pub(crate) fn plan(
         };
         let source = read(path, rel)?;
         _ = digests.insert(path.clone(), crate::cache::content(source.as_bytes()));
-        let candidates = match collect(path, &source, &options.attributes, &options.ignore) {
+        let candidates = match collect(
+            path,
+            &source,
+            &options.attributes,
+            &options.ignore,
+            options.framework,
+        ) {
             Ok(c) => c,
-            Err(error) if syntax == Syntax::Jsx => {
+            Err(error) => {
                 unread.push(format!("{rel}: {error:#}"));
                 continue;
             }
-            Err(error) => return Err(error),
         };
         if options.writes
             && !candidates.is_empty()
@@ -866,11 +1149,21 @@ pub(crate) fn plan(
             Vec::new()
         };
         for candidate in candidates {
+            let line = super::formats::line_at(&source, candidate.start);
+            if let Some(why) = candidate.trouble {
+                by_hand.push(format!(
+                    "{rel}:{line}: {why}, so extract `{}` by hand",
+                    candidate.message
+                ));
+                continue;
+            }
             let namespace = match translator_at(&translators, candidate.start) {
-                Some(translator) if translator.dynamic => {
+                Some(Translator {
+                    why_by_hand: Some(why),
+                    ..
+                }) => {
                     by_hand.push(format!(
-                        "{rel}:{}: {function} is bound to a namespace built at runtime, so extract `{}` by hand",
-                        super::formats::line_at(&source, candidate.start),
+                        "{rel}:{line}: {function} {why}, so extract `{}` by hand",
                         candidate.message
                     ));
                     continue;
@@ -880,7 +1173,6 @@ pub(crate) fn plan(
                 }
                 _ => None,
             };
-            let line = super::formats::line_at(&source, candidate.start);
             let reusable = reusable_key(namespace.as_deref(), &by_text, &taken, &candidate.message);
             let (key, reused) = if let Some(key) = reusable {
                 (key, true)
@@ -888,7 +1180,7 @@ pub(crate) fn plan(
                 let prefix = namespace
                     .clone()
                     .unwrap_or_else(|| format!("{scope}{}", options.separator));
-                let base = prefix + &options.style.render(&words(&candidate.message));
+                let base = prefix + &options.style.render(&words(&candidate.words));
                 let key = match free_key(&taken, &base, options.separator, &candidate.message) {
                     Ok(key) => key,
                     Err(why) => {
@@ -1048,7 +1340,7 @@ mod tests {
     #[test]
     fn vue_and_svelte_templates() {
         let vue = "<template>\n  <div>\n    <h1>Welcome back, {{ user.name }}!</h1>\n    <input placeholder=\"Search docs\" :title=\"x\">\n    <code>npm i</code>\n    {{ count }}\n  </div>\n</template>\n<script>export default {}</script>";
-        let found = collect(Path::new("A.vue"), vue, &attrs(), &[]).unwrap();
+        let found = collect(Path::new("A.vue"), vue, &attrs(), &[], None).unwrap();
         let messages: Vec<_> = found.iter().map(|c| c.message.as_str()).collect();
         assert_eq!(
             messages,
@@ -1056,7 +1348,7 @@ mod tests {
             "{found:?}"
         );
         let svelte = "<script>let n = 1;</script>\n<p>You have {n} items</p>\n{#if n}<img alt=\"Logo\">{/if}";
-        let found = collect(Path::new("a.svelte"), svelte, &attrs(), &[]).unwrap();
+        let found = collect(Path::new("a.svelte"), svelte, &attrs(), &[], None).unwrap();
         let messages: Vec<_> = found.iter().map(|c| c.message.as_str()).collect();
         assert_eq!(messages, ["You have {n} items", "Logo"], "{found:?}");
     }
@@ -1065,7 +1357,7 @@ mod tests {
     #[test]
     fn jsx_text_runs_and_attributes() {
         let src = "export function Login({ user }) {\n  return <form>\n    <h1>Hello {user.name}, welcome</h1>\n    <input placeholder=\"Email address\" type=\"email\" />\n    <code>x</code>\n    <p>{count}</p>\n  </form>;\n}\n";
-        let found = collect(Path::new("Login.tsx"), src, &attrs(), &[]).unwrap();
+        let found = collect(Path::new("Login.tsx"), src, &attrs(), &[], None).unwrap();
         let messages: Vec<_> = found.iter().map(|c| c.message.as_str()).collect();
         assert_eq!(
             messages,
