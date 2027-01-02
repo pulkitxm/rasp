@@ -418,7 +418,7 @@ const guide: CommandGuide = {
           ],
         },
         "[`rasp config migrate`](/docs/commands/config/#how-it-works) names every rule of a `biome.json` that rasp does not have. Three groups of findings differ as well: rasp follows `eslint-disable` comments, which Biome does not read, seven rules [report less in rasp](/docs/commands/config/#how-it-works), and rasp adds the rules that oxlint has on by default.",
-        "Strict runs many more rules, so it takes longer: without a cache, `rasp lint` took 0.6 s instead of 0.2 s on hono and 6.5 s instead of 1.8 s on cal.diy, one of the largest projects we measured.",
+        "Strict runs many more rules, so it takes longer: without a cache, `rasp lint` took 0.5 s instead of 0.2 s on hono and 5 s instead of 1.6 s on cal.diy, one of the largest projects we measured.",
       ],
     },
     {
