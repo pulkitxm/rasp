@@ -1,6 +1,10 @@
+use biome_js_semantic::SemanticModel;
 use biome_js_syntax::{
-    AnyJsExpression, AnyJsFunctionBody, AnyJsName, JsCallExpression, JsStatementList,
+    AnyJsExpression, AnyJsFunctionBody, AnyJsName, JsCallExpression, JsFunctionDeclaration,
+    JsIdentifierExpression, JsReferenceIdentifier, JsStatementList, JsSyntaxToken,
+    JsVariableDeclarator,
 };
+use biome_rowan::AstNode;
 
 /// The lifecycle hooks recognised by Jest/Vitest/similar frameworks.
 ///
@@ -264,5 +268,43 @@ pub fn is_each_call(call: &JsCallExpression) -> Option<TestBlockKind> {
         Some(TestBlockKind::Describe)
     } else {
         Some(TestBlockKind::Test)
+    }
+}
+
+pub(crate) fn calls_an_own_function(callee: &AnyJsExpression, model: &SemanticModel) -> bool {
+    let AnyJsExpression::JsIdentifierExpression(identifier) = callee.clone().omit_parentheses()
+    else {
+        return false;
+    };
+    is_own_function(&identifier, model).unwrap_or(false)
+}
+
+fn is_own_function(identifier: &JsIdentifierExpression, model: &SemanticModel) -> Option<bool> {
+    let declaration = model.binding(&identifier.name().ok()?)?.syntax().parent()?;
+    if JsFunctionDeclaration::can_cast(declaration.kind()) {
+        return Some(true);
+    }
+    let value = JsVariableDeclarator::cast(declaration)?
+        .initializer()?
+        .expression()
+        .ok()?
+        .omit_parentheses();
+    Some(matches!(
+        value,
+        AnyJsExpression::JsArrowFunctionExpression(_) | AnyJsExpression::JsFunctionExpression(_)
+    ))
+}
+
+pub(crate) fn can_be_called(name: &str, instead_of: &JsSyntaxToken, model: &SemanticModel) -> bool {
+    let Some(identifier) = instead_of.parent().and_then(JsReferenceIdentifier::cast) else {
+        return true;
+    };
+    let replacement = model
+        .scope(identifier.syntax())
+        .ancestors()
+        .find_map(|scope| scope.get_binding(name));
+    match model.binding(&identifier) {
+        Some(_) => replacement.is_some(),
+        None => replacement.is_none_or(|binding| binding.is_imported()),
     }
 }
