@@ -117,6 +117,7 @@ pub(super) struct Setups {
     owed: BTreeMap<usize, BTreeSet<usize>>,
     running: BTreeSet<usize>,
     beside: BTreeMap<usize, BTreeSet<usize>>,
+    since: BTreeMap<usize, usize>,
     seen: BTreeMap<usize, Machines>,
     brought: Vec<(usize, Brought)>,
 }
@@ -176,9 +177,9 @@ impl Setups {
         owed.is_some_and(|owed| owed.contains(&setup))
     }
 
-    pub(super) fn users_of(&self, setup: usize) -> Vec<usize> {
+    pub(super) fn users_of(&self, task: usize) -> Vec<usize> {
         let all = self.in_front.iter().enumerate();
-        all.filter(|(_, in_front)| in_front.contains(&setup))
+        all.filter(|(index, in_front)| *index == task || in_front.contains(&task))
             .map(|(index, _)| index)
             .collect()
     }
@@ -192,10 +193,16 @@ impl Setups {
             .collect()
     }
 
-    pub(super) fn brought_by(&self, index: usize) -> Vec<&Brought> {
-        let brought = self.brought.iter();
+    fn is_setup(&self, index: usize) -> bool {
+        let in_front = self.in_front.get(index);
+        in_front.is_some_and(|all| all.contains(&index))
+    }
+
+    pub(super) fn brought_during(&self, index: usize) -> Vec<&Brought> {
+        let since = self.since.get(&index).copied().unwrap_or(usize::MAX);
+        let brought = self.brought.iter().skip(since);
         brought
-            .filter(|(setup, _)| *setup == index)
+            .filter(|(task, _)| *task == index || !self.is_setup(index))
             .map(|(_, brought)| brought)
             .collect()
     }
@@ -214,6 +221,7 @@ impl Setups {
         if let Some(seen) = seen {
             drop(self.beside.insert(index, self.running.clone()));
             drop(self.seen.insert(index, seen));
+            _ = self.since.insert(index, self.brought.len());
         }
         _ = self.running.insert(index);
     }
@@ -225,19 +233,32 @@ impl Setups {
 
     pub(super) fn compare(
         &mut self,
-        setup: usize,
+        graph: &Graph,
+        task: usize,
         before: &Machines,
         after: &Machines,
         beside: impl FnOnce() -> (bool, Vec<Option<Machine>>),
     ) {
         let mut brought = Brought::between(before, after);
+        let is_setup = self.is_setup(task);
         if !brought.is_empty() {
             let own: Vec<&Machine> = [before, after]
                 .iter()
-                .filter_map(|machines| machines.get(&setup))
+                .filter_map(|machines| machines.get(&task))
                 .collect();
             let (is_beside_a_setup, beside) = beside();
-            brought.take_what_is_certain(&own, is_beside_a_setup, &beside);
+            if is_setup {
+                brought.take_what_is_certain(&own, is_beside_a_setup, &beside);
+            } else if is_beside_a_setup {
+                _ = self.since.remove(&task);
+                return;
+            }
+        }
+        if !is_setup {
+            if brought.is_empty() {
+                return;
+            }
+            self.put_in_front_of_what_follows(graph, task);
         }
         for machine in self.seen.values_mut().flat_map(BTreeMap::values_mut) {
             for (name, (_, now)) in &brought.tools {
@@ -250,7 +271,22 @@ impl Setups {
             let at_home = brought.at_home.iter().map(as_listed);
             machine.at_home.extend(at_home);
         }
-        self.brought.push((setup, brought));
+        self.brought.push((task, brought));
+    }
+
+    fn put_in_front_of_what_follows(&mut self, graph: &Graph, task: usize) {
+        let mut reached = BTreeSet::from([task]);
+        for index in graph.levels.iter().flatten() {
+            let Some(node) = graph.nodes.get(*index) else {
+                continue;
+            };
+            if node.deps.iter().any(|dep| reached.contains(dep)) {
+                _ = reached.insert(*index);
+                if let Some(in_front) = self.in_front.get_mut(*index) {
+                    _ = in_front.insert(task);
+                }
+            }
+        }
     }
 }
 

@@ -1149,12 +1149,12 @@ impl Scheduler<'_> {
         early.filter(|_| self.setups.are_in_front_of(index))
     }
 
-    fn known_by_itself(&mut self, setup: usize, after: Option<&String>) -> Result<Option<String>> {
-        let before = self.keys.get(setup).cloned().flatten();
-        if !self.is_setup(setup) || after.is_none() || after == before.as_ref() {
+    fn known_by_itself(&mut self, index: usize, after: Option<&String>) -> Result<Option<String>> {
+        let before = self.keys.get(index).cloned().flatten();
+        if !self.setups.are_in_front_of(index) || after.is_none() || after == before.as_ref() {
             return Ok(None);
         }
-        let brought = self.setups.brought_by(setup);
+        let brought = self.setups.brought_during(index);
         let ring = Keyring {
             graph: self.graph,
             loaded: self.loaded,
@@ -1164,11 +1164,14 @@ impl Scheduler<'_> {
             brought: &brought,
             system: None,
         };
-        let key = node_key(ring, setup, &self.keys, &mut self.hashes);
+        let key = node_key(ring, index, &self.keys, &mut self.hashes);
         if key.ok().flatten() != before {
             return Ok(None);
         }
-        self.learn(setup, after.cloned(), own_key)?;
+        if !self.is_setup(index) {
+            return Ok(before);
+        }
+        self.learn(index, after.cloned(), own_key)?;
         Ok(after.cloned())
     }
 
@@ -1211,15 +1214,15 @@ impl Scheduler<'_> {
         look_at_the_machine(ring, node, &content, &upstream)
     }
 
-    fn machines_of_the_users(&mut self, setup: usize) -> Machines {
-        let users = self.setups.users_of(setup).into_iter();
+    fn machines_of_the_users(&mut self, task: usize) -> Machines {
+        let users = self.setups.users_of(task).into_iter();
         users
             .filter_map(|user| Some((user, self.machine(user)?)))
             .collect()
     }
 
     fn start(&mut self, index: usize, node: &Node) {
-        let is_tracked = node.spec.setup && Hashed::of(node).is_some();
+        let is_tracked = self.setups.are_in_front_of(index) && Hashed::of(node).is_some();
         let seen = is_tracked.then(|| self.machines_of_the_users(index));
         self.setups.start(index, seen);
     }
@@ -1231,7 +1234,7 @@ impl Scheduler<'_> {
         };
         let after = self.machines_of_the_users(index);
         let mut setups = std::mem::take(&mut self.setups);
-        setups.compare(index, &before, &after, || {
+        setups.compare(self.graph, index, &before, &after, || {
             let is_beside_a_setup = beside.iter().any(|other| self.is_setup(*other));
             let beside = beside.iter().map(|other| self.machine(*other));
             (is_beside_a_setup, beside.collect())
@@ -1628,17 +1631,19 @@ impl Scheduler<'_> {
         });
         let before = self.keys.get(message.index).cloned().flatten();
         let is_done = finished.success && finished.background == exec::Background::Quiet;
-        self.end(message.index, is_done);
         let after = if is_done && before.is_some() {
             self.own_key(message.index).ok().flatten()
         } else {
             None
         };
+        let may_have_brought = node.spec.setup || after != before;
+        self.end(message.index, is_done && may_have_brought);
         let doubt = self.doubt(message.index, &finished.passing);
         let after = after.filter(|_| doubt.is_none());
-        let before = self
-            .known_by_itself(message.index, after.as_ref())?
-            .or(before);
+        let (before, after) = match self.known_by_itself(message.index, after.as_ref())? {
+            Some(key) => (Some(key.clone()), Some(key)),
+            None => (before, after),
+        };
         if finished.success && after != before {
             self.remember(message.index, None);
             if is_done {

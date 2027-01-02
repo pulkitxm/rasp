@@ -463,6 +463,29 @@ fn a_program_that_another_task_brings_is_not_one_of_the_setup() {
 
 #[cfg(unix)]
 #[test]
+fn a_task_behind_a_setup_may_bring_a_program_itself() {
+    let config = "[tasks.tools]\nsetup = true\ninputs = [\"tools.sh\"]\nrun = \"sh tools.sh\"\n\n[tasks.own]\ndeps = [\"tools\"]\ninputs = [\"own.sh\"]\nrun = \"sh own.sh\"\n\n[tasks.beside]\ndeps = [\"tools\"]\ninputs = [\"beside.sh\"]\nrun = \"sh beside.sh\"\n\n[tasks.last]\ndeps = [\"own\", \"beside\"]\ninputs = [\"last.sh\"]\nrun = \"sh last.sh\"\n";
+    let own = format!("{INSTALL}deno --version\n");
+    let files = [
+        ("rasp.toml", config),
+        ("tools.sh", "echo nothing\n"),
+        ("own.sh", own.as_str()),
+        ("beside.sh", "sleep 0.5\ndeno --version || true\n"),
+        ("last.sh", "deno --version\n"),
+    ];
+    let all = ["tools", "own", "beside", "last"];
+    let first = Machine::new(&files);
+    first.run("last").all_ran(&all);
+    let second = Machine::with_the_cache_of(&first, &files);
+    second.run("last").all_cached(&all);
+    assert_eq!(second.installs(), 0);
+    let other = Machine::with_the_cache_of(&first, &files);
+    other.install("deno", "2");
+    other.run("last").all_ran(&["own", "beside", "last"]);
+}
+
+#[cfg(unix)]
+#[test]
 fn setups_side_by_side_know_what_they_bring() {
     let config = "[tasks.one]\nsetup = true\ninputs = [\"one.sh\"]\nrun = \"sh one.sh\"\n\n[tasks.two]\nsetup = true\ninputs = [\"two.sh\"]\nrun = \"sh two.sh\"\n\n[tasks.check]\ndeps = [\"one\", \"two\"]\ninputs = [\"check.sh\"]\nrun = \"sh check.sh\"\n";
     let one = format!("sleep 1\n{INSTALL}");

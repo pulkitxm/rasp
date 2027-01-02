@@ -32,7 +32,7 @@ Not reused, on purpose:
 
 ## Tests
 
-tests/pipeline_setups.rs is new, with 16 tests on Unix and one on Windows. Every run in it is compared with rasp plan just before it. With the program of 0.1.10 13 of the first 15 fail; the two that pass guard what must stay as it is.
+tests/pipeline_setups.rs is new, with 16 tests on Unix and one on Windows. Every run in it is compared with rasp plan just before it. With the program of 0.1.10 14 of the 16 fail; the two that pass guard what must stay as it is.
 
 * the four runs on one machine; store on A, missing on B with the cache kept: reused, and the setup task is not started
 * a changed install script or variable runs both again; another version that is already there on B runs again
