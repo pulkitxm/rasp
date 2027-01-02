@@ -2640,3 +2640,81 @@ fn a_fix_is_taken_back_when_clippy_stops_checking_its_crate() {
     );
     assert_ne!(report.code, Some(0), "{}", report.stderr);
 }
+
+fn sums_of(project: &Project) -> Vec<String> {
+    let report = project.lint_paths(&["."], &[]);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    report.rules
+}
+
+#[test]
+fn clippy_settings_that_come_after_the_first_run_are_read() {
+    let sum = "pub fn sum(a: u8, b: u8, c: u8) -> u8 {\n    a + b + c\n}\n";
+    let project = Project::of(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n".to_owned(),
+        ),
+        ("a/Cargo.toml", package("a", "")),
+        ("a/build.rs", "fn main() {}\n".to_owned()),
+        ("a/src/lib.rs", sum.to_owned()),
+        ("b/Cargo.toml", package("b", "")),
+        ("b/src/lib.rs", sum.to_owned()),
+    ]);
+    let write = |name: &str, most: u8| {
+        let text = format!("too-many-arguments-threshold = {most}\n");
+        std::fs::write(project.root().join(name), text).unwrap();
+    };
+    let remove = |name: &str| std::fs::remove_file(project.root().join(name)).unwrap();
+    let in_a = "a/src/lib.rs:1 clippy/too_many_arguments";
+    let in_b = "b/src/lib.rs:1 clippy/too_many_arguments";
+    assert_eq!(sums_of(&project), [""; 0]);
+    write("clippy.toml", 2);
+    assert_eq!(sums_of(&project), [in_a, in_b]);
+    assert_eq!(sums_of(&project), [in_a, in_b]);
+    write("a/.clippy.toml", 5);
+    assert_eq!(sums_of(&project), [in_b]);
+    write("clippy.toml", 4);
+    assert_eq!(sums_of(&project), [""; 0]);
+    remove("a/.clippy.toml");
+    write("clippy.toml", 2);
+    assert_eq!(sums_of(&project), [in_a, in_b]);
+    remove("clippy.toml");
+    assert_eq!(sums_of(&project), [""; 0]);
+    std::fs::write(project.root().join(".clippy.toml"), "no-such-setting = 1\n").unwrap();
+    let broken = project.lint_paths(&["."], &[]);
+    assert_eq!(broken.rules, [".clippy.toml:1 rustc/rustc"]);
+    assert_eq!(broken.code, Some(2), "{:?}", broken.failed);
+}
+
+#[cfg(unix)]
+#[test]
+fn clippy_runs_once_when_its_settings_are_known() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let project = Project::of(&[
+        ("Cargo.toml", package("a", "")),
+        ("build.rs", "fn main() {}\n".to_owned()),
+        (
+            "clippy.toml",
+            "too-many-arguments-threshold = 2\n".to_owned(),
+        ),
+        ("src/lib.rs", "pub fn f() {}\n".to_owned()),
+        ("src/main.rs", "fn main() {}\n".to_owned()),
+        ("tests/t.rs", "#[test]\nfn t() {}\n".to_owned()),
+    ]);
+    let log = project.dir.path().join("log");
+    let cargo = project.dir.path().join("cargo");
+    let text = format!(
+        "#!/bin/sh\necho \"$1\" >> '{}'\nexec cargo \"$@\"\n",
+        log.display()
+    );
+    std::fs::write(&cargo, text).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for _ in 0..2 {
+        let report = project.lint(&[("RASP_CARGO", &cargo)]);
+        assert_eq!(report.code, Some(0), "{:?} {}", report.rules, report.stderr);
+    }
+    let log = std::fs::read_to_string(log).unwrap();
+    assert_eq!(log.matches("clippy").count(), 2, "{log}");
+}

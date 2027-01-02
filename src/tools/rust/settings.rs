@@ -1,5 +1,8 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+
+use super::compiled::{dep_infos, sources};
+use super::{Event, Workspace};
 
 pub(super) struct Config {
     folder: PathBuf,
@@ -51,6 +54,50 @@ pub(super) fn target(configs: &[Config]) -> Option<String> {
         .ok()
         .or_else(|| configs.iter().find_map(from_config))
         .filter(|target| !target.is_empty() && target != "host-tuple")
+}
+
+fn of_clippy(root: &Path, package: &Path) -> Option<PathBuf> {
+    let chosen = std::env::var_os("CLIPPY_CONF_DIR").map(PathBuf::from);
+    let start = chosen.map_or_else(|| package.to_path_buf(), |dir| root.join(dir));
+    super::canonical(&start)
+        .ancestors()
+        .flat_map(|dir| [".clippy.toml", "clippy.toml"].map(|name| dir.join(name)))
+        .find(|path| path.is_file())
+}
+
+pub(super) fn missed_by_clippy(workspace: &Workspace, stdout: &str) -> bool {
+    let chosen: BTreeMap<&str, PathBuf> = workspace
+        .packages
+        .iter()
+        .filter_map(|package| {
+            let folder = package.manifest_path.parent()?;
+            Some((
+                &*package.id,
+                super::canonical(&of_clippy(&workspace.root, folder)?),
+            ))
+        })
+        .collect();
+    if chosen.is_empty() {
+        return false;
+    }
+    let is_unread = |list: &Path, settings: &PathBuf| {
+        let list = rasp_write::own_text(list).unwrap_or_default();
+        let read: Vec<PathBuf> = sources(&list).collect();
+        let lists_settings = read.iter().any(|file| file.ends_with("Cargo.toml"));
+        let mut read = read.iter().map(|file| workspace.root.join(file));
+        lists_settings && !read.any(|file| super::canonical(&file) == *settings)
+    };
+    stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Event>(line).ok())
+        .filter(|event| event.reason == "compiler-artifact")
+        .any(|event| {
+            let Some(settings) = chosen.get(&*event.package_id) else {
+                return false;
+            };
+            let mut lists = event.filenames.iter().flat_map(|file| dep_infos(file));
+            lists.any(|list| is_unread(&list, settings))
+        })
 }
 
 fn flags(value: Option<&toml::Value>) -> Vec<String> {
