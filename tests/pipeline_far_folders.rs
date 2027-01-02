@@ -736,6 +736,50 @@ fn a_change_in_what_a_tsconfig_names_runs_the_task_again() {
     all_count(TYPESCRIPT);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_change_in_a_tsconfig_that_is_extended_by_the_name_of_its_package_runs_the_task_again() {
+    for (name, extends, far) in [
+        ("a file", "@repo/tsconfig/base.json", "base.json"),
+        ("no ending", "@repo/tsconfig/base", "base.json"),
+        ("only the package", "@repo/tsconfig", "tsconfig.json"),
+        ("exports", "@repo/tsconfig/strict", "settings/strict.json"),
+        (
+            "one of two",
+            "@repo/tsconfig/base.json\", \"./own.json",
+            "base.json",
+        ),
+        ("twice", "@repo/tsconfig/first.json", "second.json"),
+    ] {
+        let dir = project(&[
+            ("rasp.toml", IN_APPS),
+            (".gitignore", "node_modules\n"),
+            (
+                "apps/app/tsconfig.json",
+                &format!("{{\n  // shared\n  \"extends\": [\"{extends}\"],\n}}\n"),
+            ),
+            ("packages/tsconfig/first.json", r#"{"extends":"./second"}"#),
+            (&format!("packages/tsconfig/{far}"), "{}"),
+            ("packages/tea/tsconfig.json", "{}"),
+        ]);
+        let root = dir.path().join("shop");
+        std::fs::create_dir_all(root.join("node_modules/@repo")).unwrap();
+        let link = root.join("node_modules/@repo/tsconfig");
+        std::os::unix::fs::symlink("../../packages/tsconfig", link).unwrap();
+        assert!(!is_cached(&root), "{name}");
+        assert!(is_cached(&root), "{name}");
+        write(
+            &root,
+            &format!("packages/tsconfig/{far}"),
+            r#"{"compilerOptions":{"strict":true}}"#,
+        );
+        assert!(!is_cached(&root), "{name}");
+        assert!(is_cached(&root), "{name}");
+        write(&root, "packages/tea/tsconfig.json", "{ }");
+        assert!(is_cached(&root), "{name}");
+    }
+}
+
 const OTHERS: &[Case] = &[
     Case {
         name: "composer path",

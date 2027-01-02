@@ -4,8 +4,8 @@ use std::path::Path;
 use serde_json::Value as Json;
 use serde_yaml_ng::Value as Yaml;
 
-use super::Mentions;
 use super::code::{self, Language, Marks};
+use super::{Mentions, Way};
 
 const SWIFT: Language = Language {
     comment: "//",
@@ -185,7 +185,21 @@ pub(super) fn format_of(path: &str) -> Option<Format> {
     ends.next().map(|(_, format)| *format)
 }
 
-pub(super) fn leads_out(text: &str, depth: usize) -> bool {
+pub(super) fn leads_out(format: Format, text: &str, depth: usize) -> bool {
+    matches!(format, Format::TypeScript) && extends_a_package(text) || names_a_place(text, depth)
+}
+
+fn extends_a_package(text: &str) -> bool {
+    let after = |at: usize| text.get(at..).unwrap_or_default();
+    memchr::memmem::find_iter(text.as_bytes(), "\"extends\"").any(|at| {
+        let value =
+            after(at + "\"extends\"".len()).trim_start_matches([':', ' ', '\t', '\r', '\n']);
+        let is_a_path = ["\".", "\"/"].iter().any(|start| value.starts_with(start));
+        !is_a_path
+    })
+}
+
+fn names_a_place(text: &str, depth: usize) -> bool {
     let text = text.as_bytes();
     let before = |at: usize| text.get(..at).unwrap_or_default();
     let is_a_start = |at: usize| match before(at) {
@@ -228,7 +242,7 @@ pub(super) fn read(format: Format, text: &str, found: &mut Mentions) {
             Some(())
         }
         Format::Go => Some(()),
-        _ if !found.is_outside && !leads_out(text, found.depth) => Some(()),
+        _ if !found.is_outside && !leads_out(format, text, found.depth) => Some(()),
         Format::Node => parsed(text).map(|json| node(&json, found)),
         Format::Pnpm => yaml(text).map(|yaml| pnpm_of_its_own(&yaml, found)),
         Format::TypeScript => parsed(text).map(|json| type_script(&json, found)),
@@ -473,11 +487,29 @@ fn script(path: &str, found: &mut Mentions) {
     }
 }
 
+fn package_in(path: &str) -> &str {
+    let mut ends = path.match_indices('/').map(|(at, _)| at);
+    let end = if path.starts_with('@') {
+        ends.nth(1)
+    } else {
+        ends.next()
+    };
+    end.and_then(|end| path.get(..end)).unwrap_or(path)
+}
+
+fn in_packages(path: &str) -> Vec<String> {
+    let file = format!("node_modules/{path}");
+    let package = format!("node_modules/{}", package_in(path));
+    vec![format!("{file}.json"), file, package]
+}
+
 fn type_script(json: &Json, found: &mut Mentions) {
     if let Some(extends) = json.get("extends") {
         every_json(extends, &mut |path| {
             if path.starts_with('.') || path.starts_with('/') {
                 found.first_of(&[path.to_owned(), format!("{path}.json")]);
+            } else if !path.is_empty() {
+                found.add(vec![in_packages(path)], Way::Top, false);
             }
         });
     }
@@ -800,7 +832,7 @@ fn with_properties(text: &str, known: &BTreeMap<String, String>, depth: usize) -
 }
 
 fn dot_net(text: &str, found: &mut Mentions) {
-    if !found.is_outside && !leads_out(text, 0) && !text.contains("$(") {
+    if !found.is_outside && !names_a_place(text, 0) && !text.contains("$(") {
         return;
     }
     let text = without_comments(text);
