@@ -1161,3 +1161,205 @@ fn an_env_file_that_cannot_be_read_is_told_before_anything_runs() {
     assert!(said.contains("ermission denied"), "{said}");
     assert_eq!(project.said(), "", "nothing ran");
 }
+
+const BREAKS: &str = r#"
+[deploy.site]
+run = '''
+if test -f "$LOG.down"; then echo "half $(cat v)" > "$LOG.live"; exit 3; fi
+cat v > "$LOG.live"
+'''
+"#;
+
+const OWN_WAY_BACK: &str = r#"rollback = '''
+if test -f "$LOG.down"; then exit 3; fi
+git show "$RASP_DEPLOY_COMMIT:v" > "$LOG.live"
+'''
+"#;
+
+fn live(project: &Project) -> String {
+    let text = std::fs::read_to_string(project.beside("log.live")).unwrap_or_default();
+    text.trim().to_owned()
+}
+
+fn server(project: &Project, is_up: bool) {
+    let down = project.beside("log.down");
+    if is_up {
+        std::fs::remove_file(down).unwrap();
+    } else {
+        std::fs::write(down, "").unwrap();
+    }
+}
+
+fn version(project: &Project, text: &str) -> String {
+    project.write("v", &format!("{text}\n"));
+    project.commit(text)
+}
+
+fn half_of_c_is_live(config: &str) -> (Project, [String; 3]) {
+    let project = Project::new(config);
+    let first = version(&project, "A");
+    drop(project.passes(&["deploy"]));
+    let second = version(&project, "B");
+    drop(project.passes(&["deploy"]));
+    let third = version(&project, "C");
+    server(&project, false);
+    let said = project.fails(&["deploy"], 1);
+    assert!(
+        said.contains(" B with `rasp deploy site --rollback`"),
+        "{said}"
+    );
+    assert_eq!(live(&project), "half C");
+    (project, [first, second, third])
+}
+
+#[test]
+fn a_way_back_that_failed_goes_to_the_same_release_again() {
+    for rollback in ["", OWN_WAY_BACK] {
+        let (project, [_, second, third]) = half_of_c_is_live(&format!("{BREAKS}{rollback}"));
+        for _ in 0..2 {
+            let said = project.fails(&["deploy", "--rollback"], 1);
+            assert!(!said.contains(" A with `rasp deploy site"), "{said}");
+        }
+        let short = third.get(..8).unwrap();
+        let status = project.passes(&["deploy", "--status"]);
+        let note = format!("but a part of {short} may be live");
+        assert!(status.contains(&note), "{status}");
+        server(&project, true);
+        let said = project.passes(&["deploy", "--if-new"]);
+        assert!(said.contains(" C was rolled back"), "{said}");
+        drop(project.passes(&["deploy", "--rollback"]));
+        assert_eq!(live(&project), "B", "{rollback}");
+        assert_eq!(state(&project)["out"]["commit"], json!(second));
+        assert_eq!(state(&project)["unfinished"], Value::Null);
+        let status = project.passes(&["deploy", "--status"]);
+        assert!(!status.contains("may be live"), "{status}");
+        let said = project.passes(&["deploy", "--if-new"]);
+        assert!(said.contains(" C was rolled back"), "{said}");
+        assert_eq!(live(&project), "B", "{rollback}");
+        drop(project.passes(&["deploy", "--rollback"]));
+        assert_eq!(live(&project), "A", "the release before: {rollback}");
+    }
+}
+
+#[test]
+fn a_way_back_from_a_good_release_never_leads_to_it_again() {
+    let project = Project::new(BREAKS);
+    for text in ["A", "B", "C"] {
+        drop(version(&project, text));
+        drop(project.passes(&["deploy"]));
+    }
+    server(&project, false);
+    drop(project.fails(&["deploy", "--rollback"], 1));
+    assert_eq!(live(&project), "half B");
+    let status = project.passes(&["deploy", "--status"]);
+    assert!(
+        status.contains("but a run that broke off may have changed it"),
+        "{status}"
+    );
+    drop(version(&project, "D"));
+    let said = project.fails(&["deploy"], 1);
+    assert!(
+        said.contains(" B with `rasp deploy site --rollback`"),
+        "{said}"
+    );
+    server(&project, true);
+    drop(project.passes(&["deploy", "--rollback"]));
+    assert_eq!(live(&project), "B");
+}
+
+#[test]
+fn a_release_that_fails_its_check_on_the_way_back_is_passed_by() {
+    for rollback in ["", OWN_WAY_BACK] {
+        let project = Project::new("");
+        let address = serve(project.beside("log.live"));
+        let sick = "\nif test -f \"$LOG.sick\"; then echo broken >> \"$LOG.live\"; fi\n'''\n";
+        let config = format!("{BREAKS}{rollback}").replace("\n'''\n", sick);
+        let check = format!("check = {{ url = \"{address}\", timeout = 1 }}\n");
+        project.write("rasp.toml", &format!("{config}{check}"));
+        for text in ["A", "B", "C"] {
+            drop(version(&project, text));
+            drop(project.passes(&["deploy"]));
+        }
+        std::fs::write(project.beside("log.sick"), "").unwrap();
+        drop(project.fails(&["deploy", "--rollback"], 1));
+        assert_eq!(live(&project), "B\nbroken");
+        let state = state(&project);
+        assert_eq!(state["out"]["is_good"], json!(false), "{rollback}");
+        std::fs::remove_file(project.beside("log.sick")).unwrap();
+        drop(project.passes(&["deploy", "--rollback"]));
+        assert_eq!(live(&project), "A", "{rollback}");
+        let said = project.passes(&["deploy", "--if-new"]);
+        assert!(said.contains(" C was rolled back"), "{said}");
+    }
+}
+
+#[test]
+fn a_later_failure_does_not_hide_the_half_of_a_release_that_is_live() {
+    let config = format!(
+        "[tasks.ok]\nrun = 'test ! -f \"$LOG.closed\"'\ncache = false\n{BREAKS}before = \"ok\"\n"
+    );
+    let (project, [_, second, _]) = half_of_c_is_live(&config);
+    server(&project, true);
+    drop(version(&project, "D"));
+    std::fs::write(project.beside("log.closed"), "").unwrap();
+    let said = project.fails(&["deploy"], 1);
+    assert!(!said.contains("B is still out"), "{said}");
+    assert!(said.contains(" C may still be live"), "{said}");
+    assert!(
+        said.contains(" B with `rasp deploy site --rollback`"),
+        "{said}"
+    );
+    std::fs::remove_file(project.beside("log.closed")).unwrap();
+    drop(project.passes(&["deploy", "--rollback"]));
+    assert_eq!(live(&project), "B");
+    assert_eq!(state(&project)["out"]["commit"], json!(second));
+}
+
+#[test]
+fn a_record_of_an_earlier_version_still_has_the_way_back() {
+    let (project, _) = half_of_c_is_live(BREAKS);
+    let file = project.root().join(".git/rasp/deploy/site.json");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let mut old: Value = serde_json::from_str(&text).unwrap();
+    drop(old.as_object_mut().unwrap().remove("unfinished"));
+    std::fs::write(&file, old.to_string()).unwrap();
+    drop(project.fails(&["deploy", "--rollback"], 1));
+    server(&project, true);
+    drop(project.passes(&["deploy", "--rollback"]));
+    assert_eq!(live(&project), "B");
+}
+
+#[test]
+fn the_good_release_is_new_while_a_part_of_another_is_live() {
+    let (project, [first, second, _]) = half_of_c_is_live(BREAKS);
+    server(&project, true);
+    drop(project.git(&["switch", "-q", "--detach", &first]));
+    let said = project.passes(&["deploy", "--if-new"]);
+    assert!(said.contains(" A is older than "), "{said}");
+    assert!(said.contains("`rasp deploy site --rollback`"), "{said}");
+    assert!(!said.contains("is out already"), "{said}");
+    drop(project.git(&["switch", "-q", "--detach", &second]));
+    let said = project.passes(&["deploy", "--if-new"]);
+    assert!(said.contains("site is out at"), "{said}");
+    assert_eq!(live(&project), "B");
+    let said = project.passes(&["deploy", "--if-new"]);
+    assert!(said.contains(" B is out already"), "{said}");
+}
+
+#[test]
+fn an_older_commit_is_told_what_is_out_instead() {
+    let project = Project::new(BREAKS);
+    let first = version(&project, "A");
+    drop(project.passes(&["deploy"]));
+    let second = version(&project, "Bad");
+    drop(project.passes(&["deploy"]));
+    drop(project.git(&["switch", "-qC", "main", &first]));
+    let said = project.passes(&["deploy", "--if-new"]);
+    let (older, out) = (first.get(..8).unwrap(), second.get(..8).unwrap());
+    let wanted = format!(
+        "nothing to deploy: {older} A is older than {out} Bad, which is out already; start `rasp deploy site` to go back to it"
+    );
+    assert!(said.contains(&wanted), "{said}");
+    drop(project.passes(&["deploy"]));
+    assert_eq!(live(&project), "A");
+}

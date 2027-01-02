@@ -611,6 +611,15 @@ fn ended_with(finished: &Finished) -> String {
     )
 }
 
+fn why_not(target: &Target<'_>, state: &State, place: &Place) -> Option<String> {
+    if !place.is_allowed {
+        return place.refusals.first().cloned();
+    }
+    let commit = &place.commit;
+    let why = state.why_known(target.repo, target.name, &commit.id)?;
+    Some(format!("{} {why}", commit.shown()))
+}
+
 fn deploy(
     loaded: &Loaded,
     target: &Target<'_>,
@@ -619,23 +628,18 @@ fn deploy(
     args: &DeployArgs,
 ) -> Result<Option<Report>> {
     let started = Instant::now();
+    let instead_of = args.instead_of.as_deref().filter(|bad| !bad.is_empty());
     let place = target.place()?;
     let (commit, name) = (&place.commit, target.name);
-    if args.if_new {
-        let reason = if place.is_allowed {
-            let why = state.why_known(target.repo, &commit.id);
-            why.map(|why| format!("{} {why}", commit.shown()))
-        } else {
-            place.refusals.first().cloned()
-        };
-        if let Some(reason) = reason {
-            writeln!(
-                pipeline::stdout(),
-                "nothing to deploy: {}",
-                visible_lines(&reason)
-            )?;
-            return Ok(None);
-        }
+    if args.if_new
+        && let Some(reason) = why_not(target, &state, &place)
+    {
+        writeln!(
+            pipeline::stdout(),
+            "nothing to deploy: {}",
+            visible_lines(&reason)
+        )?;
+        return Ok(None);
     }
     if !place.refusals.is_empty() {
         bail!("{}", place.refusals.join("\n"));
@@ -668,6 +672,7 @@ fn deploy(
             tool.check_it_is_there()?;
         }
         state.reach(Stage::Command);
+        state.start(target.repo, &commit.id, instead_of);
         target.book.write(&state)?;
         let previous = previous.as_ref().map(|out| out.commit.as_str());
         let (finished, version) = way.command(node, Some(&commit.id), previous)?;
@@ -684,12 +689,14 @@ fn deploy(
             is_good: false,
         };
         state.reach(Stage::Check);
+        state.unfinished = Some(commit.id.clone());
         state.put_out(release.clone());
         target.book.write(&state)?;
         way.check(&commit.id)?;
         release.is_good = true;
         state.put_out(release);
-        state.take_back(target.repo, args.instead_of.as_deref());
+        state.take_back(target.repo, instead_of);
+        state.unfinished = None;
         Ok(())
     };
     let reason = go()
@@ -719,12 +726,24 @@ fn deploy(
 
 fn advice(target: &Target<'_>, state: &State, reached: Stage) -> String {
     let name = target.name;
-    let was = state
-        .out
-        .as_ref()
-        .map_or_else(String::new, |out| format!("{} is still out; ", out.shown()));
     if reached == Stage::Before {
-        return format!("{was}start it again with `rasp deploy {name}` once that is fixed");
+        let again = format!("start it again with `rasp deploy {name}` once that is fixed");
+        if let Some(half) = state.half() {
+            let half = target
+                .repo
+                .commit(half)
+                .map_or_else(|| repo::short(half).to_owned(), |commit| commit.shown());
+            let back = state.way_back().map_or_else(String::new, |release| {
+                format!(
+                    "go back to {} with `rasp deploy {name} --rollback`, or ",
+                    release.shown()
+                )
+            });
+            return format!("a part of {half} may still be live; {back}{again}");
+        }
+        let was = state.out.as_ref();
+        let was = was.map_or_else(String::new, |out| format!("{} is still out; ", out.shown()));
+        return format!("{was}{again}");
     }
     match state.way_back() {
         Some(release) => format!(
@@ -818,6 +837,9 @@ fn go_back(loaded: &Loaded, target: &Target<'_>, mut state: State, by: &str) -> 
         },
     );
     let run = state.begin(&commit, by, Stage::Rollback);
+    if !bad.is_empty() {
+        state.start(target.repo, &commit.id, Some(&bad));
+    }
     target.book.write(&state)?;
     writeln!(
         pipeline::stdout(),
@@ -836,20 +858,24 @@ fn go_back(loaded: &Loaded, target: &Target<'_>, mut state: State, by: &str) -> 
         if !finished.success {
             bail!(ended_with(&finished));
         }
-        state.out = None;
-        if let Some(release) = release {
+        state.out = release.map(|release| Release {
+            since: record::now(),
+            run,
+            by: by.to_owned(),
+            is_good: false,
+            ..release
+        });
+        state.unfinished = state.out.as_ref().map(|out| out.commit.clone());
+        target.book.write(&state)?;
+        way.check(&commit.id)?;
+        if let Some(out) = state.out.clone() {
             state.put_out(Release {
-                since: record::now(),
-                run,
-                by: by.to_owned(),
-                ..release
+                is_good: true,
+                ..out
             });
         }
-        state.take_back(
-            target.repo,
-            Some(bad.as_str()).filter(|bad| !bad.is_empty()),
-        );
-        way.check(&commit.id)
+        state.unfinished = None;
+        Ok(())
     };
     let reason = go()
         .err()

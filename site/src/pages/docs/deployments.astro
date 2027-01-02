@@ -141,7 +141,8 @@ check = { url = "https://shop.example/", text = "Welcome to the shop" }`}</code>
   </ul>
   <p>
     The check runs after that, too. <code>rasp deploy --if-new</code> does not
-    put the commit you went back from out again; the next commit is new.
+    put the commit you went back from out again; the next commit is new. When
+    going back breaks off, start it again: it goes to the same release.
   </p>
   <p>
     <code>rasp deploy --status</code> says what is out:
@@ -233,8 +234,10 @@ sitemap = true`}</code></pre>
   <p>
     <code>rasp deploy --if-new</code> deploys only when the checked out commit
     is not out yet. Otherwise it says why not and exits <code>0</code>, so it is
-    safe in a hook or a script. The <code>post-merge</code> hook above runs it
-    after <code>git merge</code> and <code>git pull</code> on your machine.
+    safe in a hook or a script. A commit that is older than the one that is out
+    is not deployed this way; <code>rasp deploy</code> does it. The{" "}
+    <code>post-merge</code> hook above runs it after <code>git merge</code> and{" "}
+    <code>git pull</code> on your machine.
   </p>
   <Alert warning>
     <p>

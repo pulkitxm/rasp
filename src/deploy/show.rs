@@ -107,15 +107,21 @@ fn said_by(by: &str) -> &str {
     }
 }
 
-fn out_of(state: &State) -> Option<(&Release, &'static str)> {
-    state.out.as_ref().map(|out| {
-        let note = if out.is_good {
-            ""
-        } else {
-            ", and its check did not pass"
-        };
-        (out, note)
-    })
+fn note_on(state: &State) -> String {
+    let is_good = state.out.as_ref().is_none_or(|out| out.is_good);
+    let check = if is_good {
+        ""
+    } else {
+        ", and its check did not pass"
+    };
+    let half = match state.half() {
+        Some(half) => format!(", but a part of {} may be live", short(half)),
+        None if is_good && state.unfinished.is_some() => {
+            ", but a run that broke off may have changed it".to_owned()
+        }
+        None => String::new(),
+    };
+    format!("{check}{half}")
 }
 
 fn tip(repo: &Repo, deployment: &Deployment) -> Option<super::Commit> {
@@ -150,13 +156,15 @@ pub(super) fn status(loaded: &Loaded, name: Option<&str>, as_json: bool) -> Resu
                 "name": key,
                 "out": state.out,
                 "last": state.last,
+                "unfinished": state.unfinished,
                 "waiting": waiting,
             }));
             continue;
         }
-        match out_of(&state) {
-            None => writeln!(out, "{}  no release is known", style.bold(key))?,
-            Some((release, note)) => writeln!(
+        let note = note_on(&state);
+        match &state.out {
+            None => writeln!(out, "{}  no release is known{note}", style.bold(key))?,
+            Some(release) => writeln!(
                 out,
                 "{}  {} is out since {}, by run {}, {}{note}",
                 style.bold(key),
@@ -263,7 +271,7 @@ pub(super) fn plan(loaded: &Loaded, repo: &Repo, name: &str, as_json: bool) -> R
             "commit": place.commit.id,
             "subject": place.commit.subject,
             "branch": place.branch,
-            "is_new": state.is_new(repo, &place.commit.id),
+            "is_new": state.why_known(repo, name, &place.commit.id).is_none(),
             "out": state.out,
             "before": plan.graphs.iter().map(|graph| json!({
                 "name": graph.name,
@@ -302,11 +310,10 @@ pub(super) fn plan(loaded: &Loaded, repo: &Repo, name: &str, as_json: bool) -> R
             .as_ref()
             .map_or_else(String::new, |branch| format!(", on {}", visible(branch)))
     )?;
-    let was = out_of(&state).map_or_else(
-        || "no release is known".to_owned(),
-        |(release, note)| format!("{}{note}", release.shown()),
-    );
-    writeln!(out, "  out now    {}", visible(&was))?;
+    let was = state.out.as_ref();
+    let was = was.map_or_else(|| "no release is known".to_owned(), Release::shown);
+    let note = note_on(&state);
+    writeln!(out, "  out now    {}{note}", visible(&was))?;
     for graph in &plan.graphs {
         let tasks: Vec<&str> = graph.nodes.iter().map(|node| node.id.as_str()).collect();
         writeln!(

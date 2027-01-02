@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 
 use super::config::ANY_BRANCH;
-use super::record::Book;
+use super::record::{Book, IS_OUT};
 use super::repo::{Repo, git, told};
 use crate::child::{Leftover, Session};
 use crate::pipeline::{self, Loaded, exec};
@@ -193,7 +193,12 @@ pub(super) fn follow(
             && let Some(tip) = repo.commit(&format!("refs/remotes/{remote}/{branch}"))
             && tried.as_ref() != Some(&tip.id)
         {
-            if book.read()?.is_new(repo, &tip.id) {
+            let why_known = book.read()?.why_known(repo, name, &tip.id);
+            if let Some(why) = why_known {
+                if why != IS_OUT {
+                    say(&format!("nothing to deploy: {} {why}", tip.shown()))?;
+                }
+            } else {
                 say(&format!("new on {branch}: {}", visible(&tip.shown())))?;
                 let more = ["--if-new".into()];
                 match deploy_a_checkout(loaded, repo, name, &tip.id, by, &more) {

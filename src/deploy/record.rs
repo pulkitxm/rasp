@@ -9,6 +9,7 @@ use super::repo::{Commit, Repo};
 
 const PLAIN: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.');
 const KEPT: usize = 20;
+pub(super) const IS_OUT: &str = "is out already";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Release {
@@ -83,6 +84,8 @@ pub(crate) struct State {
     pub(crate) back_from: Option<String>,
     #[serde(default)]
     pub(crate) last: Option<Run>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) unfinished: Option<String>,
 }
 
 pub(crate) fn now() -> String {
@@ -93,22 +96,42 @@ pub(crate) fn now() -> String {
 }
 
 impl State {
-    pub(crate) fn is_new(&self, repo: &Repo, commit: &str) -> bool {
-        self.why_known(repo, commit).is_none()
+    fn good(&self) -> Option<&Release> {
+        self.out.as_ref().filter(|out| out.is_good)
     }
 
-    pub(crate) fn why_known(&self, repo: &Repo, commit: &str) -> Option<&'static str> {
-        let holds = |known: &String| repo.contains(known, commit);
-        let good = self.out.as_ref().filter(|out| out.is_good);
-        if good.is_some_and(|out| holds(&out.commit)) {
-            return Some("is out already");
+    pub(crate) fn why_known(&self, repo: &Repo, name: &str, commit: &str) -> Option<String> {
+        let is_whole = self.unfinished.is_none();
+        let good = if is_whole {
+            self.good()
+        } else {
+            self.way_back()
+        };
+        if let Some(good) = good {
+            if good.commit == commit {
+                return is_whole.then(|| IS_OUT.to_owned());
+            }
+            if repo.contains(&good.commit, commit) {
+                let shown = good.shown();
+                return Some(if is_whole {
+                    format!(
+                        "is older than {shown}, which {IS_OUT}; start `rasp deploy {name}` to go back to it"
+                    )
+                } else {
+                    format!(
+                        "is older than {shown}, the last release that worked; go back to that one with `rasp deploy {name} --rollback`"
+                    )
+                });
+            }
         }
-        let back_from = self.back_from.as_ref().filter(|known| holds(known))?;
-        Some(if back_from == commit {
+        let holds = |known: &&String| repo.contains(known, commit);
+        let back_from = self.back_from.as_ref().filter(holds)?;
+        let why = if back_from == commit {
             "was rolled back"
         } else {
             "is older than a commit that was rolled back"
-        })
+        };
+        Some(why.to_owned())
     }
 
     pub(crate) fn earlier(&self) -> Option<&Release> {
@@ -134,24 +157,53 @@ impl State {
         }
     }
 
-    fn broke_off(&self) -> Option<&Run> {
-        self.last.as_ref().filter(|last| {
+    fn find_unfinished(&mut self) {
+        if self.unfinished.is_some() {
+            return;
+        }
+        let broke_off = self.last.as_ref().filter(|last| {
             last.ending != Ending::Passed && matches!(last.stage, Stage::Command | Stage::Check)
-        })
+        });
+        let broke_off = broke_off.map(|last| &last.commit);
+        let not_good = self.out.as_ref().filter(|out| !out.is_good);
+        let not_good = not_good.map(|out| &out.commit);
+        let is_way_back = broke_off.is_some() && broke_off == self.earlier().map(|one| &one.commit);
+        let unfinished = not_good.filter(|_| is_way_back).or(broke_off).or(not_good);
+        self.unfinished = unfinished.cloned();
     }
 
     pub(crate) fn way_back(&self) -> Option<&Release> {
-        let still_out = self.out.as_ref().filter(|out| out.is_good);
-        match (self.broke_off(), still_out) {
-            (Some(last), Some(out)) if out.commit != last.commit => Some(out),
-            _ => self.earlier(),
-        }
+        let still_out = self.good().filter(|out| {
+            let is_other = |known: &Option<String>| known.as_ref() != Some(&out.commit);
+            self.unfinished.is_some() && is_other(&self.unfinished) && is_other(&self.back_from)
+        });
+        still_out.or_else(|| self.earlier())
+    }
+
+    pub(crate) fn half(&self) -> Option<&str> {
+        let out = self.out.as_ref().map(|out| &out.commit);
+        let half = self.unfinished.as_ref();
+        half.filter(|half| out != Some(*half)).map(String::as_str)
     }
 
     pub(crate) fn bad(&self) -> Option<String> {
-        self.broke_off()
-            .map(|last| last.commit.clone())
-            .or_else(|| self.out.as_ref().map(|out| out.commit.clone()))
+        let out = || self.out.as_ref().map(|out| out.commit.clone());
+        self.unfinished.clone().or_else(out)
+    }
+
+    pub(crate) fn start(&mut self, repo: &Repo, commit: &str, instead_of: Option<&str>) {
+        if instead_of.is_some() {
+            self.take_back(repo, instead_of);
+            self.unfinished = instead_of.map(str::to_owned);
+            return;
+        }
+        let goes_back = self.unfinished.is_some()
+            && self
+                .way_back()
+                .is_some_and(|release| release.commit == commit);
+        if !goes_back {
+            self.unfinished = Some(commit.to_owned());
+        }
     }
 
     pub(crate) fn begin(&mut self, commit: &Commit, by: &str, stage: Stage) -> u64 {
@@ -248,6 +300,7 @@ impl Book {
         {
             last.ending = Ending::Stopped;
         }
+        state.find_unfinished();
         Ok(state)
     }
 
