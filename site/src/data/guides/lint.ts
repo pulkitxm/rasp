@@ -400,6 +400,7 @@ const guide: CommandGuide = {
             "Rules for React, Next.js and other libraries count only for files whose nearest `package.json` names the library. Rules for tests count only in test files.",
             "Where two rules report the same mistake, only one is on. Name the other one in `[lint.javascript.rules]` to get it instead.",
             "Without `[lint.javascript]`, strict does not count next to an oxlint config such as `.oxlintrc.json`: that file then decides alone.",
+            "An `eslint-disable` or `oxlint-disable` comment also silences the rule of Biome that strict has instead of the named one, such as `biome/use-exhaustive-dependencies` for `react-hooks/exhaustive-deps`.",
             "The rules for CSS and HTML that Biome reports by default are part of [`rasp check`](/docs/rules/), and strict turns them into errors there. The CSS rules read `.css` files, not `.scss` files. The HTML rules read `.html` and `.htm` files, not `.svg` files or the templates of Vue, Svelte and Astro. A page with template tags such as `{{ }}` or `{% %}` that is no valid HTML is named in a warning and not checked. To check the scripts of a page as well, set `html = true` in `[lint.javascript]`.",
           ],
         },
