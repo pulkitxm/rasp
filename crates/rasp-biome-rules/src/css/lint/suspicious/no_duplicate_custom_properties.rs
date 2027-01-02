@@ -1,3 +1,4 @@
+use crate::css::fallback::takes_utility_value;
 use crate::css::services::semantic::Semantic;
 use biome_analyze::{Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule};
 use biome_console::markup;
@@ -53,16 +54,17 @@ declare_lint_rule! {
 impl Rule for NoDuplicateCustomProperties {
     type Query = Semantic<CssDeclarationOrRuleList>;
     type State = (TextRange, (TextRange, TokenText));
-    type Signals = Option<Self::State>;
+    type Signals = Box<[Self::State]>;
     type Options = NoDuplicateCustomPropertiesOptions;
 
-    fn run(ctx: &RuleContext<Self>) -> Option<Self::State> {
+    fn run(ctx: &RuleContext<Self>) -> Self::Signals {
         let node = ctx.query();
         let model = ctx.model();
 
         let declarations = model.get_declarations_by_range(node.range());
 
         let mut seen: FxHashMap<TokenText, TextRange> = FxHashMap::default();
+        let mut duplicates = Vec::new();
 
         for declaration in declarations.iter().filter(|declaration| {
             declaration
@@ -74,18 +76,20 @@ impl Rule for NoDuplicateCustomProperties {
                 == Some(node.syntax())
         }) {
             let prop = declaration.property();
-            let prop_text = prop.value().ok()?;
+            let Ok(prop_text) = prop.value() else {
+                continue;
+            };
             let prop_range = prop.range();
 
             let is_custom_property = prop_text.text().starts_with("--");
 
-            if !is_custom_property {
+            if !is_custom_property || takes_utility_value(&declaration.declaration()) {
                 continue;
             }
 
             match seen.entry(prop_text.clone()) {
                 Entry::Occupied(entry) => {
-                    return Some((*entry.get(), (prop_range, prop_text)));
+                    duplicates.push((*entry.get(), (prop_range, prop_text)));
                 }
                 Entry::Vacant(entry) => {
                     entry.insert(prop_range);
@@ -93,7 +97,7 @@ impl Rule for NoDuplicateCustomProperties {
             }
         }
 
-        None
+        duplicates.into_boxed_slice()
     }
 
     fn diagnostic(_: &RuleContext<Self>, state: &Self::State) -> Option<RuleDiagnostic> {

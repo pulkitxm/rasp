@@ -539,3 +539,14 @@ fn a_fallback_for_older_browsers_is_no_duplicate_property() {
     let both = "a { top: 0; left: 0; top: 1px; left: 1px; }\n";
     assert_eq!(places("css-duplicate-properties", both), ["1:22", "1:32"]);
 }
+
+#[test]
+fn the_values_of_a_tailwind_utility_can_stand_together() {
+    nothing_found(
+        "css-duplicate-custom-properties",
+        &["@utility gap-* { & { --gap: --value(number); --gap: calc(--value(--gap-*) * 2); } }\n"],
+    );
+    let two = "a { --gap: 1px; --gap: 2px; --tea: 1px; --tea: 2px; }\n";
+    let found = places("css-duplicate-custom-properties", two);
+    assert_eq!(found, ["1:17", "1:41"]);
+}
