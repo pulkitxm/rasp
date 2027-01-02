@@ -1053,7 +1053,6 @@ const DIRECTIVES: &[&str] = &[
     r"^@dart\s*=",
     "^rtl:[a-z]",
     r"^\[?MISE\]?\s+[a-z_]+=",
-    r"^\[?USAGE\]?\s+(about|arg|bin|cmd|complete|example|flag|include|long_about|min_usage_version|mount|name|version)\b",
     r"^>\s*using\s",
     r"^(This file is automatically @generated|It is not intended for manual editing|Code generated .* DO NOT EDIT\.?$)",
 ];
@@ -1089,10 +1088,22 @@ fn is_read_by_its_language(body: &str, ctx: &FileCtx<'_>) -> bool {
     ];
     if has_extension(ctx.path, &["dart"]) {
         let rule = body
-            .strip_prefix("// ignore")
+            .trim_start_matches('/')
+            .trim_start()
+            .strip_prefix("ignore")
             .map(|rest| rest.strip_prefix("_for_file").unwrap_or(rest))
             .and_then(|rest| rest.strip_prefix(':'));
-        return rule.is_some_and(|rule| rule.starts_with(|c: char| c.is_ascii_lowercase()));
+        return rule.is_some_and(|rule| !rule.trim().is_empty());
+    }
+    let usage = ["#", "//"]
+        .iter()
+        .find_map(|mark| body.strip_prefix(mark))
+        .and_then(|rest| {
+            rest.strip_prefix("USAGE")
+                .or_else(|| rest.trim_start().strip_prefix("[USAGE]"))
+        });
+    if usage.is_some_and(|rest| rest.starts_with([' ', '\t'])) {
+        return true;
     }
     let is_script = matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript);
     let rest = body
