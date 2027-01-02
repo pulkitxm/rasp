@@ -301,8 +301,14 @@ fn black(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>) -> Resul
                 None => source.lost(shown, "not true or false"),
             },
             "exclude" | "extend-exclude" | "force-exclude" => {
-                match raw.text().as_deref().and_then(exclude_globs) {
-                    Some(globs) => {
+                let text = raw.text().unwrap_or_default();
+                match exclude_globs(&text) {
+                    Some(mut globs) => {
+                        if text.starts_with("^/") {
+                            for glob in &mut globs {
+                                glob.insert_str(0, "./");
+                            }
+                        }
                         writer.extend(&mut source, &[], "extend-exclude", &globs);
                         if key == "force-exclude" {
                             writer.set(&mut source, &[], "force-exclude", true.into());

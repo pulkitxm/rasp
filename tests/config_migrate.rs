@@ -908,6 +908,19 @@ fn a_config_of_flake8_that_flake8_never_read_is_named_and_kept() {
 }
 
 #[test]
+fn a_folder_that_black_leaves_out_at_the_top_stays_at_the_top() {
+    let repo = Repo::new(&[
+        ("pyproject.toml", "[tool.black]\nexclude = '^/docs/'\n"),
+        ("docs/a.py", "a = {  }\n"),
+        ("src/docs/a.py", "a = {  }\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    drop(repo.rasp(&["fmt"]));
+    assert_eq!(repo.read("docs/a.py"), "a = {  }\n", "{out}");
+    assert_eq!(repo.read("src/docs/a.py"), "a = {}\n", "{out}");
+}
+
+#[test]
 fn sorted_imports_that_biome_had_off_stay_off() {
     for (config, is_on) in [
         ("{ \"organizeImports\": { \"enabled\": false } }\n", false),
