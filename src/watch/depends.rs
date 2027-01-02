@@ -892,6 +892,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "js")]
     #[test]
     fn a_manifest_that_may_hold_lychee_settings_reaches_the_links() {
         let project = project(&[
