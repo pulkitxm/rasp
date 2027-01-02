@@ -11,6 +11,7 @@ mod notation;
 pub(crate) mod plural;
 mod splice;
 pub(crate) mod split;
+mod template;
 pub(crate) mod translate;
 pub(crate) mod usage;
 pub(crate) mod write;

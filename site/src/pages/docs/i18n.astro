@@ -190,6 +190,11 @@ const S = {
       <code>{'import { t } from "../i18n";'}</code> to each file it rewrites.
     </p>
   </Alert>
+  <p>
+    A file with a template that rasp cannot read, such as a Vue template in Pug,
+    stays as it is and is listed with <code>! skipped</code>. With{" "}
+    <code>--check</code>, such a file exits <code>2</code>.
+  </p>
   <p>German now lacks four keys, and the check says so:</p>
   <pre><code>{S.missing}</code></pre>
 

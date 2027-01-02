@@ -7,6 +7,7 @@ use serde::Serialize;
 use super::config::KeyStyle;
 use super::formats::Message;
 use super::notation::{CLOSE, Notation, OPEN, decoded, encoded};
+use super::template::{Attribute, Kind, Tag, Token, tokens};
 use crate::keep::Change;
 use crate::style::plural;
 use crate::write::Fix;
@@ -61,12 +62,17 @@ pub(crate) struct Candidate {
     pub(crate) attribute: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Bound {
+    Namespace(String),
+    AtRuntime,
+}
+
 #[derive(Debug, Clone)]
-pub(crate) struct Translator {
+struct Translator {
     start: u32,
     end: u32,
-    namespace: String,
-    dynamic: bool,
+    bound: Bound,
 }
 
 fn translator_at(translators: &[Translator], at: usize) -> Option<&Translator> {
@@ -275,11 +281,11 @@ mod jsx {
     use oxc_ast_visit::{Visit, walk};
     use oxc_parser::Parser;
     use oxc_semantic::ScopeFlags;
-    use oxc_span::GetSpan;
+    use oxc_span::{GetSpan, SourceType};
 
     use crate::i18n::ast::{factory_call, namespace_of, why_too_deep};
 
-    use super::{Candidate, Piece, SKIPPED_ELEMENTS, finish_run, translatable};
+    use super::{Bound, Candidate, Piece, SKIPPED_ELEMENTS, finish_run, translatable};
 
     fn ends_a_text(c: char) -> bool {
         c.is_alphabetic() || matches!(c, super::OPEN | super::CLOSE)
@@ -415,13 +421,11 @@ mod jsx {
                     _ => false,
                 };
                 if let (true, Some(&(start, end))) = (bound, self.scopes.last()) {
-                    let (namespace, dynamic) = namespace_of(call, &factory);
-                    self.out.push(super::Translator {
-                        start,
-                        end,
-                        namespace,
-                        dynamic,
-                    });
+                    let bound = match namespace_of(call, &factory) {
+                        (_, true) => Bound::AtRuntime,
+                        (namespace, false) => Bound::Namespace(namespace),
+                    };
+                    self.out.push(super::Translator { start, end, bound });
                 }
             }
             walk::walk_variable_declarator(self, it);
@@ -454,6 +458,26 @@ mod jsx {
         };
         bindings.visit_program(&parsed.program);
         bindings.out
+    }
+
+    fn errors(source: &str, source_type: SourceType) -> Option<usize> {
+        if why_too_deep(source, source_type).is_some() {
+            return None;
+        }
+        let allocator = Allocator::default();
+        let parsed = Parser::new(&allocator, source, source_type).parse();
+        (!parsed.fatal_error).then_some(parsed.diagnostics.len())
+    }
+
+    pub(super) fn parses(code: &str) -> bool {
+        crate::deadcode::with_room(code, || errors(code, SourceType::ts())) == Some(0)
+    }
+
+    pub(super) fn is_still_whole(path: &std::path::Path, before: &str, after: &str) -> bool {
+        let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
+        let count =
+            |source: &str| crate::deadcode::with_room(source, || errors(source, source_type));
+        count(after).is_some_and(|after| count(before).is_none_or(|before| after <= before))
     }
 
     pub(super) fn collect(
@@ -501,6 +525,14 @@ mod jsx {
         Vec::new()
     }
 
+    pub(super) const fn parses(_: &str) -> bool {
+        true
+    }
+
+    pub(super) const fn is_still_whole(_: &std::path::Path, _: &str, _: &str) -> bool {
+        true
+    }
+
     pub(super) fn collect(
         path: &std::path::Path,
         _: &str,
@@ -514,205 +546,144 @@ mod jsx {
     }
 }
 
-fn template_region(source: &str, syntax: Syntax) -> Vec<(usize, usize)> {
-    match syntax {
-        Syntax::Vue => {
-            let Some(open) = source.find("<template") else {
-                return Vec::new();
-            };
-            let Some(body) = source
-                .get(open..)
-                .and_then(|rest| rest.find('>'))
-                .map(|i| open + i + 1)
-            else {
-                return Vec::new();
-            };
-            source
-                .rfind("</template>")
-                .filter(|end| *end > body)
-                .map_or_else(Vec::new, |end| vec![(body, end)])
-        }
-        Syntax::Svelte => {
-            let mut regions = Vec::new();
-            let mut cursor = 0;
-            let lower = source.to_ascii_lowercase();
-            loop {
-                let next = ["<script", "<style"]
-                    .iter()
-                    .filter_map(|t| {
-                        lower
-                            .get(cursor..)
-                            .and_then(|r| r.find(t))
-                            .map(|i| (cursor + i, *t))
-                    })
-                    .min_by_key(|(i, _)| *i);
-                let Some((at, tag)) = next else {
-                    regions.push((cursor, source.len()));
-                    break;
-                };
-                regions.push((cursor, at));
-                let close = format!("</{}>", tag.trim_start_matches('<'));
-                cursor = lower
-                    .get(at..)
-                    .and_then(|r| r.find(&close))
-                    .map_or(source.len(), |i| at + i + close.len());
-            }
-            regions
-        }
-        Syntax::Jsx => Vec::new(),
-    }
-}
-
-fn markup(
-    source: &str,
-    syntax: Syntax,
-    attributes: &[String],
-    ignore: &[regex::Regex],
-) -> Vec<Candidate> {
-    let mut out = Vec::new();
-    for (from, to) in template_region(source, syntax) {
-        let mut at = from;
-        let mut run: Vec<Piece> = Vec::new();
-        let bytes = source.as_bytes();
-        while at < to {
-            let rest = source.get(at..to).unwrap_or("");
-            if rest.starts_with("<!--") {
-                finish_run(source, &mut run, &mut out, ignore);
-                at = rest.find("-->").map_or(to, |i| at + i + 3);
-                continue;
-            }
-            if rest.starts_with('<')
-                && rest.get(1..).is_some_and(|r| {
-                    r.starts_with(|c: char| c.is_alphabetic() || c == '/' || c == '!')
-                })
-            {
-                finish_run(source, &mut run, &mut out, ignore);
-                let end = tag_end(source, at, to);
-                let tag = source.get(at..end).unwrap_or("");
-                let name: String = tag
-                    .trim_start_matches(['<', '/'])
-                    .chars()
-                    .take_while(|c| c.is_alphanumeric() || *c == '-' || *c == ':' || *c == '.')
-                    .collect();
-                if !tag.starts_with("</") {
-                    attributes_of(
-                        source,
-                        at,
-                        end,
-                        &Markup {
-                            syntax,
-                            attributes,
-                            ignore,
-                        },
-                        &mut out,
-                    );
-                    if SKIPPED_ELEMENTS.contains(&name.as_str()) && !tag.ends_with("/>") {
-                        let close = format!("</{name}");
-                        at = source
-                            .get(end..to)
-                            .and_then(|r| r.find(&close))
-                            .map_or(to, |i| end + i);
-                        continue;
-                    }
-                }
-                at = end;
-                continue;
-            }
-            let (open, close) = if syntax == Syntax::Vue {
-                ("{{", "}}")
-            } else {
-                ("{", "}")
-            };
-            if rest.starts_with(open) {
-                let end = rest.find(close).map_or(to, |i| at + i + close.len());
-                let inner = source
-                    .get(at + open.len()..end.saturating_sub(close.len()))
-                    .unwrap_or("")
-                    .trim();
-                let block = syntax == Syntax::Svelte && inner.starts_with(['#', ':', '/', '@']);
-                match arg_name(inner).filter(|_| !block) {
-                    Some(name) => run.push(Piece::Arg(name, inner.to_owned(), at, end)),
-                    None => finish_run(source, &mut run, &mut out, ignore),
-                }
-                at = end;
-                continue;
-            }
-            let next = rest.find(['<', '{']).map_or(to, |i| at + i.max(1));
-            if bytes.get(at).is_some() {
-                run.push(Piece::Text(at, next));
-            }
-            at = next;
-        }
-        finish_run(source, &mut run, &mut out, ignore);
-    }
-    out
-}
-
-fn tag_end(source: &str, start: usize, limit: usize) -> usize {
-    let mut quote: Option<char> = None;
-    let mut depth = 0_usize;
-    for (offset, c) in source.get(start..limit).unwrap_or("").char_indices() {
-        match (quote, c) {
-            (Some(q), c) if c == q => quote = None,
-            (None, '"' | '\'') => quote = Some(c),
-            (None, '{') => depth += 1,
-            (None, '}') => depth = depth.saturating_sub(1),
-            (None, '>') if depth == 0 => return start + offset + 1,
-            _ => {}
-        }
-    }
-    limit
-}
-
 struct Markup<'a> {
+    source: &'a str,
     syntax: Syntax,
     attributes: &'a [String],
     ignore: &'a [regex::Regex],
 }
 
-static ATTRIBUTE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    super::message::pattern(r#"(?:^|\s)([:@]?[A-Za-z_][\w:.-]*)\s*=\s*("([^"]*)"|'([^']*)')"#)
-});
-
-fn attributes_of(
-    source: &str,
-    start: usize,
-    end: usize,
-    markup: &Markup<'_>,
-    out: &mut Vec<Candidate>,
-) {
-    let (syntax, attributes, ignore) = (markup.syntax, markup.attributes, markup.ignore);
-    let tag = source.get(start..end).unwrap_or("");
-    let re = &*ATTRIBUTE;
-    for captures in re.captures_iter(tag) {
-        let (Some(name), Some(whole)) = (captures.get(1), captures.get(0)) else {
-            continue;
-        };
-        let value = captures
-            .get(3)
-            .or_else(|| captures.get(4))
-            .map_or("", |m| m.as_str());
-        if name.as_str().starts_with([':', '@'])
-            || name.as_str().contains(':')
-            || !attributes.iter().any(|a| a == name.as_str())
-        {
-            continue;
+impl Markup<'_> {
+    fn candidates(&self, tokens: &[Token<'_>]) -> Vec<Candidate> {
+        let mut out = Vec::new();
+        let mut run: Vec<Piece> = Vec::new();
+        let mut left_out: Option<usize> = None;
+        for token in tokens {
+            if left_out.is_some_and(|depth| token.depth > depth) {
+                continue;
+            }
+            left_out = None;
+            match &token.kind {
+                Kind::Text => run.push(Piece::Text(token.start, token.end)),
+                Kind::Expression => match self.argument(token) {
+                    Some(argument) => run.push(argument),
+                    None => finish_run(self.source, &mut run, &mut out, self.ignore),
+                },
+                Kind::Open(tag) => {
+                    finish_run(self.source, &mut run, &mut out, self.ignore);
+                    self.attributes_of(tag, &mut out);
+                    if tag.has_content && SKIPPED_ELEMENTS.contains(&tag.name) {
+                        left_out = Some(token.depth);
+                    }
+                }
+                Kind::Close | Kind::Comment | Kind::Raw | Kind::Block => {
+                    finish_run(self.source, &mut run, &mut out, self.ignore);
+                }
+            }
         }
-        if (syntax == Syntax::Svelte && value.contains('{')) || !translatable(value, ignore) {
-            continue;
-        }
-        let attr_start =
-            start + whole.start() + (whole.as_str().len() - whole.as_str().trim_start().len());
-        let text = decoded(&collapse(value)).into_owned();
-        out.push(Candidate {
-            start: attr_start,
-            end: start + whole.end(),
-            message: text.clone(),
-            marked: text,
-            args: Vec::new(),
-            attribute: Some(name.as_str().to_owned()),
-        });
+        finish_run(self.source, &mut run, &mut out, self.ignore);
+        out
     }
+
+    fn argument(&self, token: &Token<'_>) -> Option<Piece> {
+        let braces = if self.syntax == Syntax::Vue { 2 } else { 1 };
+        let inner = self
+            .source
+            .get(token.start + braces..token.end - braces)?
+            .trim();
+        let name = arg_name(inner)?;
+        Some(Piece::Arg(name, inner.to_owned(), token.start, token.end))
+    }
+
+    fn attributes_of(&self, tag: &Tag<'_>, out: &mut Vec<Candidate>) {
+        for attribute in &tag.attributes {
+            let Some(value) = attribute.text else {
+                continue;
+            };
+            let is_bound_too = || {
+                let bound = |other: &Attribute<'_>| {
+                    other
+                        .name
+                        .strip_prefix("v-bind:")
+                        .or_else(|| other.name.strip_prefix(':'))
+                        == Some(attribute.name)
+                };
+                self.syntax == Syntax::Vue && tag.attributes.iter().any(bound)
+            };
+            if attribute.name.contains(':')
+                || !self.attributes.iter().any(|a| a == attribute.name)
+                || !translatable(value, self.ignore)
+                || is_bound_too()
+            {
+                continue;
+            }
+            let text = decoded(&collapse(value)).into_owned();
+            out.push(Candidate {
+                start: attribute.start,
+                end: attribute.end,
+                message: text.clone(),
+                marked: text,
+                args: Vec::new(),
+                attribute: Some(attribute.name.to_owned()),
+            });
+        }
+    }
+}
+
+fn markup(markup: &Markup<'_>) -> Result<Vec<Candidate>, String> {
+    let tokens = tokens(markup.source, markup.syntax)?;
+    let found = markup.candidates(&tokens);
+    if !found.is_empty() && markup.syntax == Syntax::Svelte {
+        let unread = code_places(&tokens).find(|(start, end)| {
+            let code = markup.source.get(start + 1..end - 1);
+            !code.is_some_and(is_svelte_code)
+        });
+        if let Some((start, _)) = unread {
+            return Err(format!(
+                "the expression in line {} does not parse, so its template cannot be read",
+                super::formats::line_at(markup.source, start)
+            ));
+        }
+    }
+    Ok(found)
+}
+
+fn code_places<'t>(tokens: &'t [Token<'_>]) -> impl Iterator<Item = (usize, usize)> + 't {
+    tokens.iter().flat_map(|token| {
+        let own = matches!(token.kind, Kind::Block | Kind::Expression);
+        let attributes: &[Attribute<'_>] = match &token.kind {
+            Kind::Open(tag) => &tag.attributes,
+            _ => &[],
+        };
+        own.then_some((token.start, token.end))
+            .into_iter()
+            .chain(attributes.iter().flat_map(|a| a.code.iter().copied()))
+    })
+}
+
+fn is_svelte_code(code: &str) -> bool {
+    let code = code.trim();
+    if let Some(declared) = code.strip_prefix('@').filter(|c| c.starts_with("const ")) {
+        return jsx::parses(declared);
+    }
+    if ["const ", "let "].iter().any(|word| code.starts_with(word)) {
+        return jsx::parses(code);
+    }
+    let before = [
+        "#if ",
+        "#key ",
+        ":else if ",
+        "@html ",
+        "@render ",
+        "@attach ",
+        "...",
+    ];
+    let expression = before.iter().find_map(|word| code.strip_prefix(word));
+    let is_a_comment = code.starts_with("//") || code.starts_with("/*");
+    if expression.is_none() && code.starts_with(['#', ':', '@', '/']) && !is_a_comment {
+        return true;
+    }
+    jsx::parses(&format!("({}\n);", expression.unwrap_or(code)))
 }
 
 pub(crate) fn collect(
@@ -723,7 +694,13 @@ pub(crate) fn collect(
 ) -> Result<Vec<Candidate>> {
     let mut found = match syntax_of(path) {
         Some(Syntax::Jsx) => jsx::collect(path, source, attributes, ignore)?,
-        Some(syntax) => markup(source, syntax, attributes, ignore),
+        Some(syntax) => markup(&Markup {
+            source,
+            syntax,
+            attributes,
+            ignore,
+        })
+        .map_err(anyhow::Error::msg)?,
         None => Vec::new(),
     };
     found.sort_by_key(|c| c.start);
@@ -874,126 +851,295 @@ fn read(path: &Path, rel: &str) -> Result<String> {
     rasp_write::read_to_string(path).with_context(|| format!("cannot read {rel}"))
 }
 
+struct Planner<'a> {
+    options: &'a Options<'a>,
+    by_text: HashMap<String, String>,
+    taken: HashMap<String, String>,
+    plan: Plan,
+}
+
+struct Source<'a> {
+    rel: &'a str,
+    text: &'a str,
+    syntax: Syntax,
+    scope: String,
+    translators: Vec<Translator>,
+}
+
 pub(crate) fn plan(
     files: &[(PathBuf, String)],
     existing: &BTreeMap<String, String>,
     options: &Options<'_>,
 ) -> Result<Plan> {
     let copies = || existing.iter().map(|(k, v)| (k.clone(), v.clone()));
-    let mut by_text: HashMap<String, String> = copies().map(|(k, v)| (v, k)).collect();
-    let mut taken: HashMap<String, String> = copies().collect();
-    let mut findings = Vec::new();
-    let mut additions = Vec::new();
-    let mut by_file: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
-    let mut digests = BTreeMap::new();
-    let mut by_hand = Vec::new();
-    let mut unread = Vec::new();
-    let mut has_left = false;
+    let mut planner = Planner {
+        options,
+        by_text: copies().map(|(k, v)| (v, k)).collect(),
+        taken: copies().collect(),
+        plan: Plan {
+            findings: Vec::new(),
+            additions: Vec::new(),
+            files: BTreeMap::new(),
+            digests: BTreeMap::new(),
+            by_hand: Vec::new(),
+            unread: Vec::new(),
+            has_left: false,
+        },
+    };
     for (path, rel) in files {
-        let Some(syntax) = syntax_of(path) else {
-            continue;
-        };
-        let source = read(path, rel)?;
-        _ = digests.insert(path.clone(), crate::cache::content(source.as_bytes()));
-        let candidates = match collect(path, &source, &options.attributes, &options.ignore) {
-            Ok(c) => c,
-            Err(error) if syntax == Syntax::Jsx => {
-                unread.push(format!("{rel}: {error:#}"));
-                continue;
-            }
-            Err(error) => return Err(error),
-        };
-        if options.writes
-            && !candidates.is_empty()
-            && crate::keep::leaves_alone(path, &source, Change::Content)
-        {
-            has_left = true;
-            continue;
+        if let Some(syntax) = syntax_of(path) {
+            planner.file(path, rel, syntax)?;
         }
-        let scope = options.style.render(&scope_of(rel));
-        let function = options.function.unwrap_or("t");
+    }
+    Ok(planner.plan)
+}
+
+impl Planner<'_> {
+    fn file(&mut self, path: &Path, rel: &str, syntax: Syntax) -> Result<()> {
+        let options = self.options;
+        let text = read(path, rel)?;
+        let digest = crate::cache::content(text.as_bytes());
+        _ = self.plan.digests.insert(path.to_path_buf(), digest);
+        let candidates = match collect(path, &text, &options.attributes, &options.ignore) {
+            Ok(found) => found,
+            Err(error) => {
+                self.plan.unread.push(format!("{rel}: {error:#}"));
+                return Ok(());
+            }
+        };
+        if candidates.is_empty() {
+            return Ok(());
+        }
+        if options.writes && crate::keep::leaves_alone(path, &text, Change::Content) {
+            self.plan.has_left = true;
+            return Ok(());
+        }
         let translators = if syntax == Syntax::Jsx {
-            jsx::translators(path, &source, function)
+            jsx::translators(path, &text, self.function())
         } else {
             Vec::new()
         };
-        for candidate in candidates {
-            let namespace = match translator_at(&translators, candidate.start) {
-                Some(translator) if translator.dynamic => {
-                    by_hand.push(format!(
-                        "{rel}:{}: {function} is bound to a namespace built at runtime, so extract `{}` by hand",
-                        super::formats::line_at(&source, candidate.start),
-                        candidate.message
-                    ));
-                    continue;
-                }
-                Some(translator) if !translator.namespace.is_empty() => {
-                    Some(format!("{}{}", translator.namespace, options.separator))
-                }
-                _ => None,
-            };
-            let line = super::formats::line_at(&source, candidate.start);
-            let message = options.notation.spelled(&candidate.marked);
-            let reusable = reusable_key(namespace.as_deref(), &by_text, &taken, &message);
-            let (key, reused) = if let Some(key) = reusable {
-                (key, true)
-            } else {
-                let prefix = namespace
-                    .clone()
-                    .unwrap_or_else(|| format!("{scope}{}", options.separator));
-                let base = prefix + &options.style.render(&words(&candidate.message));
-                let key = match free_key(&taken, &base, options.separator, &message) {
-                    Ok(key) => key,
-                    Err(why) => {
-                        by_hand.push(format!("{rel}:{line}: {why}"));
-                        continue;
-                    }
-                };
-                drop(taken.insert(key.clone(), message.clone()));
-                _ = by_text
-                    .entry(message.clone())
-                    .or_insert_with(|| key.clone());
-                additions.push((key.clone(), Message::Text(message.clone())));
-                (key, false)
-            };
-            let column = column_at(&source, candidate.start);
-            let relative = namespace
-                .as_ref()
-                .and_then(|prefix| key.strip_prefix(prefix.as_str()))
-                .unwrap_or(&key);
-            let call = call(
-                syntax,
-                options.function.filter(|_| syntax == Syntax::Jsx),
-                relative,
-                &candidate.args,
-            );
-            by_file
-                .entry(path.clone())
-                .or_default()
-                .push(findings.len());
-            findings.push(Finding {
-                path: rel.clone(),
-                line,
-                column,
-                text: message,
-                key,
-                attribute: candidate.attribute.clone(),
-                replacement: replacement(syntax, &candidate, &call),
-                start: candidate.start,
-                end: candidate.end,
-                reused,
-            });
+        let source = Source {
+            rel,
+            text: &text,
+            syntax,
+            scope: options.style.render(&scope_of(rel)),
+            translators,
+        };
+        let (findings, additions) = (self.plan.findings.len(), self.plan.additions.len());
+        for candidate in &candidates {
+            self.candidate(&source, candidate);
+        }
+        let edits = self.plan.findings.get(findings..).unwrap_or_default();
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let count = edits.len();
+        if is_still_whole(path, syntax, &text, edits) {
+            let places = (findings..findings + count).collect();
+            drop(self.plan.files.insert(path.to_path_buf(), places));
+            return Ok(());
+        }
+        self.plan.findings.truncate(findings);
+        self.forget(additions);
+        self.plan.by_hand.push(format!(
+            "{rel}: the file would no longer parse, so extract its {} by hand",
+            plural(count, "string")
+        ));
+        Ok(())
+    }
+
+    fn function(&self) -> &str {
+        self.options.function.unwrap_or("t")
+    }
+
+    fn forget(&mut self, from: usize) {
+        for (key, message) in self.plan.additions.drain(from..) {
+            drop(self.taken.remove(&key));
+            if let Message::Text(text) = message
+                && self.by_text.get(&text) == Some(&key)
+            {
+                drop(self.by_text.remove(&text));
+            }
         }
     }
-    Ok(Plan {
-        findings,
-        additions,
-        files: by_file,
-        digests,
-        by_hand,
-        unread,
-        has_left,
-    })
+
+    fn candidate(&mut self, source: &Source<'_>, candidate: &Candidate) {
+        let options = self.options;
+        let (rel, function) = (source.rel, self.function());
+        let line = super::formats::line_at(source.text, candidate.start);
+        let why = match translator_at(&source.translators, candidate.start).map(|t| &t.bound) {
+            Some(Bound::AtRuntime) => "is bound to a namespace built at runtime",
+            _ => "",
+        };
+        if !why.is_empty() {
+            let message = &candidate.message;
+            let note = format!("{rel}:{line}: {function} {why}, so extract `{message}` by hand");
+            self.plan.by_hand.push(note);
+            return;
+        }
+        let namespace = match translator_at(&source.translators, candidate.start) {
+            Some(Translator {
+                bound: Bound::Namespace(namespace),
+                ..
+            }) if !namespace.is_empty() => Some(format!("{namespace}{}", options.separator)),
+            _ => None,
+        };
+        let message = options.notation.spelled(&candidate.marked);
+        let (key, reused) = match self.key_for(source, candidate, namespace.as_deref(), &message) {
+            Ok(found) => found,
+            Err(why) => {
+                self.plan.by_hand.push(format!("{rel}:{line}: {why}"));
+                return;
+            }
+        };
+        let relative = namespace
+            .as_ref()
+            .and_then(|prefix| key.strip_prefix(prefix.as_str()))
+            .unwrap_or(&key);
+        let call = call(
+            source.syntax,
+            options.function.filter(|_| source.syntax == Syntax::Jsx),
+            relative,
+            &candidate.args,
+        );
+        self.plan.findings.push(Finding {
+            path: rel.to_owned(),
+            line,
+            column: column_at(source.text, candidate.start),
+            text: message,
+            key,
+            attribute: candidate.attribute.clone(),
+            replacement: replacement(source.syntax, candidate, &call),
+            start: candidate.start,
+            end: candidate.end,
+            reused,
+        });
+    }
+
+    fn key_for(
+        &mut self,
+        source: &Source<'_>,
+        candidate: &Candidate,
+        namespace: Option<&str>,
+        message: &str,
+    ) -> Result<(String, bool), String> {
+        if let Some(key) = reusable_key(namespace, &self.by_text, &self.taken, message) {
+            return Ok((key, true));
+        }
+        let (style, separator) = (self.options.style, self.options.separator);
+        let prefix =
+            namespace.map_or_else(|| format!("{}{separator}", source.scope), str::to_owned);
+        let base = prefix + &style.render(&words(&candidate.message));
+        let key = free_key(&self.taken, &base, separator, message)?;
+        drop(self.taken.insert(key.clone(), message.to_owned()));
+        _ = self
+            .by_text
+            .entry(message.to_owned())
+            .or_insert_with(|| key.clone());
+        let added = (key.clone(), Message::Text(message.to_owned()));
+        self.plan.additions.push(added);
+        Ok((key, false))
+    }
+}
+
+type Place = (usize, usize);
+
+fn replaced(source: &str, edits: &[&Finding]) -> Option<(String, Vec<Place>)> {
+    let mut text = String::with_capacity(source.len() + edits.len() * 32);
+    let mut places = Vec::with_capacity(edits.len());
+    let mut from = 0;
+    for edit in edits {
+        text.push_str(source.get(from..edit.start)?);
+        let start = text.len();
+        text.push_str(&edit.replacement);
+        places.push((start, text.len()));
+        from = edit.end;
+    }
+    text.push_str(source.get(from..)?);
+    Some((text, places))
+}
+
+fn is_still_whole(path: &Path, syntax: Syntax, before: &str, edits: &[Finding]) -> bool {
+    let edits: Vec<&Finding> = edits.iter().collect();
+    let Some((after, places)) = replaced(before, &edits) else {
+        return false;
+    };
+    if syntax == Syntax::Jsx {
+        return jsx::is_still_whole(path, before, &after);
+    }
+    let replaced: Vec<Place> = edits.iter().map(|edit| (edit.start, edit.end)).collect();
+    let (Ok(old), Ok(new)) = (tokens(before, syntax), tokens(&after, syntax)) else {
+        return false;
+    };
+    let calls: Vec<Place> = new
+        .iter()
+        .flat_map(|token| calls_in(token, syntax))
+        .filter(|(place, _)| places.binary_search(place).is_ok())
+        .map(|(_, code)| code)
+        .collect();
+    let is_a_call = |(start, end): &Place| {
+        let code = after.get(*start..*end).unwrap_or_default();
+        jsx::parses(&format!("({code}\n);"))
+    };
+    calls.len() == places.len()
+        && calls.iter().all(is_a_call)
+        && shape(before, &old, &replaced) == shape(&after, &new, &places)
+}
+
+fn calls_in(token: &Token<'_>, syntax: Syntax) -> Vec<(Place, Place)> {
+    let braces = if syntax == Syntax::Vue { 2 } else { 1 };
+    match &token.kind {
+        Kind::Expression => vec![(
+            (token.start, token.end),
+            (token.start + braces, token.end - braces),
+        )],
+        Kind::Open(tag) => tag
+            .attributes
+            .iter()
+            .filter_map(|attribute| {
+                let code = match (attribute.text, attribute.code.as_slice()) {
+                    (None, [(start, end)]) => (start + 1, end - 1),
+                    (Some(text), []) => (attribute.end - 1 - text.len(), attribute.end - 1),
+                    _ => return None,
+                };
+                Some(((attribute.start, attribute.end), code))
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn shape<'s>(source: &'s str, tokens: &[Token<'s>], places: &[Place]) -> Vec<&'s str> {
+    const TRANSLATED: &str = "\0";
+    let mut parts = Vec::new();
+    let mut last = None;
+    let mut add = |(start, end): Place, may_change: bool| {
+        let at = places.partition_point(|place| place.1 <= start);
+        if may_change && places.get(at).is_some_and(|place| place.0 < end) {
+            if last != Some(at) {
+                parts.push(TRANSLATED);
+            }
+            last = Some(at);
+            return;
+        }
+        let part = source.get(start..end).unwrap_or_default().trim();
+        if !part.is_empty() {
+            parts.push(part);
+        }
+    };
+    for token in tokens {
+        if let Kind::Open(tag) = &token.kind {
+            add((token.start, token.start + 1 + tag.name.len()), false);
+            for attribute in &tag.attributes {
+                add((attribute.start, attribute.end), true);
+            }
+        } else {
+            let may_change = matches!(token.kind, Kind::Text | Kind::Expression);
+            add((token.start, token.end), may_change);
+        }
+    }
+    parts
 }
 
 fn column_at(source: &str, at: usize) -> usize {
@@ -1058,15 +1204,12 @@ pub(crate) fn rewrite(plan: &Plan, files: &[(PathBuf, String)]) -> Result<usize>
                 path.display()
             );
         }
-        let mut source = read.clone();
-        let mut edits: Vec<&Finding> = indexes
+        let edits: Vec<&Finding> = indexes
             .iter()
             .filter_map(|i| plan.findings.get(*i))
             .collect();
-        edits.sort_by_key(|f| std::cmp::Reverse(f.start));
-        for finding in edits {
-            source.replace_range(finding.start..finding.end, &finding.replacement);
-        }
+        let (source, _) = replaced(&read, &edits)
+            .with_context(|| format!("cannot rewrite {}", path.display()))?;
         updates.push(Fix::new(path, read, source));
     }
     let checked = files
@@ -1092,7 +1235,9 @@ pub(crate) fn rewrite(plan: &Plan, files: &[(PathBuf, String)]) -> Result<usize>
 mod tests {
     use std::path::Path;
 
-    use super::{DEFAULT_ATTRIBUTES, Syntax, call, collect, scope_of, words};
+    use super::{
+        DEFAULT_ATTRIBUTES, Finding, Syntax, call, collect, is_still_whole, scope_of, words,
+    };
 
     fn attrs() -> Vec<String> {
         DEFAULT_ATTRIBUTES.iter().map(|s| (*s).to_owned()).collect()
@@ -1157,5 +1302,102 @@ mod tests {
             "jsx"
         );
         assert_eq!(call(Syntax::Vue, None, "a.b", &[]), "$t('a.b')", "vue");
+    }
+
+    #[cfg(feature = "js")]
+    #[test]
+    fn a_rewrite_that_breaks_a_file_is_refused() {
+        let edit = |text: &str, part: &str, replacement: &str| {
+            let start = text.find(part).unwrap();
+            Finding {
+                path: String::new(),
+                line: 1,
+                column: 1,
+                text: String::new(),
+                key: String::new(),
+                attribute: None,
+                replacement: replacement.to_owned(),
+                start,
+                end: start + part.len(),
+                reused: false,
+            }
+        };
+        let svelte = "{#each a as { b }, i (b)}<p title=\"Hi\">Go</p>{/each}";
+        let vue = "<script>let a = 'Go'</script><template><p title=\"Hi\">Go</p></template>";
+        let jsx = "const A = () => <p title=\"Hi\">Go</p>;";
+        for (name, syntax, text, part, replacement, expected) in [
+            (
+                "a.svelte",
+                Syntax::Svelte,
+                svelte,
+                "Go",
+                "{$_(\"a\")}",
+                true,
+            ),
+            ("a.svelte", Syntax::Svelte, svelte, "Go", "{$_(\"a}", false),
+            (
+                "a.svelte",
+                Syntax::Svelte,
+                svelte,
+                "Go",
+                "{$_(\"a\" b)}",
+                false,
+            ),
+            (
+                "a.svelte",
+                Syntax::Svelte,
+                svelte,
+                "Go</p>",
+                "{$_(\"a\")}",
+                false,
+            ),
+            (
+                "a.svelte",
+                Syntax::Svelte,
+                svelte,
+                ", i (b)}",
+                "{$_(\"a\")}",
+                false,
+            ),
+            (
+                "a.svelte",
+                Syntax::Svelte,
+                svelte,
+                "title=\"Hi\"",
+                "title={$_(\"a\")}",
+                true,
+            ),
+            (
+                "a.vue",
+                Syntax::Vue,
+                vue,
+                "Go</p>",
+                "{{ $t('a') }}</p>",
+                false,
+            ),
+            (
+                "a.vue",
+                Syntax::Vue,
+                vue,
+                "title=\"Hi\"",
+                ":title=\"$t('a')\"",
+                true,
+            ),
+            (
+                "a.vue",
+                Syntax::Vue,
+                vue,
+                "title=\"Hi\"",
+                ":title=\"$t(\"a\")\"",
+                false,
+            ),
+            ("a.vue", Syntax::Vue, vue, "Go", "{{ $t('a') }}", false),
+            ("a.jsx", Syntax::Jsx, jsx, "Go", "{t(\"a\")}", true),
+            ("a.jsx", Syntax::Jsx, jsx, "Go", "{t(\"a)}", false),
+        ] {
+            let edits = [edit(text, part, replacement)];
+            let is_whole = is_still_whole(Path::new(name), syntax, text, &edits);
+            assert_eq!(is_whole, expected, "{name}: {part} -> {replacement}");
+        }
     }
 }
