@@ -370,6 +370,48 @@ copy/scripts/site-from-ci.sh",
     }
 }
 
+const ARCHIVES: &str = r#"mkdir one assets
+echo rasp | tee one/rasp > one/rasp.exe
+echo MIT > one/LICENSE
+echo notices > one/THIRD-PARTY-LICENSES.txt
+for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl; do
+  tar -cJf "assets/rasp-$target.tar.xz" -C one rasp LICENSE THIRD-PARTY-LICENSES.txt
+done
+(cd one && zip -q ../assets/rasp-x86_64-pc-windows-msvc.zip rasp.exe)
+cd assets
+cp rasp-x86_64-pc-windows-msvc.zip rasp-chocolatey.zip
+sha256sum rasp-*-* > SHA256SUMS"#;
+
+#[test]
+fn sources_that_are_built_again_later_are_the_same() {
+    if !Path::new("/usr/bin/dpkg-buildpackage").exists() {
+        return;
+    }
+    let release = Release::new();
+    let built = release.run(ARCHIVES);
+    assert!(built.status.success(), "{built:?}");
+    for name in [
+        "build-ppa-sources.sh",
+        "fetch-binaries.sh",
+        "check-package-licenses.py",
+    ] {
+        program(
+            &release.path("copy/scripts").join(name),
+            &read(&root().join("scripts").join(name)),
+        );
+    }
+    let sources = |revision: &str, notices: &str| {
+        write(&release.path("copy/LICENSE"), notices);
+        write(&release.path("copy/THIRD-PARTY-LICENSES.txt"), notices);
+        let output = release.run(&format!(
+            "copy/scripts/build-ppa-sources.sh v9.9.9 {revision} {revision}"
+        ));
+        assert!(output.status.success(), "{output:?}");
+        std::fs::read(release.path(revision).join("rasp_9.9.9.orig.tar.xz")).unwrap()
+    };
+    assert!(sources("1", "then") == sources("2", "now"));
+}
+
 #[test]
 fn an_archive_that_the_checksums_do_not_name_is_never_used() {
     let release = Release::new();
@@ -377,17 +419,7 @@ fn an_archive_that_the_checksums_do_not_name_is_never_used() {
         "{} v9.9.9 out",
         root().join("scripts/fetch-binaries.sh").display()
     );
-    let built = release.run(
-        r#"mkdir one assets
-echo rasp | tee one/rasp > one/rasp.exe
-for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl; do
-  tar -cJf "assets/rasp-$target.tar.xz" -C one rasp
-done
-(cd one && zip -q ../assets/rasp-x86_64-pc-windows-msvc.zip rasp.exe)
-cd assets
-cp rasp-x86_64-pc-windows-msvc.zip rasp-chocolatey.zip
-sha256sum rasp-*-* > SHA256SUMS"#,
-    );
+    let built = release.run(ARCHIVES);
     assert!(built.status.success(), "{built:?}");
     let output = release.run(&fetch);
     assert!(output.status.success(), "{output:?}");
