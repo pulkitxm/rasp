@@ -1,0 +1,53 @@
+From df7931ebbb3a744117555000f7c3050f63260fe5 Mon Sep 17 00:00:00 2001
+From: Pulkit <kpulkit15234@gmail.com>
+Date: Sat, 2 Jan 2027 11:42:25 +0000
+Subject: [PATCH] Read the Cargo.toml at the top of a workspace once
+
+Every crate of a workspace read and parsed it again, so a plan of a thousand
+crates took several times as long as before.
+---
+ src/workspaces/far/above.rs |  2 +-
+ src/workspaces/far/mod.rs   | 10 ++++++++++
+ 2 files changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/src/workspaces/far/above.rs b/src/workspaces/far/above.rs
+index 41387fac..29a7c53e 100644
+--- a/src/workspaces/far/above.rs
++++ b/src/workspaces/far/above.rs
+@@ -456,7 +456,7 @@ impl Reader<'_> {
+         }
+         let root = above.iter().find_map(|folder| {
+             let path = folder.join("Cargo.toml");
+-            let table: toml::Table = read(&path)?.parse().ok()?;
++            let table = self.known.table(&path)?;
+             table.contains_key("workspace").then_some((path, table))
+         });
+         let has_its_own = self
+diff --git a/src/workspaces/far/mod.rs b/src/workspaces/far/mod.rs
+index 6ff81ea5..a0a24a03 100644
+--- a/src/workspaces/far/mod.rs
++++ b/src/workspaces/far/mod.rs
+@@ -315,6 +315,7 @@ struct Memory {
+     manifests: BTreeMap<PathBuf, Arc<[PathBuf]>>,
+     names: BTreeMap<PathBuf, Arc<Names>>,
+     targets: HashMap<(PathBuf, PathBuf), Option<Arc<Target>>>,
++    tables: HashMap<PathBuf, Option<Arc<toml::Table>>>,
+ }
+ 
+ #[derive(Debug)]
+@@ -359,6 +360,15 @@ impl Known {
+         names
+     }
+ 
++    fn table(&self, path: &Path) -> Option<Arc<toml::Table>> {
++        if let Some(known) = self.memory(|memory| memory.tables.get(path).cloned()) {
++            return known;
++        }
++        let found = read(path).and_then(|text| text.parse().ok()).map(Arc::new);
++        drop(self.memory(|memory| memory.tables.insert(path.to_path_buf(), found.clone())));
++        found
++    }
++
+     fn target(&self, named: &Path, base: &Path) -> Option<Arc<Target>> {
+         let key = (named.to_path_buf(), base.to_path_buf());
+         if let Some(known) = self.memory(|memory| memory.targets.get(&key).cloned()) {

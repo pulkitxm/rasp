@@ -34,7 +34,7 @@ In work. Everything below was found with earlier states, against the released 0.
 35. `lint --fix` on 7,807 Python files of 26 public projects with 06164c93: 3,532 changed, all still compile. `except ImportError: import json` becomes `pass`; the official ruff 0.17.8 and 0.1.10 do the same.
 36. Real packages, second run, with 93b3b12e: 130 of 132 cached, the other two are react-native and react-native-skia.
 
-37. **Worse than 0.1.10, serious.** Time in a Cargo workspace whose crates stand in `[workspace.dependencies]`: `rasp plan` needs with 500 crates 0.35 s before and 2.2 s now, with 1,000 crates 1.5 to 2.0 s and 10 s, with 2,000 crates it had not ended after 45 s. `crates_above` in src/workspaces/far/above.rs parses the Cargo.toml at the top again for every crate. Keep the parsed table. fd851899 of the far folders does that (`table` in once.rs), my patch does not.
+37. **Worse than 0.1.10, serious.** Time in a Cargo workspace whose crates stand in `[workspace.dependencies]`: `rasp plan` needs with 500 crates 0.35 s before and 2.2 s now, with 1,000 crates 1.5 to 2.0 s and 10 s, with 2,000 crates it had not ended after 45 s. `crates_above` in src/workspaces/far/above.rs parses the Cargo.toml at the top again for every crate. Keep the parsed table. fd851899 of the far folders does that (`table` in once.rs). Or `patches/cargo-table-once.patch`, on top of the first patch: it is being built.
 38. Old gap, deletes files in use: `deadcode --fix --allow-remove-files` with a knip.ts or knip.js whose lists hold a spread, `map`, an import or `push`: `entry: ["src/index.js", ...jobs]` loses `jobs` without a word and deletes `jobs/*.js`. `to_json` in src/deadcode/js/parse.rs drops what it cannot evaluate. It should refuse to remove files then.
 39. Wrongly cached, low: an alias of tsconfig that begins with a colon (`":s/*"`), because `after_quotes` in names.rs leaves such names out (0.1.10 is wrong there too).
 40. For whoever joins the far folders: fd851899 resolves every target of an alias at once (`Aliases::of`), so the support of a star inside of a path (`"@x/*": ["../*/src"]`, `follow_stars`) of 604da5e5 is lost when its version is taken whole. tests/pipeline_far_edges.rs, `a_name_with_a_star_inside_of_its_path_counts`, shows it. This and the wrong cached of the wide alias speak for the fallback: 604da5e5 with my patch, and from fd851899 only the system folders, the doubts from above and the remembered Cargo.toml.
@@ -58,7 +58,14 @@ clippy at c4f9b8d8 and 604da5e5 is red, all three in src/fmt/biome/kept.rs: line
 | 132 real packages of npm, pub, crates.io, PyPI and others, second run | 132 cached | 130 cached: all but react-native and react-native-skia |
 | time of that second run, mean | 267 ms | 409 ms (other work ran beside it) |
 
-Cause of point 10, seen in samples of the stack and in strace: (a) `follow_aliases` in src/workspaces/far/mod.rs asks the disk for the real path of every alias target, for every reached folder, before it asks whether the alias is used at all; (b) `use_alias` lists the folders above each target again each time; (c) `Beyond::of` in src/pipeline/mod.rs compares each place as a path in a sorted set. My repair is `patches/soon-with-shared-aliases.patch` (`git am`, fits on 604da5e5): only used aliases are looked up, each target once. Its test needs 8.2 s with 06164c93 (limit 5 s) and so fails without it. State at 11:28 UTC: written, the program with it is being built, numbers follow.
+Cause of point 10, seen in samples of the stack and in strace: (a) `follow_aliases` in src/workspaces/far/mod.rs asks the disk for the real path of every alias target, for every reached folder, before it asks whether the alias is used at all; (b) `use_alias` lists the folders above each target again each time; (c) `Beyond::of` in src/pipeline/mod.rs compares each place as a path in a sorted set. My repair is `patches/soon-with-shared-aliases.patch` (`git am`, fits on 604da5e5): only used aliases are looked up, each target once. Its test needs 8.2 s with 06164c93 (limit 5 s) and so fails without it. **Proven at 11:44 UTC** with the program of 604da5e5 and the patch: all 27 tests of tests/pipeline_far.rs, pipeline_far_edges.rs and pipeline_far_folders.rs pass, the new one among them.
+
+| `rasp plan`, second call | 0.1.10 | 06164c93 and 93b3b12e | with the patch |
+| --- | --- | --- | --- |
+| tidy Nx repository, 200 libraries | 0.26 s | 2.0 to 2.3 s | 0.37 s |
+| tidy, 500 libraries | 0.55 s | 8.3 s | 1.55 s |
+| tangled, 200 libraries in one circle | 0.24 s | 18.3 s | 2.5 s |
+
 
 
 
