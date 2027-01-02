@@ -29,6 +29,39 @@ fn chosen(tag: &str) -> String {
     format!(r#"\(["'`](?i:(?:[^"'`]*[\s>,+~])?{tag}(?:\s*[,:][^"'`]*{more})?)["'`]\)"#)
 }
 
+const HEAD_ITSELF: &str = r#"(?:\bhead\b["'`)\[\]\d]*|\bdocumentElement\.(?:firstElementChild|children(?:\[0\]|\.item\(0\))))"#;
+
+fn passes_the_name(text: &str, tag: &str) -> bool {
+    static LINK: Shape = OnceLock::new();
+    static META: Shape = OnceLock::new();
+    static TAKES: Shape = OnceLock::new();
+    static HELPS: Shape = OnceLock::new();
+    const ASKS: &str = r"[\w$.]*(?:getElementsByTagName|querySelector(?:All)?)\(\s*([\w$]+)\s*\)";
+    let takes = TAKES.get_or_init(|| Regex::new(ASKS).ok());
+    let helps = HELPS.get_or_init(|| {
+        Regex::new(&format!(
+            r"([\w$]+)\s*(?:=\s*(?:function\s*)?)?\(?\s*([\w$]+)\s*\)?\s*(?:=>|\{{)\s*(?:return\s+)?(?:\[\.{{3}})?{ASKS}"
+        ))
+        .ok()
+    });
+    let gives = if tag == "link" { &LINK } else { &META }.get_or_init(|| {
+        let chosen = chosen(tag);
+        let word = chosen.trim_start_matches(r"\(").trim_end_matches(r"\)");
+        Regex::new(&format!(r"([\w$]+)\s*(?:=\s*|\(\s*){word}")).ok()
+    });
+    let (Some(takes), Some(helps), Some(gives)) = (takes, helps, gives) else {
+        return true;
+    };
+    let first = |found: Captures<'_>| Some(found.get(1)?.as_str().to_owned());
+    let names: BTreeSet<String> = gives.captures_iter(text).filter_map(first).collect();
+    !names.is_empty()
+        && (takes
+            .captures_iter(text)
+            .filter_map(first)
+            .chain(helps.captures_iter(text).filter_map(first))
+            .any(|name| names.contains(&name)))
+}
+
 fn at_once(tag: &str) -> Option<Regex> {
     let chosen = chosen(tag);
     let shape = [
@@ -39,8 +72,10 @@ fn at_once(tag: &str) -> Option<Regex> {
         &format!(
             r#"|\(["'`](?i:(?:[^"'`]*[\s>,+~])?{tag}:(?:first|last|eq|nth|only|lt|gt))"#
         ),
-        &format!(r#"|\bhead\b["'`)\[\]\d]*{CHILDREN}"#),
+        &format!("|{HEAD_ITSELF}{CHILDREN}"),
         r#"|(?:document\.|["'`])head["'`)\[\]\d]*\.firstElementChild\."#,
+        r"|\bdocumentElement\.firstElementChild\.(?:first|last)ElementChild\b",
+        r"|\{[^{}]*\b(?:children|childNodes|(?:first|last)ElementChild)\b[^{}]*\}\s*=\s*[\w$.]*\bhead\b",
         r#"|["'`](?:[^"'`]*[\s>,+~])?head\s*[\s>]\s*\*?:(?:first|last|nth|only)-"#,
     ]
     .concat();
@@ -557,7 +592,7 @@ pub(super) fn finds_by_place(text: &str, tag: &str) -> bool {
     let (Some(first), Some(lists)) = (first, lists) else {
         return true;
     };
-    if first.is_match(text) {
+    if first.is_match(text) || passes_the_name(text, tag) {
         return true;
     }
     if !lists.is_match(text) && !text.contains("head") {
@@ -790,6 +825,43 @@ mod tests {
             "const l = document.querySelectorAll('link'); l?.[1].remove()",
             true,
         ),
+        (
+            "const t = 'link'; document.querySelector(t).href = 'b.css'",
+            true,
+        ),
+        (
+            "let first='link[rel]';document.getElementsByTagName(first)[0].remove()",
+            true,
+        ),
+        (
+            "const $$ = (s) => document.querySelector(s); $$('link').remove()",
+            true,
+        ),
+        (
+            "function one(s) { return document.querySelector(s) } one('link').remove()",
+            true,
+        ),
+        (
+            "function one(s){return document.querySelector(s)} one('.menu').remove();jsx('link',{})",
+            false,
+        ),
+        (
+            "const t='link',s='.menu';make(t);document.querySelector(s).focus()",
+            false,
+        ),
+        (
+            "document.documentElement.firstElementChild.children[2].remove()",
+            true,
+        ),
+        (
+            "document.documentElement.children[0].children[2].remove()",
+            true,
+        ),
+        (
+            "const {children} = document.head; children[2].remove()",
+            true,
+        ),
+        ("const {style} = document.head; log(style)", false),
     ];
 
     #[test]
