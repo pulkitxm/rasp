@@ -11,6 +11,7 @@ use twox_hash::XxHash3_128;
 use super::Hashed;
 use super::cache::{Cache, Content, Found};
 use super::config::Step;
+use super::machine::Named;
 use crate::cache::{FileState, ResultCache};
 use crate::output::hex;
 use crate::script::ScriptKind;
@@ -143,6 +144,7 @@ pub(super) struct Around {
     results: ResultCache,
     cache: PathBuf,
     tools: Option<Mutex<KeptTools>>,
+    names: Mutex<Vec<(String, Arc<Named>)>>,
     seen: Mutex<Seen>,
 }
 
@@ -162,6 +164,7 @@ impl Around {
             results: ResultCache::open(root, DIGESTS, 0),
             cache,
             tools,
+            names: Mutex::default(),
             seen: Mutex::default(),
         }
     }
@@ -206,6 +209,28 @@ impl Around {
                 tools.is_new = crate::cache::write_shared(&self.cache, &file, &text).is_err();
             }
         });
+    }
+
+    pub(super) fn keep_names(&self, cache: &Cache, hash: &str, named: &Arc<Named>) {
+        if !cache.keep_named(hash, named) {
+            let later = || self.names.lock().unwrap_or_else(PoisonError::into_inner);
+            later().push((hash.to_owned(), Arc::clone(named)));
+        }
+    }
+
+    pub(super) fn keep_what_was_learned(&self, cache: &Cache) {
+        let Some(has_new_tools) = self.tools(|tools| tools.is_new) else {
+            return;
+        };
+        let names = || self.names.lock().unwrap_or_else(PoisonError::into_inner);
+        let names = std::mem::take(&mut *names());
+        if !has_new_tools && names.is_empty() || cache.prepare().is_err() {
+            return;
+        }
+        self.keep_tools();
+        for (hash, named) in names {
+            _ = cache.keep_named(&hash, &named);
+        }
     }
 
     pub(super) fn digest_of_a_tool(&self, path: &Path) -> std::io::Result<String> {

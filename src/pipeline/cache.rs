@@ -1009,14 +1009,12 @@ impl Cache {
         serde_json::from_str(&text).ok()
     }
 
-    pub(super) fn keep_named(&self, hash: &str, named: &Named) {
+    pub(super) fn keep_named(&self, hash: &str, named: &Named) -> bool {
         let dir = self.dir.join(NAMED);
-        if self.dir.join("runs").is_dir()
+        self.dir.join("runs").is_dir()
             && std::fs::create_dir_all(&dir).is_ok()
-            && let Ok(text) = serde_json::to_vec(named)
-        {
-            drop(crate::cache::write_shared(&dir, &dir.join(hash), &text));
-        }
+            && serde_json::to_vec(named)
+                .is_ok_and(|text| crate::cache::write_shared(&dir, &dir.join(hash), &text).is_ok())
     }
 
     pub(crate) fn forget(&self, key: &str) {
