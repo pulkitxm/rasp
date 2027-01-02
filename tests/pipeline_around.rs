@@ -962,7 +962,6 @@ fn a_lint_step_runs_again_when_a_variable_that_a_linter_reads_changes() {
         "RBENV_VERSION",
         "RUBYOPT",
         "SDKROOT",
-        "SOURCE_DATE_EPOCH",
         "_JAVA_OPTIONS",
     ] {
         let project = project(&[("rasp.toml", ""), ("a.py", "A = 1\n")]);
@@ -984,5 +983,48 @@ fn a_lint_step_runs_again_when_a_variable_that_a_linter_reads_changes() {
         assert!(!is_cached("one"), "{name}");
         assert!(is_cached("one"), "{name}");
         assert!(!is_cached("two"), "{name} changed");
+    }
+}
+
+#[test]
+fn a_step_stays_cached_when_a_variable_changes_that_no_tool_of_it_reads() {
+    let project = project(&[
+        ("rasp.toml", ""),
+        ("py/rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
+        ("py/a.py", "A = 1\n"),
+        (
+            "c/rasp.toml",
+            "[tasks.lint]\nstep = \"lint\"\n\n[tasks.fmt]\nstep = \"fmt\"\n",
+        ),
+        ("c/a.c", "int a;\n"),
+    ]);
+    let key = |folder: &str, task: &str, variable: (&str, &str)| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["plan", task, "--json"])
+            .current_dir(project.path().join(folder))
+            .env(variable.0, variable.1)
+            .output()
+            .unwrap();
+        let plan: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        plan["nodes"][0]["key"].as_str().unwrap().to_owned()
+    };
+    for (folder, task, name, counts) in [
+        ("py", "lint", "SOURCE_DATE_EPOCH", false),
+        ("c", "fmt", "SOURCE_DATE_EPOCH", false),
+        ("c", "lint", "SOURCE_DATE_EPOCH", true),
+        ("py", "lint", "GEM_HOST_API_KEY", false),
+        ("py", "lint", "GEM_SPEC_CACHE", true),
+        ("py", "lint", "BUNDLE_RUBYGEMS__PKG__GITHUB__COM", false),
+        ("py", "lint", "BUNDLE_GEMFILE", true),
+        ("py", "lint", "BUNDLE_LOCAL__RACK", true),
+    ] {
+        let one = key(folder, task, (name, "1"));
+        assert_eq!(
+            key(folder, task, (name, "1")),
+            one,
+            "{folder} {task} {name}"
+        );
+        let changed = key(folder, task, (name, "2")) != one;
+        assert_eq!(changed, counts, "{folder} {task} {name}");
     }
 }

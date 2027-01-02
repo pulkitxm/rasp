@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -33,7 +33,7 @@ const FAMILIES: [&str; 15] = [
     "SWIFTLINT_",
     "TFLINT_",
 ];
-const VARIABLES: [&str; 43] = [
+const VARIABLES: [&str; 42] = [
     "CARGO_HOME",
     "CLASSPATH",
     "CPATH",
@@ -74,7 +74,6 @@ const VARIABLES: [&str; 43] = [
     "RASP_TOOLS_MIRROR",
     "RUSTUP_HOME",
     "SDKROOT",
-    "SOURCE_DATE_EPOCH",
     "VIRTUAL_ENV",
     "_JAVA_OPTIONS",
 ];
@@ -109,15 +108,33 @@ fn variables() -> &'static str {
     FOUND.get_or_init(read_variables)
 }
 
+fn is_a_credential(name: &str) -> bool {
+    name.starts_with("GEM_HOST_")
+        || name.strip_prefix("BUNDLE_").is_some_and(|setting| {
+            setting.contains("__")
+                && !["BUILD__", "LOCAL__", "MIRROR__"]
+                    .iter()
+                    .any(|start| setting.starts_with(start))
+        })
+}
+
+fn is_read_by_a_tool(name: &OsStr) -> bool {
+    let text = name.to_string_lossy();
+    VARIABLES.contains(&&*text)
+        || FAMILIES.iter().any(|family| text.starts_with(family)) && !is_a_credential(&text)
+}
+
+fn clock_of(step: Step, files: &[String]) -> Option<OsString> {
+    let reads_it = step == Step::Lint
+        && files
+            .iter()
+            .any(|file| crate::tools::cfamily::is_c_family(file));
+    reads_it.then(|| std::env::var_os("SOURCE_DATE_EPOCH"))?
+}
+
 fn read_variables() -> String {
     let mut found: Vec<(OsString, OsString)> = std::env::vars_os()
-        .filter(|(name, _)| {
-            let bytes = name.as_encoded_bytes();
-            VARIABLES.iter().any(|known| name == known)
-                || FAMILIES
-                    .iter()
-                    .any(|family| bytes.starts_with(family.as_bytes()))
-        })
+        .filter(|(name, _)| is_read_by_a_tool(name))
         .collect();
     found.sort_unstable();
     format!("{found:?}")
@@ -245,7 +262,7 @@ fn above(
     files: &[String],
 ) -> Result<Vec<(String, PathBuf)>> {
     let is_sign = |path: &Path| {
-        let name = path.file_name().map(std::ffi::OsStr::as_encoded_bytes);
+        let name = path.file_name().map(OsStr::as_encoded_bytes);
         name.is_some_and(|name| name.starts_with(SIGN.as_bytes()))
     };
     let mut found = Vec::new();
@@ -413,6 +430,7 @@ pub(super) fn surroundings(
             parts.push(cache::hash_files(&above(node, step, loaded, files)?)?);
         }
     }
+    parts.extend(clock_of(step, files).map(|clock| format!("{clock:?}")));
     if compares(&node.spec.args) {
         parts.extend(
             std::iter::once("HEAD")
