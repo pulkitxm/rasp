@@ -591,6 +591,7 @@ fn another_branch_is_refused() {
         said.contains("site is deployed from main, and feature is checked out"),
         "{said}"
     );
+    assert!(!said.contains("there is no branch"), "{said}");
     let said = project.passes(&["deploy", "--if-new"]);
     assert!(said.contains("nothing to deploy: "), "{said}");
     drop(project.git(&["switch", "-q", "--detach", &feature]));
@@ -599,6 +600,17 @@ fn another_branch_is_refused() {
     assert_eq!(project.said(), "", "nothing ran");
     drop(project.git(&["switch", "-q", "--detach", &main]));
     drop(project.passes(&["deploy"]));
+}
+
+#[test]
+fn a_repository_without_the_branch_is_told_to_name_its_own() {
+    let project = Project::new(TWO_STEPS);
+    drop(project.git(&["branch", "-m", "main", "master"]));
+    let said = project.fails(&["deploy", "--dry-run"], 1);
+    assert!(
+        said.contains("there is no branch main here, so name the right one as `branch`"),
+        "{said}"
+    );
 }
 
 #[test]
