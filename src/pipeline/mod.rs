@@ -1193,6 +1193,9 @@ impl Scheduler<'_> {
     }
 
     fn key(&mut self, index: usize) -> Result<Option<String>> {
+        if self.running > 0 {
+            self.hashes.forget_the_list();
+        }
         let ring = Keyring {
             graph: self.graph,
             loaded: self.loaded,
@@ -1214,6 +1217,9 @@ impl Scheduler<'_> {
     }
 
     fn key_with(&mut self, index: usize, base: Option<&String>) -> Result<Option<String>> {
+        if self.running > 0 {
+            self.hashes.forget_the_list();
+        }
         let ring = Keyring {
             graph: self.graph,
             loaded: self.loaded,
@@ -1580,6 +1586,7 @@ impl Scheduler<'_> {
         }
         self.watch(index, node)?;
         self.running += 1;
+        self.hashes.forget_the_list();
         self.files = Files::Changed;
         Ok(Next::Start)
     }

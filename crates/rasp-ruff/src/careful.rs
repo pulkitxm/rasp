@@ -200,7 +200,25 @@ fn parts(source: &str, is_mark: fn(&str) -> bool) -> Option<Vec<Vec<String>>> {
     Some(parts)
 }
 
+fn may_hold_a_part(source: &str) -> bool {
+    let mut left = source;
+    while let Some((_, comment)) = left.find('#').and_then(|at| left.split_at_checked(at)) {
+        let text = comment.trim_start_matches(['#', ' ']).trim_start();
+        if is_read_by_a_program(comment)
+            || text.starts_with("region")
+            || text.starts_with("endregion")
+        {
+            return true;
+        }
+        left = text;
+    }
+    false
+}
+
 fn moves_a_part(source: &str, found: &[Diagnostic]) -> bool {
+    if fixes_of(found, UNSORTED_IMPORTS).next().is_none() || !may_hold_a_part(source) {
+        return false;
+    }
     let parts = |source: &str| parts(source, opens_or_ends_a_part);
     parts(source).is_some_and(|before| {
         before.len() > 1
@@ -210,6 +228,9 @@ fn moves_a_part(source: &str, found: &[Diagnostic]) -> bool {
 }
 
 fn empties_a_part(source: &str, found: &[Diagnostic]) -> bool {
+    if !may_hold_a_part(source) {
+        return false;
+    }
     let inside = |source: &str| {
         let parts = parts(source, is_read_by_a_program)?;
         let last = parts.len().checked_sub(1)?;
@@ -488,7 +509,7 @@ fn risky_rules(
         .into_iter()
         .filter(|(_, is_risky)| is_risky(path, source, found))
         .map(|(rule, _)| rule);
-    let is_marked = has_marked_parts(source);
+    let is_marked = found.iter().any(reaches_out_of_a_part) && has_marked_parts(source);
     let reaching = found
         .iter()
         .filter(|found| is_marked && reaches_out_of_a_part(found))
@@ -583,4 +604,35 @@ pub(crate) fn lint_fix<'a>(
         },
     )?;
     fix(&careful)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{may_hold_a_part, opens_or_ends_a_part, parts};
+
+    #[test]
+    fn only_a_file_with_a_mark_is_read_for_its_parts() {
+        let marked = [
+            "# region tea\n",
+            "a = 1  #\tendregion\n",
+            "a = '#'  ## [START tea]\n",
+            "#\n\n###{ tea\n",
+            "if a:\n    # tag::tea[]\n    pass\n",
+            "a = \"# b\"  # --8<-- [start:tea]\n",
+        ];
+        for source in marked {
+            assert!(may_hold_a_part(source), "{source}");
+            let found = parts(source, opens_or_ends_a_part).unwrap();
+            assert!(found.len() > 1, "{source}");
+        }
+        let plain = [
+            "import os\n",
+            "a = region  # the region\n",
+            "#\n# a\n# START\n",
+        ];
+        for source in plain {
+            assert!(!may_hold_a_part(source), "{source}");
+        }
+        assert!(!may_hold_a_part(&"# ".repeat(1 << 20)));
+    }
 }
