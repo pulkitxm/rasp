@@ -1,6 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[cfg(unix)]
+#[path = "support/signals.rs"]
+mod signals;
+
 const RASP: &str = env!("CARGO_BIN_EXE_rasp");
 
 struct Repo {
@@ -1267,6 +1271,7 @@ fn globs_of_biome_1_hold_at_every_depth() {
 #[cfg(unix)]
 #[test]
 fn a_move_that_is_stopped_before_its_proof_is_undone() {
+    signals::are_heard();
     let old = "{ \"semi\": false }\n";
     let repo = Repo::new(&[(".prettierrc", old)]);
     for number in 0..3000 {
