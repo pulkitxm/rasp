@@ -1,0 +1,42 @@
+name: steadier mac
+
+on:
+  push:
+    branches: [steadier-tools-2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: steadier-mac
+  cancel-in-progress: false
+
+jobs:
+  mac:
+    name: Steadier tools on macOS
+    runs-on: macos-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Start 1 to 64 programs at once, each way in the same round
+        timeout-minutes: 60
+        run: cargo run --release --manifest-path .github/steadier/starts/Cargo.toml -- 200
+      - name: Build the changed tests
+        if: ${{ !cancelled() }}
+        id: build
+        run: python3 .github/steadier/rounds.py build
+      - name: Run every test file that changed once
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 60
+        run: python3 .github/steadier/rounds.py changed
+      - name: Run each timing test 40 times
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 90
+        run: python3 .github/steadier/rounds.py timing 40
+      - name: Run the growth test of the formatter 300 times
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 90
+        run: python3 .github/steadier/rounds.py growth 300

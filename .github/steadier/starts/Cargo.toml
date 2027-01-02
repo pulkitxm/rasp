@@ -1,0 +1,13 @@
+[package]
+name = "starts"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+nix = { version = "0.32", default-features = false, features = ["process", "signal", "fs"] }
+
+[profile.release]
+opt-level = 3
+
+[workspace]
