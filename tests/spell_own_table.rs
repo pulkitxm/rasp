@@ -281,3 +281,23 @@ fn what_cannot_be_said_keeps_the_old_file() {
     );
     assert_eq!(read(&shop.root.join("pyproject.toml")), old);
 }
+
+#[test]
+fn a_file_type_glob_that_starts_in_any_folder_still_matches_names() {
+    let [the, _, _] = wrong();
+    let shop = Project::new(&[(
+        "typos.toml",
+        &format!(
+            "[type.notes]\nextend-glob = [\"**/*.md\"]\nextend-words = {{ {the} = \"{the}\" }}\n"
+        ),
+    )]);
+    let before = shop.found(&[]).0;
+    assert_eq!(before, ALL[1..]);
+    let (code, out, err) = shop.run(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert!(!shop.root.join("typos.toml").exists(), "{out}{err}");
+    let (after, err) = shop.found(&[]);
+    assert_eq!(after, before, "{err}");
+    let rasp = read(&shop.root.join("rasp.toml"));
+    assert!(rasp.contains("\"**/*.md\""), "{rasp}");
+}

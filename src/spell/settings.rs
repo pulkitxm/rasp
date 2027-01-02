@@ -122,6 +122,14 @@ impl Settings {
     }
 }
 
+pub(crate) fn needs_a_folder(glob: &str) -> bool {
+    let mut name = glob;
+    while let Some(rest) = name.strip_prefix("**/") {
+        name = rest;
+    }
+    name.contains('/') && !name.contains(['{', '['])
+}
+
 impl FileType {
     fn sets_something(&self) -> bool {
         let lists = [
@@ -145,7 +153,7 @@ impl FileType {
     }
 
     fn validate(&self, place: &str) -> Result<()> {
-        if let Some(glob) = self.files.iter().find(|glob| glob.contains('/')) {
+        if let Some(glob) = self.files.iter().find(|glob| needs_a_folder(glob)) {
             bail!(
                 "`files` in [{place}] matches the names of files, so `{glob}` with a `/` never matches"
             );
