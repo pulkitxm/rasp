@@ -487,9 +487,7 @@ fn parse_srcset<'a>(input: &'a str, allocator: &'a Allocator) -> Option<Vec<Cand
                     value.parse::<f64>().ok().filter(|&v| v > 0.0 && v < 1e21)
                 }
                 // A zero density is kept (DIVERGENCES.md#srcset-zero-density)
-                'x' if is_floating_point(value) => {
-                    value.parse::<f64>().ok().filter(|&v| v >= 0.0 && v.is_finite())
-                }
+                'x' if is_floating_point(value) => value.parse::<f64>().ok().filter(|&v| v >= 0.0),
                 _ => None,
             }?;
             // One descriptor per candidate and one kind per list:
@@ -498,12 +496,24 @@ fn parse_srcset<'a>(input: &'a str, allocator: &'a Allocator) -> Option<Vec<Cand
                 return None;
             }
             kind = Some(unit);
-            descriptor =
-                Some((allocator.alloc_str(zmij_ecma::Buffer::new().format(parsed)), unit_str));
+            let printed = allocator.alloc_str(zmij_ecma::Buffer::new().format(parsed));
+            if !has_same_digits(value, printed) {
+                return None;
+            }
+            descriptor = Some((printed, unit_str));
         }
         candidates.push(Candidate { url, descriptor });
     }
     (!candidates.is_empty()).then_some(candidates)
+}
+
+fn has_same_digits(written: &str, printed: &str) -> bool {
+    let digits = |number: &str| {
+        let mantissa = number.split(['e', 'E']).next().unwrap_or_default();
+        let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+        digits.trim_matches('0').to_owned()
+    };
+    digits(written) == digits(printed)
 }
 
 /// `/^-?(?:[0-9]+|[0-9]*\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/`
