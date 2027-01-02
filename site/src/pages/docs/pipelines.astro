@@ -254,7 +254,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   <h2>Run tasks in every package</h2>
   <p>
     In a monorepo, <code>workspaces = true</code> runs a task once in every
-    workspace package, in that package's directory. rasp reads the same
+    workspace package, in that package's directory. A package at the root counts
+    too, such as a <code>Cargo.toml</code> with both <code>[package]</code> and{" "}
+    <code>[workspace]</code>. rasp reads the same
     workspace config as{" "}
     <a href="/docs/commands/workspaces/">
       <code>rasp workspaces</code>
