@@ -1,15 +1,19 @@
 use crate::JsRuleAction;
 use crate::services::semantic::Semantic;
+use crate::utils::module_kind::takes_a_default_import;
 use biome_analyze::{
     FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
 };
 use biome_console::markup;
 use biome_js_factory::make;
-use biome_js_syntax::AnyJsMemberExpression;
+use biome_js_semantic::SemanticModel;
+use biome_js_syntax::AnyJsRoot;
 use biome_js_syntax::JsImport;
 use biome_js_syntax::JsLanguage;
 use biome_js_syntax::JsModuleItemList;
 use biome_js_syntax::JsSyntaxKind;
+use biome_js_syntax::JsUnaryExpression;
+use biome_js_syntax::JsUnaryOperator;
 use biome_js_syntax::T;
 use biome_js_syntax::{AnyPossibleGlobalIdentifier, global_identifier};
 use biome_rowan::AstNode;
@@ -93,7 +97,10 @@ impl Rule for NoProcessGlobal {
     }
 
     fn action(ctx: &RuleContext<Self>, _state: &Self::State) -> Option<JsRuleAction> {
-        if AnyJsMemberExpression::can_cast(ctx.query().syntax().kind()) {
+        let root = ctx.root();
+        let is_first = first_process(&root, ctx.model())
+            .is_some_and(|first| first == *ctx.query().syntax());
+        if !is_first || !takes_a_default_import(&root, ctx.file_path()) || asks_for_process(&root) {
             return None;
         }
         let top_level_statement = ctx
@@ -152,6 +159,28 @@ impl Rule for NoProcessGlobal {
             mutation,
         ))
     }
+}
+
+fn first_process(root: &AnyJsRoot, model: &SemanticModel) -> Option<SyntaxNode<JsLanguage>> {
+    root.syntax()
+        .descendants()
+        .filter(|node| node.kind() == JsSyntaxKind::JS_IDENTIFIER_EXPRESSION)
+        .filter_map(AnyPossibleGlobalIdentifier::cast)
+        .find(|node| {
+            global_identifier(node).is_some_and(|(reference, name)| {
+                name.text() == "process" && model.binding(&reference).is_none()
+            })
+        })
+        .map(AstNode::into_syntax)
+}
+
+fn asks_for_process(root: &AnyJsRoot) -> bool {
+    root.syntax()
+        .descendants()
+        .filter_map(JsUnaryExpression::cast)
+        .filter(|unary| unary.operator() == Ok(JsUnaryOperator::Typeof))
+        .filter_map(|unary| unary.argument().ok())
+        .any(|argument| argument.to_trimmed_text().text() == "process")
 }
 
 fn is_top_level_statement(node: &SyntaxNode<JsLanguage>) -> bool {
