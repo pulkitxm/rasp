@@ -962,7 +962,7 @@ fn prompts() -> Value {
         {
             "name": "setup-rasp",
             "title": "Set up rasp",
-            "description": "Walk through adding rasp.toml, agent hooks and CI to this project",
+            "description": "Walk through the first look, the repairs, agent hooks and CI for this project",
             "arguments": []
         }
     ])
@@ -1082,7 +1082,7 @@ fn get_prompt(params: &Value) -> Result<Value, String> {
         }
         "setup-rasp" => Ok(prompt_reply(
             "Set up rasp",
-            "Set up rasp in this project: run `rasp init --agents` to wire hooks and MCP for the coding agents in use, add a rasp.toml with the rules this codebase needs (see `rasp rules` and `rasp schema`), run `rasp check --fix`, fix what remains, and add CI with `rasp init --ci github`.",
+            "Set up rasp in this project. It works without a config, so write none first. Look with `rasp check -q`, `rasp lint -q` and `rasp fmt -l`, which change nothing, and tell me what they find. When I agree, run `rasp lint --fix`, `rasp check --fix` and `rasp fmt`, in this order, and fix the rest by hand. Then offer `rasp init --agents` for hooks and MCP in the coding agents in use, `rasp init --local-ci` when the project has CI, and `rasp init --ci github` when it has none.",
         )),
         other => Err(format!(
             "unknown prompt `{other}`; available: fix-findings, explain-rule, setup-rasp"
@@ -1262,6 +1262,31 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":3,"method":"prompts/get","params":{"name":"explain-rule","arguments":{}}}"#,
         );
         assert_eq!(value["error"]["code"], -32602, "{value}");
+    }
+
+    #[test]
+    fn the_setup_prompt_looks_first_and_formats_last() {
+        let value = reply(
+            r#"{"jsonrpc":"2.0","id":5,"method":"prompts/get","params":{"name":"setup-rasp"}}"#,
+        );
+        let text = &value["result"]["messages"][0]["content"]["text"];
+        let text = text.as_str().unwrap();
+        let steps = [
+            "check -q",
+            "lint -q",
+            "fmt -l",
+            "lint --fix",
+            "check --fix",
+            "fmt`,",
+        ];
+        let places: Vec<_> = steps
+            .iter()
+            .map(|step| text.find(&format!("`rasp {step}")))
+            .collect();
+        assert!(
+            places.iter().all(Option::is_some) && places.is_sorted(),
+            "{text}"
+        );
     }
 
     #[test]
