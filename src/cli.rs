@@ -2628,8 +2628,24 @@ fn add_unread(failed: &mut Vec<engine::ToolFailure>, code: u8) -> Result<u8> {
     } else {
         2
     };
+    let is_named = |path: &Path| {
+        let name = crate::skipped::shown(path);
+        unread.iter().any(|failure| failure.message.contains(&name))
+    };
+    let python = python::unread();
+    let python = python.iter().filter(|(path, _)| !is_named(path));
+    failed.extend(python.map(unread_python));
     failed.extend(unread);
     Ok(code)
+}
+
+fn unread_python((path, reason): &(PathBuf, String)) -> engine::ToolFailure {
+    let message = format!("{} was not checked: {reason}", crate::skipped::shown(path));
+    engine::ToolFailure {
+        tool: "ruff".to_owned(),
+        problem: engine::Problem::Unread,
+        message: visible_but_colored(&message),
+    }
 }
 
 fn merged_lint(
