@@ -4,6 +4,7 @@ pub(crate) struct Entry {
     pub(crate) value: String,
     pub(crate) line: usize,
     pub(crate) is_literal: bool,
+    pub(crate) plain_dollars: Vec<usize>,
     pub(crate) comments: Vec<String>,
 }
 
@@ -21,8 +22,9 @@ fn valid_key(key: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-')
 }
 
-fn unescape(raw: &str) -> String {
+fn unescape(raw: &str) -> (String, Vec<usize>) {
     let mut out = String::with_capacity(raw.len());
+    let mut dollars = Vec::new();
     let mut chars = raw.chars();
     while let Some(c) = chars.next() {
         if c != '\\' {
@@ -33,11 +35,33 @@ fn unescape(raw: &str) -> String {
             Some('n') => out.push('\n'),
             Some('r') => out.push('\r'),
             Some('t') => out.push('\t'),
-            Some(other) => out.push(other),
+            Some(other) => {
+                if other == '$' {
+                    dollars.push(out.len());
+                }
+                out.push(other);
+            }
             None => out.push('\\'),
         }
     }
-    out
+    (out, dollars)
+}
+
+fn with_plain_dollars(raw: &str) -> (String, Vec<usize>) {
+    let mut out = String::with_capacity(raw.len());
+    let mut dollars = Vec::new();
+    let mut at = 0;
+    for (slash, _) in raw.match_indices("\\$") {
+        let named = raw.get(slash + 2..).and_then(|rest| rest.chars().next());
+        if !named.is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '_' | '{')) {
+            continue;
+        }
+        out.push_str(raw.get(at..slash).unwrap_or_default());
+        dollars.push(out.len());
+        at = slash + 1;
+    }
+    out.push_str(raw.get(at..).unwrap_or_default());
+    (out, dollars)
 }
 
 fn closing(text: &str, quote: char) -> Option<usize> {
@@ -60,7 +84,7 @@ fn closing(text: &str, quote: char) -> Option<usize> {
 
 enum Quoted {
     No,
-    Closed(String, usize),
+    Closed((String, Vec<usize>), usize),
     Open(String),
 }
 
@@ -89,10 +113,10 @@ fn quoted(rest: &str, following: &[&str]) -> Quoted {
     match end {
         Some(end) if ends_well => {
             let inner = body.get(..end).unwrap_or_default();
-            let value = if quote == '"' {
-                unescape(inner)
-            } else {
-                inner.to_owned()
+            let value = match quote {
+                '"' => unescape(inner),
+                '`' => with_plain_dollars(inner),
+                _ => (inner.to_owned(), Vec::new()),
             };
             Quoted::Closed(value, more)
         }
@@ -149,31 +173,34 @@ pub(crate) fn parse(text: &str) -> (Vec<Entry>, Vec<ParseError>) {
         }
         let is_spaced = rest.starts_with(char::is_whitespace);
         let rest = rest.trim_start();
-        let (value, end) = match quoted(rest, lines.get(index..).unwrap_or_default()) {
-            Quoted::Closed(value, more) => (value, index + more),
-            Quoted::Open(value) => {
-                errors.push(ParseError {
-                    line: number,
-                    message: "quoted value is never closed".to_owned(),
-                });
-                (value, index)
-            }
-            Quoted::No => {
-                let is_comment = |at: &usize| {
-                    let before = rest.get(..*at).unwrap_or_default();
-                    before.ends_with([' ', '\t']) || *at == 0 && is_spaced
-                };
-                let cut = rest.match_indices('#').map(|(at, _)| at).find(is_comment);
-                let cut = cut.unwrap_or(rest.len());
-                (rest.get(..cut).unwrap_or(rest).trim().to_owned(), index)
-            }
-        };
+        let ((value, plain_dollars), end) =
+            match quoted(rest, lines.get(index..).unwrap_or_default()) {
+                Quoted::Closed(value, more) => (value, index + more),
+                Quoted::Open(value) => {
+                    errors.push(ParseError {
+                        line: number,
+                        message: "quoted value is never closed".to_owned(),
+                    });
+                    ((value, Vec::new()), index)
+                }
+                Quoted::No => {
+                    let is_comment = |at: &usize| {
+                        let before = rest.get(..*at).unwrap_or_default();
+                        before.ends_with([' ', '\t']) || *at == 0 && is_spaced
+                    };
+                    let cut = rest.match_indices('#').map(|(at, _)| at).find(is_comment);
+                    let cut = cut.unwrap_or(rest.len());
+                    let value = rest.get(..cut).unwrap_or(rest).trim();
+                    (with_plain_dollars(value), index)
+                }
+            };
         index = end;
         entries.push(Entry {
             key: key.to_owned(),
             value,
             line: number,
             is_literal: rest.starts_with('\''),
+            plain_dollars,
             comments: std::mem::take(&mut comments),
         });
     }

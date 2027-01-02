@@ -359,49 +359,77 @@ fn check_values(
 }
 
 static REFERENCE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"\\?\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^{}]*))?\}|([A-Za-z_][A-Za-z0-9_]*))")
-        .ok()
+    Regex::new(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^{}]*))?\}|([A-Za-z_][A-Za-z0-9_]*))").ok()
 });
 
 const MOST_REPLACED: usize = 1 << 20;
+const DEEPEST: usize = 64;
 
-fn expanded(entry: &Entry, entries: &BTreeMap<&str, &Entry>, left: &mut usize) -> String {
-    let mut value = entry.value.clone();
-    if entry.is_literal || !value.contains('$') {
-        return value;
-    }
-    let Some(reference) = REFERENCE.as_ref() else {
-        return value;
-    };
-    for _ in 0..8 {
-        let next = reference.replace_all(&value, |found: &regex::Captures<'_>| {
-            let whole = found.get(0).map_or("", |whole| whole.as_str());
-            let name = found.get(1).or_else(|| found.get(3));
-            let name = name.map_or("", |name| name.as_str());
-            if whole.starts_with('\\') || name == entry.key {
-                return whole.to_owned();
-            }
-            let set = entries.get(name).map(|entry| entry.value.as_str());
-            let set = set.filter(|value| !value.is_empty() || found.get(2).is_none());
-            let set = set
-                .map(str::to_owned)
-                .or_else(|| std::env::var(name).ok())
-                .or_else(|| found.get(2).map(|text| text.as_str().to_owned()));
-            let Some((set, rest)) = set.and_then(|set| {
-                let rest = left.checked_sub(set.len())?;
-                Some((set, rest))
-            }) else {
-                return whole.to_owned();
-            };
-            *left = rest;
-            set
-        });
-        if next == value {
-            break;
+struct Expansion<'a> {
+    entries: &'a BTreeMap<&'a str, &'a Entry>,
+    known: BTreeMap<&'a str, String>,
+    above: Vec<&'a str>,
+    left: usize,
+}
+
+impl<'a> Expansion<'a> {
+    fn of(&mut self, entry: &'a Entry) -> String {
+        if let Some(known) = self.known.get(entry.key.as_str()) {
+            return known.clone();
         }
-        value = next.into_owned();
+        let value = if entry.is_literal {
+            entry.value.clone()
+        } else {
+            self.above.push(&entry.key);
+            let value = self.filled(&entry.value, &entry.plain_dollars);
+            _ = self.above.pop();
+            value
+        };
+        drop(self.known.insert(&entry.key, value.clone()));
+        value
     }
-    value
+
+    fn filled(&mut self, text: &str, plain_dollars: &[usize]) -> String {
+        let Some(reference) = REFERENCE.as_ref().filter(|_| text.contains('$')) else {
+            return text.to_owned();
+        };
+        reference
+            .replace_all(text, |found: &regex::Captures<'_>| {
+                let whole = found.get(0).map_or("", |whole| whole.as_str());
+                let at = found.get(0).map_or(0, |whole| whole.start());
+                let name = found.get(1).or_else(|| found.get(3));
+                let name = name.map_or("", |name| name.as_str());
+                let default = found.get(2).map(|text| text.as_str());
+                let set = plain_dollars
+                    .binary_search(&at)
+                    .is_err()
+                    .then(|| self.value_of(name, default))
+                    .flatten();
+                let left = set
+                    .as_ref()
+                    .and_then(|set| self.left.checked_sub(set.len()));
+                let (Some(set), Some(left)) = (set, left) else {
+                    return whole.to_owned();
+                };
+                self.left = left;
+                set
+            })
+            .into_owned()
+    }
+
+    fn value_of(&mut self, name: &str, default: Option<&str>) -> Option<String> {
+        if self.above.len() > DEEPEST {
+            return None;
+        }
+        let counts = |value: &String| default.is_none() || !value.is_empty();
+        let is_above = self.above.contains(&name);
+        let entry = self.entries.get(name).copied().filter(|_| !is_above);
+        entry
+            .map(|entry| self.of(entry))
+            .filter(counts)
+            .or_else(|| std::env::var(name).ok().filter(counts))
+            .or_else(|| default.map(|text| self.filled(text, &[])))
+    }
 }
 
 fn values_of(parsed: &[&Parsed]) -> BTreeMap<String, (String, usize)> {
@@ -414,13 +442,15 @@ fn values_of(parsed: &[&Parsed]) -> BTreeMap<String, (String, usize)> {
     for file in parsed {
         entries.extend(file.keys());
     }
-    let mut left = MOST_REPLACED;
+    let mut expansion = Expansion {
+        entries: &entries,
+        known: BTreeMap::new(),
+        above: Vec::new(),
+        left: MOST_REPLACED,
+    };
     entries
         .iter()
-        .map(|(key, entry)| {
-            let value = expanded(entry, &entries, &mut left);
-            ((*key).to_owned(), (value, entry.line))
-        })
+        .map(|(key, entry)| ((*key).to_owned(), (expansion.of(entry), entry.line)))
         .collect()
 }
 
