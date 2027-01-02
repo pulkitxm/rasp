@@ -235,6 +235,52 @@ fn a_package_that_denies_warnings_does_so_from_every_folder() {
 }
 
 #[test]
+fn a_package_denies_the_warnings_of_each_linter_alone_and_in_quiet() {
+    for (file, text) in [
+        ("web/Dockerfile", "FROM alpine:3.20\nLABEL Name=app\n"),
+        ("web/index.js", "const unused = 1;\n"),
+    ] {
+        let (_dir, root) = project();
+        std::fs::create_dir_all(root.join("web")).unwrap();
+        std::fs::write(root.join("rasp.toml"), "").unwrap();
+        std::fs::write(root.join(file), text).unwrap();
+        for args in [&[][..], &["--quiet"]] {
+            let (text, code) = lint(&root, args);
+            assert_eq!(code, Some(0), "{file} {args:?}\n{text}");
+        }
+        std::fs::write(root.join("web/rasp.toml"), DENIED).unwrap();
+        for args in [&[][..], &["--quiet"]] {
+            let (text, code) = lint(&root, args);
+            assert_eq!(code, Some(1), "{file} {args:?}\n{text}");
+        }
+    }
+}
+
+#[test]
+fn the_lint_step_of_a_pipeline_follows_the_rasp_toml_of_a_package() {
+    for (file, text) in [
+        ("web/Dockerfile", "FROM alpine:3.20\nLABEL Name=app\n"),
+        ("web/index.js", "const unused = 1;\n"),
+    ] {
+        let (_dir, root) = project();
+        std::fs::create_dir_all(root.join("web")).unwrap();
+        let pipeline = "[pipelines.ci]\ntasks = [\"lint\"]\n\n[tasks.lint]\nstep = \"lint\"\n";
+        std::fs::write(root.join("rasp.toml"), pipeline).unwrap();
+        std::fs::write(root.join("web/rasp.toml"), DENIED).unwrap();
+        std::fs::write(root.join(file), text).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["ci", "--no-cache"])
+            .current_dir(&root)
+            .env("NO_COLOR", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned();
+        assert_eq!(output.status.code(), Some(1), "{file}\n{text}");
+    }
+}
+
+#[test]
 fn the_table_of_one_linter_denies_only_its_own_warnings() {
     let (_dir, root) = project();
     std::fs::write(

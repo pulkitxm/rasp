@@ -2444,7 +2444,11 @@ fn engine_reports(
     if let Some(script) = script {
         let args: Vec<OsString> = [OsString::from("--format"), OsString::from("json")]
             .into_iter()
-            .chain(without_format(script.args()))
+            .chain(
+                without_format(script.args())
+                    .into_iter()
+                    .filter(|arg| !is_quiet(arg)),
+            )
             .collect();
         let mut script = script.as_json(&args)?;
         if pick_scripts(setup, only.as_ref(), &mut script) {
@@ -3008,7 +3012,8 @@ impl External {
         }
         let failing = self.outcome.count(Severity::Error) > 0
             || (setup.flag(DENY_WARNINGS) && self.outcome.count(Severity::Warn) > 0);
-        Ok(setup.forgiven(u8::from(failing)))
+        let code = setup.forgiven(u8::from(failing));
+        setup.denied(code, &self.outcome.diagnostics)
     }
 }
 
@@ -3241,6 +3246,16 @@ fn shown_beside_python(setup: &Setup, quiet: bool) -> Result<Option<usize>> {
     Ok(Some(scan(setup, found.scripts)?.beside_python))
 }
 
+fn said_as_json(setup: &Setup, script: oxlint::Invocation) -> Result<u8> {
+    let mut json = Vec::new();
+    let code = setup.forgiven(script_report(setup, script, &mut json)?);
+    rasp_write::stdout().lock().write_all(&json)?;
+    let text = String::from_utf8_lossy(&json);
+    let found = pipeline::parse_lint(&text, &setup.root, &setup.cwd)
+        .map_or_else(Vec::new, |(found, _)| found);
+    setup.denied(code, &found)
+}
+
 fn lint_with(
     setup: Setup,
     ruff: Option<python::Invocation>,
@@ -3323,12 +3338,7 @@ fn lint_with(
     {
         codes.push(if std::env::var_os(LINT_JSON).is_some() {
             script.accept_no_files();
-            crash::once("oxlint", || {
-                let mut json = Vec::new();
-                let code = setup.forgiven(script_report(&setup, script, &mut json)?);
-                rasp_write::stdout().lock().write_all(&json)?;
-                Ok(code)
-            })?
+            crash::once("oxlint", || said_as_json(&setup, script))?
         } else {
             let code = crash::once("oxlint", || Ok(setup.settle(oxlint::run(script)?)))?;
             if setup.flag(DIFF) && details::has_safe_repairs() {
