@@ -1689,6 +1689,8 @@ pub(crate) fn execute(
     detail: Detail,
 ) -> Result<Done> {
     drop(parse_reports(&options.reports)?);
+    #[cfg(unix)]
+    crate::child::expect_tasks();
     let running = running(graph, loaded)?;
     let gathered = if loaded.secrets.get().is_some() {
         Secrets::default()

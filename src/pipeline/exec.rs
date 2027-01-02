@@ -258,6 +258,10 @@ fn base_env(command: &mut Command, node: &Node, ctx: &Context<'_>) {
         .env("RASP_TASK_ID", &node.id)
         .env("RASP_ROOT", ctx.root)
         .env(RUNNING, &ctx.running);
+    #[cfg(unix)]
+    {
+        _ = command.env(crate::child::STARTED_BY, std::process::id().to_string());
+    }
     if ctx.is_strict {
         _ = command.env(crate::strict::VARIABLE, "1");
     }

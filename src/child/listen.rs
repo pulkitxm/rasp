@@ -3,7 +3,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, TrySendError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{Finished, GRACE, Outcome, cannot_talk, pause};
+use super::{Finished, GRACE, Outcome, Waiting, cannot_talk, pause};
 use crate::process_tree::ProcessTree;
 
 const PIECE: usize = 64 * 1024;
@@ -18,7 +18,7 @@ pub(super) fn to(
     mark: &[u8],
     limit: Duration,
 ) -> std::io::Result<Outcome> {
-    let started = Instant::now();
+    let mut started = Waiting::new();
     let said = pieces_as_they_are_read(child.take_stdout())?;
     let complained = first_pieces(child.take_stderr())?;
     let mut heard = Heard::new(mark);
@@ -34,6 +34,7 @@ pub(super) fn to(
             });
         }
         let wait = pause(started.elapsed());
+        let before = Instant::now();
         match said.recv_timeout(wait) {
             Ok(piece) => {
                 if let Some(answer) = heard.hear(piece) {
@@ -44,6 +45,7 @@ pub(super) fn to(
             Err(RecvTimeoutError::Disconnected) => thread::sleep(wait),
             Err(RecvTimeoutError::Timeout) => {}
         }
+        started.slept(before.elapsed().saturating_sub(wait));
         if started.elapsed() >= limit && child.try_wait()?.is_none() {
             child.kill();
             return Ok(Outcome::TimedOut);

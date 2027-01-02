@@ -160,9 +160,16 @@ fn main() -> ExitCode {
     if let Some(code) = child::enter_own_session() {
         return code;
     }
+    #[cfg(unix)]
+    if let Some(code) = child::look_after_tasks() {
+        return code;
+    }
     child::reserve_no_space();
     crash::watch();
-    crash::settle(run())
+    let code = crash::settle(run());
+    #[cfg(unix)]
+    child::let_the_attendant_go();
+    code
 }
 
 fn run() -> ExitCode {
