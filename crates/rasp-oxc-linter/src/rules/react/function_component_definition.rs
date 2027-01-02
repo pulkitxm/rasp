@@ -501,12 +501,7 @@ mod fix {
                 parts.async_prefix, parts.type_parameters, parts.params, parts.return_type, body
             ),
         };
-        let text = ctx.source_range(parts.replace_span);
-        let ends_on_its_own_line = text
-            .strip_suffix(';')
-            .is_some_and(|text| text.trim_end_matches([' ', '\t']).ends_with(['\n', '\r']));
-        let sign = if ends_on_its_own_line { "\n;" } else { "" };
-        (parts.replace_span, function + sign)
+        (parts.replace_span, function)
     }
 
     struct FunctionParts<'a> {
