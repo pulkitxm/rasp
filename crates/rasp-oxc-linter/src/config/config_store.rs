@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -81,31 +82,6 @@ pub struct Config {
 }
 
 impl Config {
-    fn adds_tsgolint_rules(
-        &self,
-        plugins: LintPlugins,
-        overridden: &ResolvedOxlintOverride,
-    ) -> bool {
-        let added = plugins & !self.base.config.plugins;
-        let turned_off = |rule: &RuleEnum| {
-            overridden
-                .rules
-                .builtin_rules
-                .iter()
-                .any(|(other, config)| other == rule && !config.severity.is_warn_deny())
-        };
-        RULES.iter().any(|rule| {
-            rule.is_tsgolint_rule()
-                && LintPlugins::try_from(rule.plugin_name())
-                    .is_ok_and(|plugin| !plugin.is_empty() && added.contains(plugin))
-                && self
-                    .categories
-                    .get(&rule.category())
-                    .is_some_and(|severity| severity.is_warn_deny())
-                && !turned_off(rule)
-        })
-    }
-
     fn builtin_rule_plugins(plugins: LintPlugins) -> LintPlugins {
         plugins
     }
@@ -374,7 +350,6 @@ pub struct ConfigStore {
     with_chosen_rules: Option<Config>,
     nested_configs: FxHashMap<PathBuf, Config>,
     external_plugin_store: Arc<ExternalPluginStore>,
-    chosen_typed_rules: Vec<String>,
 }
 
 impl ConfigStore {
@@ -394,14 +369,7 @@ impl ConfigStore {
             with_chosen_rules,
             nested_configs,
             external_plugin_store: Arc::new(external_plugin_store),
-            chosen_typed_rules: Vec::new(),
         }
-    }
-
-    #[must_use]
-    pub fn with_chosen_typed_rules(mut self, names: Vec<String>) -> Self {
-        self.chosen_typed_rules = names;
-        self
     }
 
     fn root(&self) -> &Config {
@@ -463,36 +431,17 @@ impl ConfigStore {
         Some(builtin_rules.len() + external_rules.len())
     }
 
-    pub fn tsgolint_rules(&self) -> Vec<String> {
-        let mut names: Vec<String> = std::iter::once(self.root())
-            .chain(self.nested_configs.values())
-            .flat_map(|config| {
-                let overridden = config.overrides.iter().flat_map(|it| &it.rules.builtin_rules);
-                config.base.rules.iter().chain(overridden)
-            })
-            .filter(|(rule, config)| rule.is_tsgolint_rule() && config.severity.is_warn_deny())
-            .map(|(rule, _)| format!("{}/{}", rule.plugin_name(), rule.name()))
-            .chain(self.chosen_typed_rules.iter().cloned())
-            .collect();
-        names.sort_unstable();
-        names.dedup();
-        names
-    }
-
-    pub fn has_tsgolint_rules(&self) -> bool {
-        if !self.chosen_typed_rules.is_empty() {
-            return true;
+    pub fn typed_rules_of<'f>(&self, files: impl Iterator<Item = &'f Path>) -> Vec<String> {
+        let mut names = BTreeSet::new();
+        for file in files {
+            let state = self.resolve(file);
+            let typed = state
+                .rules
+                .iter()
+                .filter(|(rule, config)| rule.is_tsgolint_rule() && config.severity.is_warn_deny());
+            names.extend(typed.map(|(rule, _)| (rule.plugin_name(), rule.name())));
         }
-        std::iter::once(self.root()).chain(self.nested_configs.values()).any(|config| {
-            config.base.rules.iter().any(|(rule, _)| rule.is_tsgolint_rule())
-                || config.overrides.iter().any(|overridden| {
-                    overridden.rules.builtin_rules.iter().any(|(rule, config)| {
-                        config.severity.is_warn_deny() && rule.is_tsgolint_rule()
-                    }) || overridden
-                        .plugins
-                        .is_some_and(|plugins| config.adds_tsgolint_rules(plugins, overridden))
-                })
-        })
+        names.iter().map(|(plugin, name)| format!("{plugin}/{name}")).collect()
     }
 
     /// Whether type-aware linting is enabled in the root config.

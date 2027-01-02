@@ -464,3 +464,36 @@ fn a_folder_that_starts_afresh_takes_no_level_from_above() {
         assert!(!run.said.contains("\na.js:1"), "{own}: {}", run.said);
     }
 }
+
+#[cfg(feature = "js")]
+#[test]
+fn a_rule_that_needs_types_is_not_missed_where_it_is_off() {
+    let off = "\"oxlint/typescript/no-floating-promises\" = \"off\"\n";
+    let everywhere = format!("[rules]\n{off}");
+    let in_places = format!("[[overrides]]\nfiles = [\"src/**\"]\n[overrides.rules]\n{off}");
+    let named = "\"rules\":{\"typescript/no-floating-promises\":\"error\"}";
+    let of_root = named.to_owned();
+    let of_files = format!("\"overrides\":[{{\"files\":[\"**/*.ts\"],{named}}}]");
+    let of_tests = format!("\"overrides\":[{{\"files\":[\"tests/**\"],{named}}}]");
+    for (on, settings, is_complete) in [
+        (&of_root, "", false),
+        (&of_root, everywhere.as_str(), true),
+        (&of_root, in_places.as_str(), true),
+        (&of_files, "", false),
+        (&of_files, everywhere.as_str(), true),
+        (&of_files, in_places.as_str(), true),
+        (&of_tests, "", true),
+    ] {
+        let config = format!(
+            "{{\"options\":{{\"typeAware\":true}},\"categories\":{{\"correctness\":\"off\"}},{on}}}"
+        );
+        let files = [
+            (".oxlintrc.json", config.as_str()),
+            ("rasp.toml", settings),
+            ("src/a.ts", "export const a = 1;\n"),
+        ];
+        let run = lint(&files, &[]);
+        let code = if is_complete { 0 } else { 2 };
+        assert_eq!(run.code, Some(code), "{config} {settings}: {}", run.said);
+    }
+}
