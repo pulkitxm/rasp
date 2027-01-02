@@ -1893,6 +1893,19 @@ fn mcp_format_previews_then_writes() {
 }
 
 #[test]
+fn mcp_spell_reads_a_page_whose_last_list_item_below_a_table_stays_open() {
+    let dir = git_repo();
+    let word = ["rec", "ieve"].concat();
+    let page = format!("We {word} mail.\n\n| a |\n|-|\n- <b");
+    write_files(dir.path(), &[("a.md", &page)]);
+    let spelling = call_tool(dir.path(), "spell", &json!({}));
+    assert_eq!(spelling["isError"], false, "{spelling}");
+    let finding = &spelling["structuredContent"]["diagnostics"][0];
+    assert_eq!(finding["path"], "a.md", "{spelling}");
+    assert!(finding["message"].as_str().unwrap().contains("receive"));
+}
+
+#[test]
 fn mcp_spell_and_deadcode_name_what_to_change() {
     let dir = untidy_repo();
     let spelling = call_tool(dir.path(), "spell", &json!({ "paths": ["notes.md"] }));

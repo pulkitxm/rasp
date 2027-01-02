@@ -93,6 +93,22 @@ fn spell_fix_rewrites_files_but_not_ignored_ones() {
 }
 
 #[test]
+fn spell_reads_a_page_whose_last_list_item_below_a_table_stays_open() {
+    let dir = project(&[]);
+    for name in ["a.md", "a.mdx"] {
+        let page = format!("{}\n\n| a |\n|-|\n- <b", misspelled());
+        write(dir.path(), name, &page);
+        let found = rasp(dir.path(), &["spell", "--format", "compact", name]);
+        assert_eq!(found.code, Some(1), "{}", found.both());
+        for place in ["1:1", "1:5"] {
+            let finding = format!("{name}:{place}: error [typos]");
+            assert!(found.stdout.contains(&finding), "{}", found.both());
+        }
+        assert!(!found.both().contains("crashed"), "{}", found.both());
+    }
+}
+
+#[test]
 fn spell_writes_every_report_format() {
     let dir = spelling_project();
     let sarif = rasp(dir.path(), &["spell", "--format", "sarif"]);

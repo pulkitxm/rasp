@@ -249,7 +249,7 @@ pub fn flow_end(tokenizer: &mut Tokenizer) -> State {
         }
     }
 
-    child.pierce = false;
+    child.pierce &= tokenizer.current.is_none();
 
     if child.lazy
         && tokenizer.tokenize_state.document_lazy_accepting_before
