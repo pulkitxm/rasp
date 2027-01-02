@@ -104,7 +104,7 @@ fn black_isort_and_flake8_move_into_pyproject_and_the_old_configs_go() {
     assert!(!repo.exists(".flake8"));
     assert_eq!(
         repo.read("pyproject.toml"),
-        "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[tool.ruff]\nline-length = 100\nextend-exclude = [\".venv\", \"generated\"]\n\n[tool.ruff.format]\nquote-style = \"preserve\"\n\n[tool.ruff.lint]\nselect = [\"E\", \"F\", \"W\"]\nignore = [\"E203\"]\nextend-select = [\"I\"]\n\n[tool.ruff.lint.isort]\nknown-first-party = [\"shop\"]\n"
+        "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[tool.ruff]\nline-length = 100\n\n[tool.ruff.format]\nquote-style = \"preserve\"\nexclude = [\"**/.venv/**\", \"**/generated/**\"]\n\n[tool.ruff.lint]\nselect = [\"E\", \"F\", \"W\"]\nignore = [\"E203\"]\nextend-select = [\"I\"]\n\n[tool.ruff.lint.isort]\nknown-first-party = [\"shop\"]\n"
     );
 }
 
