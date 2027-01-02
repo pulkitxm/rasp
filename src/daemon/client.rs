@@ -79,11 +79,19 @@ fn daemon_for<'a>(request: &Request<'a>) -> Option<(&'a Path, Place)> {
         || crate::cache::disabled()
         || request.paths.iter().any(|path| path != request.root)
         || request.only.is_some()
+        || asks_git_about_files(request)
     {
         return None;
     }
     let top = place::top(request.root)?;
     Some((top, Place::of(top)?))
+}
+
+fn asks_git_about_files(request: &Request<'_>) -> bool {
+    request
+        .rule_filter
+        .iter()
+        .any(|rule| rule == "max-file-size")
 }
 
 fn names_an_excluded_project(request: &Request<'_>, home: &Home) -> bool {

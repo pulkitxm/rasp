@@ -554,6 +554,26 @@ fn a_rule_that_reads_licences_of_packages_is_not_answered_from_memory() {
 }
 
 #[test]
+fn a_large_file_that_leaves_lfs_is_reported_at_once() {
+    let project = Project::new();
+    project.write(
+        "rasp.toml",
+        "[rules]\nmax-file-size = { level = \"error\", max_bytes = 80 }\n",
+    );
+    project.write(".gitattributes", "*.bin filter=lfs\n");
+    project.write("big.bin", &"a".repeat(100));
+    project.warm_up(&["check"]);
+    let args = &["check", "--rule", "max-file-size"][..];
+    let before = project.status();
+    assert_eq!(project.assert_right(args, "in lfs").code, Some(0));
+    project.write(".gitattributes", "");
+    assert_eq!(project.assert_right(args, "out of lfs").code, Some(1));
+    for count in ["served", "missed"] {
+        assert_eq!(project.status()[count], before[count], "{count}");
+    }
+}
+
+#[test]
 fn a_linked_manifest_that_loses_its_target_is_seen() {
     let project = Project::new();
     let target = project.home.path().join("manifest.json");
@@ -1020,7 +1040,7 @@ const CONFIGS: &[&str] = &[
     "preset = \"strict\"\n",
     "[files]\nexclude = [\"src/deep\"]\n",
     "[files]\nvendored = true\n",
-    "[rules]\nno-em-dash = \"warn\"\nmax-file-size = { level = \"error\", max_bytes = 60 }\n",
+    "[rules]\nno-em-dash = \"warn\"\nmax-file-size = { level = \"error\", max_bytes = 80 }\n",
     "[[custom]]\nid = \"word\"\npattern = \"word\"\nmessage = \"no word\"\n",
     "root = true\n[rules]\ntrailing-whitespace = \"error\"\n",
     "broken = \n",
