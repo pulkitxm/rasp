@@ -237,3 +237,50 @@ fn strict_checks_css_like_biome() {
     let (_, said) = run(&dir, &["check", "--format", "compact"]);
     assert!(!said.contains("css-unknown-property"), "{said}");
 }
+
+const WITH_REACT: (&str, &str) = (
+    "package.json",
+    "{ \"name\": \"shop\", \"dependencies\": { \"react\": \"19.0.0\" } }\n",
+);
+
+fn effect(comment: &str) -> String {
+    format!(
+        "import {{ useEffect }} from \"react\";\n\nexport function useTill(id: number) {{\n  useEffect(() => {{\n    open(String(id));\n    {comment}\n  }}, []);\n}}\n"
+    )
+}
+
+#[test]
+fn a_comment_for_eslint_silences_the_rule_that_strict_has_instead() {
+    let list = |key: &str, test: &str| {
+        format!(
+            "{key}\nexport const List = () => [1].map((n) => <p>{{n}}</p>);\n{test}\nexport const next = (at: number, to: number) => {{ if ((at = to)) open(String(at)); }};\n"
+        )
+    };
+    let dir = project(&[
+        ("rasp.toml", STRICT),
+        WITH_REACT,
+        ("a.ts", &effect("// opens it once")),
+        (
+            "b.ts",
+            &effect("// eslint-disable-next-line react-hooks/exhaustive-deps"),
+        ),
+        ("c.ts", &effect("// eslint-disable-next-line eqeqeq")),
+        ("d.tsx", &list("// a list", "// a test")),
+        (
+            "e.tsx",
+            &list(
+                "// eslint-disable-next-line react/jsx-key",
+                "// oxlint-disable-next-line no-cond-assign",
+            ),
+        ),
+    ]);
+    assert_eq!(
+        found(&dir),
+        [
+            "a.ts:4 use-exhaustive-dependencies",
+            "c.ts:4 use-exhaustive-dependencies",
+            "d.tsx:2 use-jsx-key-in-iterable",
+            "d.tsx:4 no-assign-in-expressions",
+        ]
+    );
+}

@@ -1,6 +1,7 @@
 use std::{cell::RefCell, mem};
 
 use camino::Utf8Path;
+use oxc_ast::{AstKind, ast::Argument};
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_span::Span;
 use rasp_biome_rules::{
@@ -50,9 +51,31 @@ impl BiomeRule {
             return;
         }
         for problem in problems_of(rule, &self.0, ctx) {
-            tell_biome_problem(problem, ctx);
+            if rule != DEPENDENCIES || !is_silenced_at_its_list(&problem, ctx) {
+                tell_biome_problem(problem, ctx);
+            }
         }
     }
+}
+
+const DEPENDENCIES: &str = "useExhaustiveDependencies";
+
+fn is_silenced_at_its_list(problem: &Problem, ctx: &LintContext) -> bool {
+    let Ok(at) = u32::try_from(problem.start) else {
+        return false;
+    };
+    let hooks = ctx.nodes().iter().filter_map(|node| match node.kind() {
+        AstKind::CallExpression(call) if call.span.contains_inclusive(Span::empty(at)) => {
+            call.arguments.iter().find_map(|argument| match argument {
+                Argument::ArrayExpression(list) => Some((call.span.size(), list.span)),
+                _ => None,
+            })
+        }
+        _ => None,
+    });
+    hooks.min_by_key(|(size, _)| *size).is_some_and(|(_, list)| {
+        ctx.disable_directives().contains("use-exhaustive-dependencies", list)
+    })
 }
 
 type Found = FxHashMap<&'static str, Vec<Problem>>;

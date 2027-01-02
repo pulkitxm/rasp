@@ -359,6 +359,44 @@ impl BiomeIgnore {
     }
 }
 
+const ALSO_KNOWN_AS: [(&str, &[&str]); 27] = [
+    ("no-assign-in-expressions", &["no-cond-assign", "no-return-assign"]),
+    ("no-banned-types", &["ban-types", "no-wrapper-object-types", "no-unsafe-function-type"]),
+    ("no-blank-target", &["jsx-no-target-blank"]),
+    ("no-confusing-void-type", &["no-invalid-void-type"]),
+    ("no-duplicate-parameters", &["no-dupe-args"]),
+    ("no-empty-interface", &["no-empty-object-type"]),
+    (
+        "no-invalid-builtin-instantiation",
+        &["new-for-builtins", "no-new-native-nonconstructor", "no-new-symbol", "no-new-wrappers"],
+    ),
+    ("no-invalid-use-before-declaration", &["no-use-before-define"]),
+    ("no-redundant-use-strict", &["strict"]),
+    ("no-script-url", &["jsx-no-script-url"]),
+    ("no-static-only-class", &["no-extraneous-class"]),
+    ("no-useless-fragments", &["jsx-no-useless-fragment"]),
+    ("no-useless-undefined-initialization", &["no-undef-init"]),
+    ("use-anchor-content", &["anchor-has-content"]),
+    ("use-array-literals", &["no-array-constructor"]),
+    ("use-arrow-function", &["prefer-arrow-callback"]),
+    ("use-exhaustive-dependencies", &["exhaustive-deps"]),
+    ("use-export-type", &["consistent-type-exports"]),
+    ("use-focusable-interactive", &["interactive-supports-focus"]),
+    ("use-heading-content", &["heading-has-content"]),
+    ("use-iterable-callback-return", &["array-callback-return"]),
+    ("use-jsx-key-in-iterable", &["jsx-key"]),
+    ("use-literal-keys", &["dot-notation"]),
+    ("use-math-min-max", &["prefer-math-min-max"]),
+    ("use-optional-chain", &["prefer-optional-chain"]),
+    ("use-semantic-elements", &["prefer-tag-over-role"]),
+    ("use-template", &["prefer-template"]),
+];
+
+fn names_its_twin(name: &str, rule_name: &str) -> bool {
+    let name = name.rsplit_once('/').map_or(name, |(_, rule)| rule);
+    ALSO_KNOWN_AS.iter().any(|(rule, twins)| *rule == rule_name && twins.contains(&name))
+}
+
 fn is_same_rule(name: &str, rule_name: &str) -> bool {
     if rule_name.contains('/') {
         name == rule_name
@@ -424,7 +462,9 @@ impl DisableDirectives {
                 // rather than doing a substring match. Otherwise unrelated rules like
                 // `canonical/no-re-export` would accidentally match oxlint's `export`
                 // rule because `"no-re-export".contains("export")` is true.
-                DisabledRule::Single { rule_name: name, .. } => is_same_rule(name, rule_name),
+                DisabledRule::Single { rule_name: name, .. } => {
+                    is_same_rule(name, rule_name) || names_its_twin(name, rule_name)
+                }
             };
 
             if !rule_matches {
