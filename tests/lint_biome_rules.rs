@@ -413,6 +413,15 @@ fn a_redirect_becomes_a_redirect() {
 }
 
 #[test]
+fn an_escape_is_not_written_in_capitals() {
+    stays_as_it_is(
+        "noStringCaseMismatch",
+        "a.js",
+        &["export const same = name.toUpperCase() === \"ab\\n\";\n"],
+    );
+}
+
+#[test]
 fn a_function_that_is_used_as_a_class_stays_a_function() {
     is_no_finding(
         "useArrowFunction",
