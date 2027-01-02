@@ -137,11 +137,21 @@ pub(super) struct Issue {
     pub(super) start: Position,
     pub(super) end: Position,
     pub(super) edits: Vec<Edit>,
+    pub(super) code_follows: bool,
 }
+
+const OF_A_NEWER_PHP: [&str; 5] = [
+    "available in PHP",
+    "is not available in your configured PHP version",
+    "is not available in your current PHP version",
+    "Cannot use optional variable in `catch` clause",
+    "Cannot use union type hint in `catch` clause",
+];
 
 impl Issue {
     fn needs_newer_php(&self) -> bool {
-        self.code == "semantics" && self.message.contains("available in PHP")
+        let is_told = |text: &&str| self.message.contains(text);
+        self.code == "semantics" && OF_A_NEWER_PHP.iter().any(is_told)
     }
 
     fn is_a_comment_to(&self, php: &str) -> bool {
@@ -149,7 +159,7 @@ impl Issue {
             .iter()
             .any(|start| self.message.starts_with(start));
         let is_old = oldest_allowed(php).is_some_and(|php| php < (8, 0));
-        is_attribute && is_old && self.start.line == self.end.line
+        is_attribute && is_old && self.start.line == self.end.line && !self.code_follows
     }
 
     fn of_a_project_with(mut self, php: Option<&str>) -> Option<Self> {
