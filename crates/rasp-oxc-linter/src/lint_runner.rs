@@ -8,11 +8,11 @@ use rustc_hash::FxHashMap;
 
 use oxc_diagnostics::{DiagnosticSender, DiagnosticService};
 
-use crate::fixer::note_fixed;
+use crate::fixer::{fix_readably, note_fixed};
 use crate::service::may_fix;
 use crate::{
-    AllowWarnDeny, DisableDirectives, FixKind, Fixer, LintService, LintServiceOptions, Linter,
-    Message, OsFileSystem, RuleTimingStore, TsGoLintState, create_unused_directives_messages,
+    AllowWarnDeny, DisableDirectives, FixKind, LintService, LintServiceOptions, Linter, Message,
+    OsFileSystem, RuleTimingStore, TsGoLintState, create_unused_directives_messages,
     service::not_written, suppression::DiffManager,
 };
 
@@ -105,11 +105,8 @@ impl DirectivesStore {
                     Some((fix_kind, &source_text)),
                 );
                 let _ = may_fix(path, &source_text, &mut messages);
-                let source_type = crate::loader::source_type(path)
-                    .ok()
-                    .map(|st| if st.is_javascript() { st.with_jsx(true) } else { st });
                 let unfixed = messages.clone();
-                let fix_result = Fixer::new(&source_text, messages, source_type).fix();
+                let fix_result = fix_readably(path, &source_text, messages);
                 if fix_result.fixed {
                     let fixed_code = fix_result.fixed_code.as_ref();
                     fixes.push(rasp_write::Fix::new(path, source_text.as_str(), fixed_code));

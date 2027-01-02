@@ -542,6 +542,50 @@ fn no_fix_writes_code_behind_a_line_comment() {
 }
 
 #[test]
+fn a_fix_after_which_a_file_cannot_be_read_is_left_out() {
+    let twice = "export function shop(a, b) {
+  if (a) {
+    if (b) {
+      return 1;
+    } else {
+      let x = 2;
+    }
+    var x;
+  }
+}
+";
+    let once = "export function till(a) {
+  if (a) {
+    return 1;
+  } else {
+    return 2;
+  }
+}
+";
+    let fixed_once = once.replace(
+        "  } else {\n    return 2;\n  }\n",
+        "  }\n    return 2;\n  \n",
+    );
+    let script = |text: &str| format!("<script>\n{text}</script>\n");
+    for (name, source, expected) in [
+        (
+            "a.js",
+            [once, twice].concat(),
+            [&fixed_once, twice].concat(),
+        ),
+        (
+            "a.js",
+            [twice, once].concat(),
+            [twice, &fixed_once].concat(),
+        ),
+        ("a.vue", script(twice), script(twice)),
+    ] {
+        let fixed = written_by_any_fix("no-else-return", name, &source);
+        assert_eq!(fixed, expected, "{name}");
+    }
+}
+
+#[test]
 fn a_suggestion_keeps_the_comments_in_the_code() {
     for (rule, source) in [
         (

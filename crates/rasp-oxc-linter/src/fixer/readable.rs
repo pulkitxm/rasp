@@ -1,0 +1,84 @@
+use std::path::Path;
+
+use oxc_allocator::Allocator;
+use oxc_parser::{ParseOptions, Source};
+use oxc_semantic::SemanticBuilder;
+
+use crate::loader::{JavaScriptSource, PartialLoader, source_type};
+
+use super::{FixResult, Fixer, Message};
+
+const MOST_TRIALS: usize = 128;
+
+fn can_be_read(text: &str, section: &JavaScriptSource) -> bool {
+    let allocator = Allocator::default();
+    let text = &text[section.start as usize..section.end as usize];
+    let options = ParseOptions {
+        parse_regular_expression: true,
+        allow_return_outside_function: true,
+        ..ParseOptions::default()
+    };
+    let parsed =
+        Source::from_str(text, section.source_type, &allocator).parse_with_options(options);
+    parsed.diagnostics.is_empty()
+        && SemanticBuilder::new_linter()
+            .with_check_syntax_error(true)
+            .build(allocator.alloc(parsed.program))
+            .diagnostics
+            .is_empty()
+}
+
+fn readable_parts(path: &Path, text: &str) -> Vec<bool> {
+    let extension = path.extension().and_then(|extension| extension.to_str());
+    let sections = if let Some(loader) = extension.and_then(PartialLoader::from_ext) {
+        loader.parse(text)
+    } else if let (Ok(kind), Ok(len)) = (source_type(path), u32::try_from(text.len())) {
+        let kind = if kind.is_javascript() { kind.with_jsx(true) } else { kind };
+        vec![JavaScriptSource::new(kind, len)]
+    } else {
+        Vec::new()
+    };
+    sections.iter().map(|section| can_be_read(text, section)).collect()
+}
+
+pub fn fix_readably<'a>(
+    path: &Path,
+    source_text: &'a str,
+    messages: Vec<Message>,
+) -> FixResult<'a> {
+    let all = Fixer::new(source_text, messages.clone(), None).fix();
+    if !all.fixed {
+        return all;
+    }
+    let before = readable_parts(path, source_text);
+    let can_still_be_read = |text: &str| {
+        let after = readable_parts(path, text);
+        before.len() == after.len() && before.iter().zip(after).all(|(old, new)| new || !old)
+    };
+    if can_still_be_read(&all.fixed_code) {
+        return all;
+    }
+    let mut kept = Vec::new();
+    let mut refused = Vec::new();
+    let mut parts = vec![messages];
+    let mut trials = 0;
+    while let Some(mut part) = parts.pop() {
+        if trials == MOST_TRIALS {
+            refused.append(&mut part);
+            continue;
+        }
+        trials += 1;
+        let trial = kept.iter().chain(&part).cloned().collect();
+        if can_still_be_read(&Fixer::new(source_text, trial, None).fix().fixed_code) {
+            kept.append(&mut part);
+        } else if part.len() < 2 {
+            refused.append(&mut part);
+        } else {
+            let second = part.split_off(part.len() / 2);
+            parts.extend([second, part]);
+        }
+    }
+    let mut result = Fixer::new(source_text, kept, None).fix();
+    result.messages.append(&mut refused);
+    result
+}
