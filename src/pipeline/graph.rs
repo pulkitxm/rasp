@@ -247,7 +247,7 @@ impl Builder<'_> {
             Some(Workspaces::Only(only)) => only.as_slice(),
             _ => &[],
         };
-        let is_listed = matches!(spec.workspaces, Some(Workspaces::Only(_)));
+        let is_every = !matches!(spec.workspaces, Some(Workspaces::Only(_)));
         if let Some((_, known)) = self
             .picked
             .iter()
@@ -269,8 +269,8 @@ impl Builder<'_> {
             .packages
             .iter()
             .filter(|package| {
-                if !is_listed {
-                    return package.path != ".";
+                if is_every {
+                    return true;
                 }
                 let mut names = std::iter::once(&package.name).chain(&package.aliases);
                 names.any(|name| {

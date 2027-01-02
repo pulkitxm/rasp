@@ -15,7 +15,7 @@
 | `env`         | Variables to set                                                                                                     |
 | `pass_env`    | Names of variables of your environment that belong to the cache key                                                  |
 | `cwd`         | Folder to run in                                                                                                     |
-| `workspaces`  | `true` runs it in every package, a list such as `["apps/*"]` in some                                                 |
+| `workspaces`  | `true` runs it in every package, also one at the root, a list such as `["apps/*"]` in some                           |
 | `setup`       | `true` for a task that prepares others, such as `npm ci`                                                             |
 | `creates`     | Files a `setup` task makes. While they and its `inputs` are unchanged it does not run                                |
 | `description` | Shown by `rasp tasks`                                                                                                |
