@@ -1975,6 +1975,23 @@ fn deno_task<'a>(name: &str, rest: &'a [String], project: &Project) -> Option<&'
     let is_a_file = given.contains(['.', '/']) && !given.contains(':') || project.has(given);
     (name == "deno" && !is_a_file && project.has_deno_task(given)).then_some(given)
 }
+const KEEP_WHAT_FOLLOWS: &[&str] = &[
+    "ava",
+    "cypress",
+    "eslint",
+    "jest",
+    "mocha",
+    "mypy",
+    "nox",
+    "playwright",
+    "prettier",
+    "pytest",
+    "rspec",
+    "ruff",
+    "tox",
+    "tsc",
+    "vitest",
+];
 
 fn ends_a_cluster(flag: &str, last: char, before: &str) -> bool {
     flag.strip_prefix('-')
@@ -2915,9 +2932,14 @@ fn risk_of_one(command: &Command, project: &Project) -> Option<String> {
         return is_release(module).then(|| PUBLISHES.to_owned());
     }
     risk_of_words(words, project).or_else(|| {
+        let is_runner = |name: &String| KEEP_WHAT_FOLLOWS.contains(&program(name));
+        if !command.is_wrapped || words.first().is_some_and(is_runner) {
+            return None;
+        }
         let options = words.iter().position(|word| word == "--")?;
-        let rest = words.get(options + 1..).filter(|_| command.is_wrapped)?;
-        risk_of_words(rest, project)
+        let rest = words.get(options + 1..)?;
+        let is_a_flag = rest.first().is_some_and(|word| word.starts_with('-'));
+        (!is_a_flag).then(|| risk_of_words(rest, project)).flatten()
     })
 }
 
@@ -3636,6 +3658,21 @@ mod tests {
             "perl -pi -e 's/a/b/' src/a.txt",
             "python -I missing.py",
         ] {
+            assert!(risk(script).is_some(), "{script}");
+        }
+    }
+
+    #[test]
+    fn what_follows_two_dashes_belongs_to_a_test_runner() {
+        for script in [
+            "python -m tox -v -- -rfsEX",
+            "python -m tox -- tests/unit",
+            "uv run pytest -- tests/test_a.py",
+            "npx --yes jest -- --coverage",
+        ] {
+            assert_eq!(risk(script), None, "{script}");
+        }
+        for script in ["npx dotenv -- npm publish", "xvfb-run -a -- git push"] {
             assert!(risk(script).is_some(), "{script}");
         }
     }
