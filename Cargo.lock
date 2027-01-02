@@ -5422,6 +5422,8 @@ version = "0.1.10"
 dependencies = [
  "markdown",
  "rasp-write",
+ "serde",
+ "serde_json",
  "unicode-id",
 ]
 
