@@ -4338,3 +4338,27 @@ fn composer_update_is_an_install_when_git_ignores_the_lock_file() {
         "{out}"
     );
 }
+
+#[test]
+fn the_reasons_for_what_is_left_out_are_true() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        "package.json",
+        "{ \"name\": \"a\", \"scripts\": { \"test\": \"node -e 1\" } }\n",
+    );
+    write(
+        root,
+        CI,
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: rustup toolchain list\n      - run: mise run test:ios\n      - run: npm test\n",
+    );
+    let out = ok(root, &["ci", "import", "--dry-run"]);
+    assert!(
+        !out.contains("changes which toolchain is installed"),
+        "{out}"
+    );
+    assert!(out.contains("runs a task of mise"), "{out}");
+    assert!(!out.contains("not in the project yet"), "{out}");
+    assert!(out.contains("npm test"), "{out}");
+}

@@ -2006,9 +2006,19 @@ fn risk_of_script(words: &[String], project: &Project) -> Option<Judged> {
         if let Some(script) = given_to(rest, &["--run"]).filter(|_| name == "node") {
             return Some(judged(project.risk_of_npm_script(script)));
         }
-        if let Some(code) = after_flag(rest, &["-c", "-e", "-r", "--eval", "-p", "--print", "-pe"])
+        let is_always_code = |flag: &str| match name {
+            "node" | "bun" | "deno" => matches!(flag, "-e" | "--eval" | "-p" | "--print" | "-pe"),
+            "ruby" | "perl" => flag == "-e",
+            _ => name.starts_with("python") && flag == "-c",
+        };
+        let flags = ["-c", "-e", "-r", "--eval", "-p", "--print", "-pe"];
+        if let Some(code) = rest
+            .iter()
+            .zip(rest.iter().skip(1))
+            .find(|(flag, _)| flags.contains(&flag.as_str()))
             .filter(|_| !matches!(name, "source" | "."))
-            .filter(|code| code.contains([' ', '(', ';']))
+            .filter(|(flag, code)| code.contains([' ', '(', ';']) || is_always_code(flag))
+            .map(|(_, code)| code)
         {
             let removes = [
                 "rmtree",
@@ -2246,6 +2256,19 @@ const COMPOSER_UPDATE_HOOKS: &[&str] = &[
     "pre-autoload-dump",
     "post-autoload-dump",
 ];
+
+fn risk_of_mise(rest: &[String], project: &Project) -> Option<String> {
+    let task = plain(rest).nth(1).map_or("", String::as_str);
+    if is_release(task) {
+        return Some(PUBLISHES.to_owned());
+    }
+    let is_allowed = ["mise", "mise run"]
+        .iter()
+        .any(|name| project.allow.iter().any(|allowed| allowed == name));
+    (!is_allowed).then(|| {
+        "runs a task of mise, which rasp does not follow; name `mise run` in `allow` under [ci] to import it".to_owned()
+    })
+}
 
 fn may_send_away(why: &str) -> bool {
     [PUBLISHES, TOO_MANY].iter().any(|part| why.contains(part))
@@ -2692,6 +2715,12 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
     if !first.contains('/') && !only_locks(name, rest, project) && known::edits_sources(name, rest)
     {
         return Some(TRACKED.to_owned());
+    }
+    if known::only_looks_at_versions(name, rest) {
+        return None;
+    }
+    if name == "mise" && matches!(verb, "r" | "run") {
+        return risk_of_mise(rest, project);
     }
     let why = risk_of_a_tool(words, name, rest, project);
     if let Some(why) = why {

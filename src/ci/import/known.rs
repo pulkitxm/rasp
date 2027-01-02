@@ -2009,6 +2009,30 @@ pub(super) fn has_verb(name: &str, verb: &str) -> bool {
         .any(|(program, verbs)| *program == name && verbs.contains(&verb))
 }
 
+pub(super) fn only_looks_at_versions(name: &str, rest: &[String]) -> bool {
+    const MANAGERS: &[&str] = &[
+        "rustup", "nvm", "fnm", "pyenv", "rbenv", "asdf", "mise", "sdk", "volta",
+    ];
+    const LOOKS: &[&str] = &[
+        "current", "help", "list", "ls", "version", "versions", "where", "which",
+    ];
+    if !MANAGERS.contains(&name) {
+        return false;
+    }
+    let words: Vec<&str> = rest
+        .iter()
+        .map(String::as_str)
+        .filter(|word| !word.starts_with('-'))
+        .collect();
+    match words.as_slice() {
+        [] => {
+            matches!(rest, [flag] if matches!(flag.as_str(), "-V" | "-v" | "--version" | "--help"))
+        }
+        ["default"] | ["toolchain" | "target" | "component", "list", ..] => name == "rustup",
+        [first, ..] => LOOKS.contains(first),
+    }
+}
+
 pub(super) const SHIMS: &[&str] = &[
     "artisan",
     "brakeman",
