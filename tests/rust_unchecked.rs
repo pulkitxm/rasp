@@ -396,6 +396,195 @@ fn a_crate_nobody_asked_about_does_not_stop_the_others() {
     assert!(report.failed.is_empty(), "{:?}", report.failed);
 }
 
+const ONE: &str = "pub fn one() -> u8 {\n    1\n}\n";
+const WIDE: &str = "pub fn one() -> u16 {\n    1\n}\n";
+
+fn a_crate_and_its_users() -> Project {
+    let user = |name: &str, section: &str, uses: &str| {
+        let uses = format!("{section}\n{uses} = {{ path = \"../{uses}\" }}\n");
+        package(name, &uses)
+    };
+    let members = "members = [\"a\", \"b\", \"c\", \"d\", \"e\"]";
+    Project::of(&[
+        (
+            "Cargo.toml",
+            format!("[workspace]\nresolver = \"2\"\n{members}\n"),
+        ),
+        ("a/Cargo.toml", package("a", "")),
+        ("a/src/lib.rs", ONE.to_owned()),
+        ("b/Cargo.toml", user("b", "[dependencies]", "a")),
+        ("b/src/lib.rs", "pub use a::one;\n".to_owned()),
+        ("c/Cargo.toml", user("c", "[dependencies]", "b")),
+        (
+            "c/src/lib.rs",
+            "pub fn c() -> u8 {\n    b::one()\n}\n".to_owned(),
+        ),
+        ("d/Cargo.toml", user("d", "[dev-dependencies]", "a")),
+        ("d/src/lib.rs", ONE.to_owned()),
+        (
+            "d/tests/t.rs",
+            "#[test]\nfn t() {\n    let _: u8 = a::one();\n}\n".to_owned(),
+        ),
+        ("e/Cargo.toml", package("e", "")),
+        ("e/src/lib.rs", ONE.to_owned()),
+    ])
+}
+
+fn git(project: &Project, args: &[&str]) {
+    let output = Command::new("git")
+        .args(["-c", "user.name=a", "-c", "user.email=a@example.com"])
+        .args(args)
+        .current_dir(project.root())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{args:?}: {output:?}");
+}
+
+#[test]
+fn a_change_that_breaks_the_crates_that_use_it_is_reported_in_them() {
+    let project = a_crate_and_its_users();
+    git(&project, &["add", "."]);
+    git(&project, &["commit", "-qm", "all"]);
+    let clean = project.lint_paths(&["a"], &[]);
+    assert_eq!(clean.code, Some(0), "{:?} {}", clean.rules, clean.stderr);
+    std::fs::write(project.root().join("a/src/lib.rs"), WIDE).unwrap();
+    git(&project, &["add", "."]);
+    for args in [["a"], ["a/src/lib.rs"], ["--changed"], ["--staged"], ["."]] {
+        let report = project.lint_paths(&args, &[]);
+        assert_eq!(
+            report.rules,
+            ["c/src/lib.rs:2 rustc/E0308", "d/tests/t.rs:3 rustc/E0308",],
+            "{args:?}"
+        );
+        assert_eq!(report.findings, 2, "{args:?}");
+        assert!(report.failed.is_empty(), "{args:?}: {:?}", report.failed);
+        assert!(
+            !report.stderr.contains("also stopped at"),
+            "{}",
+            report.stderr
+        );
+        assert_eq!(report.code, Some(1), "{args:?}");
+    }
+    let other = project.lint_paths(&["e"], &[]);
+    assert!(other.rules.is_empty(), "{:?}", other.rules);
+    assert_eq!(other.code, Some(0), "{:?}", other.failed);
+    assert!(
+        other
+            .stderr
+            .contains("clippy also stopped at c/src/lib.rs:2:5"),
+        "{}",
+        other.stderr
+    );
+    std::fs::write(project.root().join("a/src/lib.rs"), ONE).unwrap();
+    let repaired = project.lint_paths(&["a"], &[]);
+    assert_eq!(repaired.code, Some(0), "{:?}", repaired.rules);
+}
+
+#[test]
+fn a_broken_user_of_a_crate_is_no_finding_where_it_is_excluded_or_only_denied() {
+    for (name, text) in [
+        ("rasp.toml", "[files]\nexclude = [\"c/**\", \"d/**\"]\n"),
+        (".raspignore", "c/\nd/\n"),
+    ] {
+        let project = a_crate_and_its_users();
+        std::fs::write(project.root().join("a/src/lib.rs"), WIDE).unwrap();
+        std::fs::write(project.root().join(name), text).unwrap();
+        let report = project.lint_paths(&["a"], &[]);
+        assert!(report.rules.is_empty(), "{name}: {:?}", report.rules);
+        assert!(report.failed.is_empty(), "{name}: {:?}", report.failed);
+        assert_eq!(report.code, Some(0), "{name}");
+        assert!(
+            report
+                .stderr
+                .contains("clippy also stopped at c/src/lib.rs:2:5"),
+            "{name}: {}",
+            report.stderr
+        );
+    }
+    let project = a_crate_and_its_users();
+    std::fs::write(
+        project.root().join("c/src/lib.rs"),
+        "#![deny(warnings)]\npub fn c() -> u8 {\n    return b::one();\n}\n",
+    )
+    .unwrap();
+    let report = project.lint_paths(&["a"], &[]);
+    assert!(report.rules.is_empty(), "{:?}", report.rules);
+    assert_eq!(report.code, Some(0), "{:?}", report.failed);
+    assert!(
+        report
+            .stderr
+            .contains("clippy also stopped at c/src/lib.rs:3:5")
+    );
+}
+
+#[test]
+fn a_user_of_a_crate_that_breaks_in_generated_code_is_named() {
+    let project = a_crate_and_its_users();
+    let write = |name: &str, text: &str| {
+        std::fs::write(project.root().join(name), text).unwrap();
+    };
+    write("a/src/lib.rs", WIDE);
+    write(
+        "c/build.rs",
+        "fn main() {\n    let out = std::env::var(\"OUT_DIR\").unwrap();\n    std::fs::write(out + \"/made.rs\", \"pub fn c() -> u8 { b::one() }\").unwrap();\n}\n",
+    );
+    write(
+        "c/src/lib.rs",
+        "include!(concat!(env!(\"OUT_DIR\"), \"/made.rs\"));\n",
+    );
+    let report = project.lint_paths(&["a"], &[]);
+    assert_eq!(report.unchecked(), ["c"], "{:?}", report.failed);
+    assert_eq!(report.rules, ["d/tests/t.rs:3 rustc/E0308"]);
+    assert_eq!(report.code, Some(2));
+}
+
+#[test]
+fn only_a_target_that_names_the_changed_crate_counts_as_its_user() {
+    let broken = |name: &str| {
+        format!("#[test]\nfn t() {{\n    let _: u8 = {name};\n}}\nconst A: u8 = \"\";\n")
+    };
+    let rest = "[lib]\nname = \"core_b\"\n[dependencies]\nfar-a = { path = \"../a\" }\n";
+    let project = Project::of(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n".to_owned(),
+        ),
+        ("a/Cargo.toml", package("far-a", "")),
+        ("a/src/lib.rs", WIDE.to_owned()),
+        ("b/Cargo.toml", package("b", rest)),
+        ("b/src/lib.rs", "pub use far_a::one;\n".to_owned()),
+        ("b/tests/direct.rs", broken("far_a::one()")),
+        ("b/tests/other.rs", broken("2")),
+        ("b/tests/through.rs", broken("core_b::one()")),
+    ]);
+    let report = project.lint_paths(&["a"], &[]);
+    assert_eq!(
+        report.rules,
+        [
+            "b/tests/direct.rs:3 rustc/E0308",
+            "b/tests/direct.rs:5 rustc/E0308",
+            "b/tests/through.rs:3 rustc/E0308",
+            "b/tests/through.rs:5 rustc/E0308",
+        ]
+    );
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.code, Some(1));
+    for name in ["direct", "through"] {
+        let path = format!("b/tests/{name}.rs");
+        std::fs::write(project.root().join(path), "").unwrap();
+    }
+    let report = project.lint_paths(&["a"], &[]);
+    assert!(report.rules.is_empty(), "{:?}", report.rules);
+    assert_eq!(report.code, Some(0), "{:?}", report.failed);
+    assert!(
+        report
+            .stderr
+            .contains("clippy also stopped at b/tests/other.rs:5:15"),
+        "{}",
+        report.stderr
+    );
+}
+
 #[test]
 fn a_rust_file_that_another_crate_reads_is_not_called_unchecked() {
     let returns = "pub fn f() -> u8 {\n    return 1;\n}\n".to_owned();

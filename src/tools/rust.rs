@@ -156,6 +156,10 @@ impl Dependency {
         here && (builds || !for_the_build)
     }
 
+    fn is_for_tests(&self) -> bool {
+        self.kind.as_deref() == Some("dev")
+    }
+
     fn is(&self, package: &Package) -> bool {
         self.name == package.name
             && self.path.as_deref().map_or_else(
@@ -284,6 +288,11 @@ impl Package {
     fn may_hold(&self, target: &Target) -> BTreeSet<PathBuf> {
         let folder = self.manifest_path.parent().unwrap_or(&self.manifest_path);
         super::rust_modules::may_hold(&target.written, folder)
+    }
+
+    fn library(&self) -> Option<&str> {
+        let library = self.targets.iter().find(|target| target.is_library());
+        library.map(|target| &*target.name)
     }
 
     fn has_a_build_script(&self) -> bool {
@@ -940,6 +949,43 @@ impl Run {
             }
         }
         needed
+    }
+
+    fn reaches(&self, workspace: &Workspace, from: &Package, asked: &BTreeSet<&str>) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut open = vec![from];
+        while let Some(package) = open.pop() {
+            if asked.contains(&*package.id) {
+                return true;
+            }
+            if seen.insert(&package.id) {
+                let uses = self.uses(package).filter(|dep| !dep.is_for_tests());
+                open.extend(uses.filter_map(|dep| {
+                    let mut packages = workspace.packages.iter();
+                    packages.find(|used| dep.is(used))
+                }));
+            }
+        }
+        false
+    }
+
+    fn ways_to(&self, workspace: &Workspace, from: &Package, asked: &BTreeSet<&str>) -> Ways {
+        let mut ways = Ways::default();
+        for dep in self.uses(from) {
+            let mut packages = workspace.packages.iter();
+            let used = packages.find(|used| dep.is(used));
+            let Some(used) = used.filter(|used| self.reaches(workspace, used, asked)) else {
+                continue;
+            };
+            _ = ways.names.insert(in_code(dep.known_as()));
+            if dep.rename.is_none() {
+                ways.names.extend(used.library().map(in_code));
+            }
+            if !dep.is_for_tests() {
+                ways.library = from.library().map(in_code);
+            }
+        }
+        ways
     }
 
     fn doubt_an_empty_answer(&mut self, output: &Output, packages: &[Package]) {
@@ -2369,6 +2415,7 @@ fn lint_workspace(
         trouble.of_every(manifests)
     });
     let holders = (!run.is_stale() && run.failure.is_some()).then(|| Holders::of(workspace, &run));
+    let users = BrokenUsers::of(root, workspace, &run, sources, wanted);
     let mut left = if trouble
         .as_ref()
         .is_some_and(|trouble| trouble.waiting_for().is_some())
@@ -2387,7 +2434,7 @@ fn lint_workspace(
                 root,
                 holders.as_ref(),
                 &run,
-                (sources, wanted, &left),
+                (sources, wanted, &users, &left),
                 &mut failures,
                 linted,
             );
@@ -2412,12 +2459,15 @@ fn lint_workspace(
             root,
             holders.as_ref(),
             &run,
-            (sources, wanted, &left),
+            (sources, wanted, &users, &left),
             &mut failures,
             linted,
         ),
     }
-    tell_the_rest(root, &run, sources, wanted, &failures);
+    for (path, reason) in users.failures {
+        _ = failures.entry(path).or_insert(reason);
+    }
+    tell_the_rest(root, &run, sources, (wanted, &users.shown), &failures);
     linted.failed.extend(
         failures
             .into_iter()
@@ -2445,7 +2495,121 @@ fn lint_workspace(
         item.rule == "cargo/lockfile"
             || wanted.contains(item.path.as_str())
             || included.contains(item.path.as_str())
+            || users.shown.contains(&item.place())
     }));
+}
+
+#[derive(Default)]
+struct Ways {
+    names: BTreeSet<String>,
+    library: Option<String>,
+}
+
+impl Ways {
+    fn are_in(&self, file: &Path, target: &Target) -> bool {
+        let library = self.library.as_ref().filter(|_| !target.is_library());
+        rasp_write::own_text(file).is_none_or(|text| {
+            text.split(|letter: char| !letter.is_alphanumeric() && letter != '_')
+                .any(|word| self.names.contains(word) || library.is_some_and(|name| name == word))
+        })
+    }
+}
+
+fn in_code(name: &str) -> String {
+    name.replace('-', "_")
+}
+
+#[derive(Default)]
+struct BrokenUsers {
+    shown: BTreeSet<super::Place>,
+    failures: BTreeMap<String, String>,
+}
+
+impl BrokenUsers {
+    fn of(
+        root: &Path,
+        workspace: &Workspace,
+        run: &Run,
+        sources: &[&PathBuf],
+        wanted: &BTreeSet<String>,
+    ) -> Self {
+        let mut users = Self::default();
+        let is_outside = |error: &&CrateError| error.stops && !wanted.contains(&error.path);
+        let mut errors = run.errors.iter().filter(is_outside).peekable();
+        if run.failure.is_none() || errors.peek().is_none() {
+            return users;
+        }
+        let manifests: BTreeSet<PathBuf> = sources
+            .iter()
+            .filter_map(|file| manifest_of(file))
+            .map(|manifest| canonical(&manifest))
+            .collect();
+        let asked: BTreeSet<&str> = workspace
+            .packages
+            .iter()
+            .filter(|package| manifests.contains(&canonical(&package.manifest_path)))
+            .map(|package| &*package.id)
+            .collect();
+        let real_root = canonical(root);
+        let built = built_in(workspace);
+        let mut ways: BTreeMap<&str, Ways> = BTreeMap::new();
+        let mut named: BTreeMap<&Unit, bool> = BTreeMap::new();
+        for error in errors {
+            let (id, source) = &error.unit;
+            let mut packages = workspace.packages.iter();
+            let Some(package) = packages.find(|package| package.id == *id) else {
+                continue;
+            };
+            let mut targets = package.targets.iter();
+            let Some(target) = targets.find(|target| target.src_path == *source) else {
+                continue;
+            };
+            let ways = ways
+                .entry(id)
+                .or_insert_with(|| run.ways_to(workspace, package, &asked));
+            if ways.names.is_empty() {
+                continue;
+            }
+            let is_named = *named.entry(&error.unit).or_insert_with(|| {
+                let files = package.may_hold(target);
+                files.iter().any(|file| ways.are_in(file, target))
+            });
+            let path = root.join(&error.path);
+            let is_user = is_named || (error.place.is_some() && ways.are_in(&path, target));
+            let manifest = &package.manifest_path;
+            if !is_user
+                || crate::skipped::is_excluded(manifest)
+                || crate::skipped::is_excluded(&path)
+            {
+                continue;
+            }
+            let file = canonical(&path);
+            let is_source =
+                file.starts_with(&real_root) && !built.iter().any(|dir| file.starts_with(dir));
+            if let Some(place) = error.stopped_at().filter(|_| is_source) {
+                _ = users.shown.insert(place);
+            } else if !asked.contains(&**id) {
+                let reason = error
+                    .place
+                    .map_or_else(|| error.text.clone(), |_| error.reason());
+                let path = crate::engine::relative(root, manifest);
+                _ = users.failures.entry(path).or_insert(reason);
+            }
+        }
+        users
+    }
+
+    fn shows(&self, error: &CrateError) -> bool {
+        let place = error.stopped_at();
+        place.is_some_and(|place| self.shown.contains(&place))
+    }
+}
+
+fn built_in(workspace: &Workspace) -> Vec<PathBuf> {
+    std::iter::once(&workspace.target)
+        .chain(&workspace.build_directory)
+        .map(|dir| canonical(dir))
+        .collect()
 }
 
 fn included_by(
@@ -2458,12 +2622,7 @@ fn included_by(
         return BTreeSet::new();
     }
     let real_root = canonical(root);
-    let built = [Some(&workspace.target), workspace.build_directory.as_ref()];
-    let built: Vec<PathBuf> = built
-        .into_iter()
-        .flatten()
-        .map(|dir| canonical(dir))
-        .collect();
+    let built = built_in(workspace);
     included.retain(|path, _| {
         let file = canonical(&root.join(path));
         file.starts_with(&real_root) && !built.iter().any(|built| file.starts_with(built))
@@ -2539,7 +2698,7 @@ fn blame(
     root: &Path,
     holders: Option<&Holders<'_>>,
     run: &Run,
-    (sources, wanted, left): (&[&PathBuf], &BTreeSet<String>, &[Unread<'_>]),
+    (sources, wanted, users, left): (&[&PathBuf], &BTreeSet<String>, &BrokenUsers, &[Unread<'_>]),
     failures: &mut BTreeMap<String, String>,
     linted: &mut Linted,
 ) {
@@ -2596,7 +2755,9 @@ fn blame(
                 let told: Vec<&CrateError> = errors
                     .iter()
                     .copied()
-                    .filter(|error| wanted.contains(&error.path) || is_own(error))
+                    .filter(|error| {
+                        wanted.contains(&error.path) || users.shows(error) || is_own(error)
+                    })
                     .collect();
                 if told.iter().any(|error| error.stopped_at().is_some()) {
                     continue;
@@ -2718,7 +2879,7 @@ fn tell_the_rest(
     root: &Path,
     run: &Run,
     sources: &[&PathBuf],
-    wanted: &BTreeSet<String>,
+    (wanted, shown): (&BTreeSet<String>, &BTreeSet<super::Place>),
     failures: &BTreeMap<String, String>,
 ) {
     let mut told = BTreeSet::new();
@@ -2739,7 +2900,10 @@ fn tell_the_rest(
     }
     let outside = run.errors.iter().find_map(|error| {
         let place = error.place.filter(|_| !wanted.contains(&error.path))?;
-        Some((error, place))
+        let is_shown = error
+            .stopped_at()
+            .is_some_and(|stopped| shown.contains(&stopped));
+        (!is_shown).then_some((error, place))
     });
     if failures.is_empty()
         && let Some((error, (line, column))) = outside
