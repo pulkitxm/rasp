@@ -1800,7 +1800,7 @@ impl Scheduler<'_> {
         if node.spec.setup {
             return setup::remember(&self.cache, node, &record.key);
         }
-        self.cache.store(node, record)?;
+        self.cache.store(node, record, self.force)?;
         match self
             .early_of(index)
             .filter(|_| self.setups.have_run_for(index))
