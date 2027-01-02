@@ -178,3 +178,26 @@ fn finding(problem: Problem, mark: usize) -> Finding {
     });
     finding
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repairs_in_css_are_found_in_a_straight_line() {
+        let text = |count: usize| {
+            let rule = ".tea::before {\n  content: \"\\g\" \"\\é\";\n}\n";
+            (count, rule.repeat(count))
+        };
+        let name = "noUselessEscapeInString";
+        let path = Utf8Path::new("a.css");
+        let rules = css::rules(path, [(name, &serde_json::json!({}))]).unwrap();
+        crate::growth::in_a_straight_line("rules", 4_000, text, |(count, text)| {
+            let found = css::problems(text, path, &rules).unwrap();
+            assert_eq!(found.len(), count * 2);
+            let last = found.last().unwrap().problem.fix.as_ref().unwrap();
+            let fixed = format!("{}{}{}", &text[..last.start], last.text, &text[last.end..]);
+            assert!(fixed.ends_with("content: \"\\g\" \"é\";\n}\n"), "{last:?}");
+        });
+    }
+}
