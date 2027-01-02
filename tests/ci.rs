@@ -831,6 +831,32 @@ fn a_built_in_step_goes_before_a_hosted_job_of_the_same_name() {
 }
 
 #[test]
+fn a_step_that_looked_at_no_file_says_so() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "A.cs", "class A { }\n");
+    write(
+        root,
+        "rasp.toml",
+        "[pipelines.ci]\ntasks = [\"check\", \"lint\"]\n",
+    );
+    let of = |shown: &str, step: &str| {
+        let starts = |line: &&str| line.contains(&format!(" {step} "));
+        shown.lines().find(starts).unwrap_or_default().to_owned()
+    };
+    for _ in 0..2 {
+        let shown = exits(root, &["ci"], 0);
+        let lint = of(&shown, "lint");
+        assert!(lint.contains("no file was checked"), "{shown}");
+        let check = of(&shown, "check");
+        assert!(!check.contains("no file was checked"), "{shown}");
+    }
+    write(root, "a.js", "export const a = 1;\n");
+    let shown = exits(root, &["ci"], 0);
+    assert!(!shown.contains("no file was checked"), "{shown}");
+}
+
+#[test]
 fn a_run_inside_a_run_that_ends_is_fine() {
     let dir = repo();
     let root = dir.path();

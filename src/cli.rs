@@ -3362,6 +3362,8 @@ fn lint_with(
         crate::keep::hush();
     }
     let linted = shown_beside_python(&setup, quiet)?;
+    let only_python = (!has_external && script.is_none() && std::env::var_os(LINT_JSON).is_some())
+        .then(|| setup.clone());
     let mut codes = vec![external];
     let mut python = 0;
     if let Some(mut script) = script
@@ -3398,6 +3400,11 @@ fn lint_with(
             codes.push(code);
             python = files;
         }
+    }
+    if let Some(setup) = only_python.filter(|_| python == 0 && codes.iter().all(|code| *code == 0))
+    {
+        nothing::linted(&setup, &engine::Outcome::default())?;
+        output::tell_nothing()?;
     }
     if let Some(text) = incomplete.filter(|_| codes.len() > 1 && !quiet) {
         let mut out = rasp_write::stdout().lock();
