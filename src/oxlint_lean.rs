@@ -124,6 +124,10 @@ pub(crate) fn run_into(_: Invocation, _: &mut Vec<u8>) -> Result<Ran> {
 
 pub(crate) const VERSION: &str = "1.98.0";
 
+pub(crate) const fn category(_: &str) -> Option<&'static str> {
+    None
+}
+
 pub(crate) fn plugin(_: &str) -> Option<&'static str> {
     None
 }
