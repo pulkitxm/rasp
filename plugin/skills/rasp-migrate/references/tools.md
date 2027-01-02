@@ -1,19 +1,19 @@
 # What moves from each tool, and what does not
 
-| Old tool                                       | rasp command                 | What rasp does with its config                       | What stays behind                                                           |
-| ---------------------------------------------- | ---------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------- |
-| Prettier                                       | `rasp fmt`                   | `rasp config migrate` writes `[fmt]`                 | Plugins, except those rasp has built in. rasp warns for each one it ignores |
-| Biome formatter                                | `rasp fmt`                   | `rasp config migrate` writes `[fmt]`                 | Nothing                                                                     |
-| Biome linter                                   | `rasp lint`                  | `rasp config migrate` writes `[lint.javascript]`     | Rules with no equal in rasp, each named: see below                          |
-| ESLint                                         | `rasp lint`                  | `rasp config migrate` writes `[lint.javascript]`     | Rules and plugins that oxlint does not have                                 |
-| ruff                                           | `rasp fmt`, `rasp lint`      | Reads it as it is                                    | Nothing                                                                     |
-| Black                                          | `rasp fmt`                   | `rasp config migrate` writes ruff's config           | Exclude patterns that are real regular expressions                          |
-| isort                                          | `rasp lint --fix --select I` | `rasp config migrate` writes ruff's config           | Profiles other than `black`                                                 |
-| Flake8                                         | `rasp lint`                  | `rasp config migrate` writes ruff's config           | Plugin codes ruff does not have                                             |
-| lychee                                         | `rasp lint`, `rasp lint --online` | Reads it, `rasp config migrate` writes `[lint.links]` | Links in files that are not Markdown. `exclude` and others stay in its file |
-| mago                                           | `rasp fmt`, `rasp lint`      | Reads it as it is                                    | `mago analyze` and `mago guard`                                             |
-| husky, lint-staged, lefthook, simple-git-hooks | `rasp hooks`                 | `rasp hooks migrate` writes `[hooks]` in `rasp.toml` | Nothing: unknown commands are kept as they are                              |
-| pre-commit                                     | `rasp hooks`                 | `rasp hooks migrate` writes `[hooks]` in `rasp.toml` | Hooks from other repositories, which still run through `pre-commit run`     |
+| Old tool                                       | rasp command                      | What rasp does with its config                        | What stays behind                                                           |
+| ---------------------------------------------- | --------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------- |
+| Prettier                                       | `rasp fmt`                        | `rasp config migrate` writes `[fmt]`                  | Plugins, except those rasp has built in. rasp warns for each one it ignores |
+| Biome formatter                                | `rasp fmt`                        | `rasp config migrate` writes `[fmt]`                  | Nothing                                                                     |
+| Biome linter                                   | `rasp lint`                       | `rasp config migrate` writes `[lint.javascript]`      | Rules with no equal in rasp, each named: see below                          |
+| ESLint                                         | `rasp lint`                       | `rasp config migrate` writes `[lint.javascript]`      | Rules and plugins that oxlint does not have                                 |
+| ruff                                           | `rasp fmt`, `rasp lint`           | Reads it as it is                                     | Nothing                                                                     |
+| Black                                          | `rasp fmt`                        | `rasp config migrate` writes ruff's config            | Exclude patterns that are real regular expressions                          |
+| isort                                          | `rasp lint --fix --select I`      | `rasp config migrate` writes ruff's config            | Profiles other than `black`                                                 |
+| Flake8                                         | `rasp lint`                       | `rasp config migrate` writes ruff's config            | Plugin codes ruff does not have                                             |
+| lychee                                         | `rasp lint`, `rasp lint --online` | Reads it, `rasp config migrate` writes `[lint.links]` | Links outside of Markdown. `exclude` and others stay in its file            |
+| mago                                           | `rasp fmt`, `rasp lint`           | Reads it as it is                                     | `mago analyze` and `mago guard`                                             |
+| husky, lint-staged, lefthook, simple-git-hooks | `rasp hooks`                      | `rasp hooks migrate` writes `[hooks]` in `rasp.toml`  | Nothing: unknown commands are kept as they are                              |
+| pre-commit                                     | `rasp hooks`                      | `rasp hooks migrate` writes `[hooks]` in `rasp.toml`  | Hooks from other repositories, which still run through `pre-commit run`     |
 
 ## Biome lint rules
 

@@ -560,36 +560,27 @@ fn a_root_dir_starts_at_the_folder_of_its_rasp_toml() {
         ("blog/rasp.toml", "[lint.links]\nmax_retries = 1\n"),
     ]);
     let no_file = "File not found. Check if file exists and path is correct:";
-    let wanted = [
-        ("README.md", 12, "public/b.md"),
-        ("blog/README.md", 12, "public/b.md"),
-        ("shop/docs/README.md", 1, "shop/public/a.md"),
-    ];
-    for folder in ["", "shop/docs"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["lint", "--output-format", "json"])
-            .arg(&root)
-            .current_dir(root.join(folder))
-            .env_remove("GITHUB_ACTIONS")
-            .output()
-            .unwrap();
-        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        let found: BTreeSet<(u64, String)> = value["diagnostics"]
-            .as_array()
-            .unwrap()
+    for (folder, wanted) in [
+        (
+            "",
+            &[
+                ("README.md", 12, "public/b.md"),
+                ("blog/README.md", 12, "public/b.md"),
+                ("shop/docs/README.md", 1, "shop/public/a.md"),
+            ][..],
+        ),
+        ("shop", &[("docs/README.md", 1, "public/a.md")]),
+    ] {
+        let (found, messages) = rasp_findings(&root.join(folder));
+        let places = wanted.iter().map(|(path, column, _)| {
+            let rule = "links/missing-file".to_owned();
+            ((*path).to_owned(), 1, *column, rule)
+        });
+        assert_eq!(found, places.collect(), "{folder}");
+        let wanted: Vec<String> = wanted
             .iter()
-            .filter(|found| found["rule"] == "links/missing-file")
-            .map(|found| {
-                (
-                    found["column"].as_u64().unwrap(),
-                    found["message"].as_str().unwrap().to_owned(),
-                )
-            })
+            .map(|(.., target)| format!("{no_file} {target}"))
             .collect();
-        let wanted = wanted
-            .iter()
-            .map(|(_, column, target)| (*column, format!("{no_file} {target}")))
-            .collect::<BTreeSet<_>>();
-        assert_eq!(found, wanted, "{folder}");
+        assert_eq!(messages, wanted, "{folder}");
     }
 }

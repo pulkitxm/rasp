@@ -15,8 +15,7 @@ One `rasp.toml` holds everything:
 
 - Prettier and the formatter settings of Biome: `[fmt]`
 - oxlint, ESLint and the lint rules of Biome: `[lint.javascript]`
-- actionlint: `[lint.actions]`
-- lychee: `[lint.links]`
+- actionlint: `[lint.actions]`, lychee: `[lint.links]`
 - typos: `[spell]`
 - knip and depcheck: `[deadcode]`
 - Black, isort and Flake8: ruff's own config
