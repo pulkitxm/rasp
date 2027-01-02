@@ -75,7 +75,10 @@ impl ScriptKind {
 
     fn run_by(command: &str) -> Option<Self> {
         let program = Self::program(command)?;
-        if program.starts_with("python2") || program == "deno" && asks_for_typescript(command) {
+        let is_python_2 = ["python2", "pypy2"]
+            .iter()
+            .any(|name| program.starts_with(name));
+        if is_python_2 || program == "deno" && asks_for_typescript(command) {
             return None;
         }
         match program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.') {
@@ -158,6 +161,7 @@ mod tests {
             "#!/usr/bin/perl",
             "#!/usr/bin/env python2",
             "#!/usr/bin/python2.7",
+            "#!/usr/bin/env pypy2",
             "#!/usr/bin/env -S deno run --ext=ts",
             "#!/usr/bin/env -S deno run --ext tsx --allow-net",
             "# /bin/sh",
