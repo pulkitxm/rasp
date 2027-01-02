@@ -14,3 +14,6 @@ Work in progress. Every repair below is pushed, each is one commit, and each app
 | 6 | Keep a size in srcset that is too large for a number | `9e999x` became `Infinityx` | The value is useless before and after | Seen in one browser test |
 | 7 | Refuse TypeScript whose tree misses `const` or `?` | `static const a = 1` lost `const`, `(...a?: b[])` lost `?` | The code is an error in TypeScript (TS1248, TS1047); the error vanished | Rare, unfinished code |
 | 8 | Refuse words of TypeScript that the parser leaves out without an error | `in constructor()` lost `in`, `import source from, { a } from "m"` lost `from` | The code is no valid code | Practically never |
+| 9 | Keep the `@` of a Handlebars path with slashes | `{{@root/user}}` became `{{root/user}}`, the same in `{{#each @root/items}}` and in attributes | Yes, another value is read | The most likely one of this list: valid, documented code |
+| 10 | Keep the second sign of a YAML directive that starts with `%%` | `%%a b` became `%a b` | No, both are unknown directives | Practically never |
+| 11 | Refuse a file whose comment the Biome style would drop | Only with `style = "biome"`: `x = class extends // c` lost the comment, the same for `import type /* c */ { A }` and a comment in front of a body that starts with a directive | No, but the comment is gone | Rare: none in 40,000 public files |
