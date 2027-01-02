@@ -6,7 +6,11 @@ use std::{
     iter, mem,
     path::{Path, PathBuf},
     process::Child,
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread::JoinHandle,
     time::Duration,
 };
@@ -26,6 +30,12 @@ use crate::{
     CompositeFix, FixKind, Fixer, Message, PossibleFixes, RuleTimingRecord, RuleTimingSource,
     RuleTimingStore, WEBSITE_BASE_RULES_URL, service::not_written, suppression::DiffManager,
 };
+
+static HAS_READ_TYPES: AtomicBool = AtomicBool::new(false);
+
+pub fn has_read_types() -> bool {
+    HAS_READ_TYPES.load(Ordering::Relaxed)
+}
 
 /// State required to initialize the `tsgolint` linter.
 #[derive(Debug, Clone)]
@@ -156,6 +166,7 @@ impl TsGoLintState {
         };
 
         let process = self.spawn_tsgolint(&json_input).map(|mut child| {
+            HAS_READ_TYPES.store(true, Ordering::Relaxed);
             let stdout = child.stdout.take().expect("Failed to open tsgolint stdout");
             let (sender, messages) = mpsc::channel();
             // Drain stdout as it is written so `tsgolint` never blocks on a full pipe. Message
