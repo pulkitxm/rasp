@@ -11,22 +11,11 @@ use crate::keep::{self, holds};
 use crate::kept_spaces::Place;
 use crate::lang::Lang;
 use crate::rules::FileCtx;
+use crate::rules::language::{ENGLISH, FOREIGN, OTHERS, SMALL, THE};
 
 const NAME: &str = "not fixed: it may be a name";
 const CODE: &str = "not fixed: part of code";
 const OUTSIDE: &str = "not fixed: not in a plain paragraph";
-const FOREIGN: &str = "not fixed: it may not be English";
-const THE: &str = "the";
-const ENGLISH: &[&str] = &[
-    "because", "been", "between", "both", "cannot", "could", "didn't", "does", "doesn't", "don't",
-    "each", "every", "how", "into", "isn't", "its", "only", "our", "should", "some", "than",
-    "that", "their", "them", "there", "these", "they", "this", "those", "through", "using", "were",
-    "what", "whether", "which", "with", "without", "would", "you", "your",
-];
-const SMALL: &[&str] = &[
-    "a", "an", "are", "at", "be", "but", "by", "can", "has", "have", "is", "it", "of", "on", "so",
-    "to", "used", "was", "we", "will",
-];
 const NOUNS: &[&str] = &[
     "argument",
     "attribute",
@@ -109,16 +98,6 @@ const ABOUT_WORDS: &[&str] = &[
     "(sic)", "misspel", "rename", "spelled", "spelling", "spelt", "typo",
 ];
 const SHORT_WORDS: &[&str] = &["and", "that", "the", "this", "with"];
-const OTHERS: &[&str] = &[
-    "ab", "af", "als", "att", "au", "auf", "aus", "aux", "av", "avec", "bei", "bij", "che", "con",
-    "cu", "cun", "dan", "dans", "dari", "das", "de", "dei", "del", "della", "dem", "den", "der",
-    "des", "det", "di", "du", "een", "ein", "eine", "el", "em", "er", "es", "est", "et", "het",
-    "ich", "ik", "il", "ist", "je", "jest", "la", "las", "le", "les", "lo", "los", "met", "maar",
-    "mit", "na", "niet", "ne", "nicht", "nie", "nous", "och", "oder", "og", "ou", "para", "pas",
-    "por", "pour", "que", "qui", "sie", "som", "su", "sul", "sur", "till", "um", "uma", "un",
-    "una", "und", "une", "untuk", "van", "vom", "von", "voor", "vous", "wat", "wir", "yang", "za",
-    "ze", "zu", "zum", "zur",
-];
 const CODE_WORDS: &[&str] = &[
     "alter",
     "and",

@@ -214,3 +214,27 @@ fn many_findings_on_one_long_line_are_fixed_in_linear_time() {
     );
     assert_eq!(text, format!("/* {}*/\n", "word, word ".repeat(words)));
 }
+
+#[test]
+fn a_dash_that_a_comma_would_break_is_kept() {
+    for text in [
+        "First, \u{2014} then the next.\n",
+        "First \u{2014}, then the next.\n",
+        "**Note:** \u{2014} then the next.\n",
+        "It is done. \u{2014} And the next.\n",
+        "One of these \u{2014} \u{2014} and the next.\n",
+        "It is (the first \u{2014}) and the next.\n",
+        "La mesa \u{2014} una tabla con patas \u{2014} est\u{e1} en la casa.\n",
+        "\u{41c}\u{43e}\u{441}\u{43a}\u{432}\u{430} \u{2014} \u{441}\u{442}\u{43e}\u{43b}\u{438}\u{446}\u{430}.\n",
+    ] {
+        let (after, out) = fixed("a.md", text);
+        assert_eq!(after, text);
+        assert!(out.contains("no-em-dash"), "{text}: {out}");
+    }
+    let text = "El nombre de la cosa \u{2014} una palabra.\n\nThe name of it \u{2014} a word.\n";
+    let (after, _) = fixed("b.md", text);
+    assert_eq!(
+        after,
+        "El nombre de la cosa \u{2014} una palabra.\n\nThe name of it, a word.\n"
+    );
+}

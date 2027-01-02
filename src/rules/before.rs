@@ -1,7 +1,7 @@
 use super::{
     EM_DASH, ESCAPED_BLANK, FileCtx, LineQuotes, PATCHES, Place, SECRET_PATTERNS,
     SECRET_SHOWN_CHARS, SpanFix as _, TABLES, between_words, has_extension, holds_apart,
-    is_invisible, may_be_in_a_name, private_key, reads, shapes_text,
+    is_invisible, language, may_be_in_a_name, private_key, reads, shapes_text,
 };
 use crate::diagnostic::Finding;
 use crate::generate::Random;
@@ -14,8 +14,10 @@ fn old_no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     for (at, _) in ctx.text.match_indices(EM_DASH) {
         let end = at + EM_DASH.len();
         let quoted = |span, kinds| LineQuotes::new(ctx.text).hold(span, at, kinds);
+        let mut comment_of = None;
         let fixable = match ctx.place(at) {
             Place::Comment => ctx.comment(at).is_some_and(|comment| {
+                comment_of = Some(comment.start..comment.end);
                 let mark = if comment.body.starts_with("#'") { 2 } else { 0 };
                 !quoted((comment.start + mark, comment.end), 3)
                     && !reads(ctx, &comment)
@@ -34,6 +36,10 @@ fn old_no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         );
         if !fixable {
             out.push(finding);
+            continue;
+        }
+        if language::Spoken::new(ctx).is_foreign(at, comment_of) {
+            out.push(finding.without_fix(language::FOREIGN));
             continue;
         }
         let spaces = |side: &[u8]| side.iter().take_while(|byte| **byte == b' ').count();
