@@ -1,242 +1,136 @@
-# All reviews on the settings file of 0.2.0
+# The update from 0.1.9, 0.1.10 and 0.1.11 to 0.2.0, and its release notes
 
-**Before a merge:** the whole test suite, clippy and the instruction count (limit 3 percent for `plan` and `run warm`) have not run on the last state. Time and memory of the machine ended first. See "The numbers of the checks".
-
-Branch `settings-with-all-reviews`, from `origin/settings-with-review` (de3b7e760). Worked from 10:01 to 11:51 UTC on 2 January 2027.
+Work in progress. Branch `upgrade-to-0-2-0-5-done`, on `settings-with-all-reviews` (8274f3c7).
 
 ## What was wrong and what changed
 
-The settings file of 0.2.0 stood on a tree without the repairs of five reviews, of 0.1.11 and of the steadier tools. This branch takes each repair onto it as one step. Where two branches had repaired the same fault, one version stayed and the tests of both were kept. The folders that a manifest names were read by two readers at the same time: the general one of 0.1.11 stayed (`src/workspaces/far`, `src/pipeline/around.rs`, `src/pipeline/kept.rs`), and the folder part of `upstream()` and the readers of overrides, resolutions, `[patch]`, `[replace]`, `paths` and override-dependencies of uv in `src/workspaces` went.
+1. **A wrong setting named no line, or the wrong file.** `rasp: invalid config` now names the file and the line, also for a `rasp.toml` further up, and no line when more than one place fits. Point 8 of the reader: with a wrong level in the `[[overrides]]` at the top and a right one in those of a package, the package was blamed. Now each file is also read alone, and the one that is refused is named. Commits "Name the file and the line of a wrong setting in rasp.toml" and "Blame the file that holds the wrong setting, also when two files have overrides".
+2. **Notes that stand twice in a JSON file were errors** (47 wrong ones in `airbnb/javascript`). `_comment`, `__comment`, `$comment` and `//` may repeat. `comment` may only in a file whose name starts with a dot, so a locale file that loses a text by it is still reported (point 7). Commit "Let the keys that hold notes repeat in a JSON file".
+3. **`no-comments` reported comments that other programs read**, and lost those in a `<style>` of an XML file. The exceptions are as narrow as the programs are (point 7): `//#if` only in JavaScript and TypeScript, `// ignore:` only in Dart, `#USAGE` only as usage reads it. Commits "Leave the comments that other programs read out of no-comments" and "Let "ignore:" pass no-comments only in Dart, and USAGE only as usage reads it".
+4. **The skill files of 0.1.9 and 0.1.10 were taken for work of the user** by `rasp init --agents` and would have stayed old for good. Those of 0.1.11 are the same as those of 0.1.10. Commit "Bring the skill files of 0.1.9 and 0.1.10 up to date".
+5. **Clippy refused six places of the base.** Commit "Follow clippy in the tree that this branch starts from", the same as on `steady-type-checks-5-done`. Nothing changes in what rasp does.
+6. **`rasp config migrate` wrote a `ruff.toml` that `rasp fmt --check` refused** right after the move, and said "Migrated 1 config" when nothing had moved. Commit "Write a formatted ruff.toml when settings move, and count only what moved".
+7. **`rasp fmt` rewrote `configure` scripts that Autoconf generates**, 8,509 lines in Tcl, and ShellCheck worked 213 seconds on that file. 0.1.10 left them alone, and so does this branch. Commit "Leave a configure script that Autoconf generated alone".
+8. **The check for Windows failed** on a function that only Unix calls. Commit "Build a function only where it is used", the same as on `steady-type-checks-5-done`.
+9. **`rasp fmt` broke a Makefile that starts with `#!/bin/bash`**: it was formatted as shell, the tab of every recipe went away, and `make` stopped with "missing separator". A Dockerfile with `#!/usr/bin/env python3` was read as Python (31 syntax errors in place of 5 findings of hadolint, in `GoogleCloudPlatform/kubernetes-engine-samples`). Found while comparing with 0.1.11, which left both alone. Commit "Leave a Dockerfile or Makefile alone whose first line names an interpreter".
 
-## Every commit that went in
+## Checks
 
-- 123801f5 Compare the findings of a page and not the time of the run
-- d3467a9d Keep the first line for the shell when sorting imports
-- e3a71851 Join no text that turns \0 into an octal escape
-- bf2cd5fc Write no code behind a line comment
-- fab015ab Keep comments when a suggestion is applied
-- 384c3c27 Leave a fix out after which a file cannot be read
-- fd7f167a Name a default import once when joining imports
-- 4d9794d5 Read a statement once for all fixes of a copied rule
-- a9d3d0fa Find the change of a fix without printing the whole file
-- 87bf753a Limit the instructions for a finding of a copied rule
-- d5c157d9 Find the scripts behind text that is no markup
-- e15712e6 Warn about valid JSON that is not searched for repeated keys
-- 453bee50 Name a settings file with comments that cannot be read
-- 4969c393 Read a style in a drawing as the XML that it is
-- fe25c81c Count what handlers and unchecked scripts of a page use and declare
-- 846f0ce7 Lint a Vue file whose script tag spans several lines
-- 51ce65fa Find the scripts of a component behind a <!-- that starts no comment
-- 4526843d Test the scripts of a page where the tests are run
-- e20d4a94 Report a brace below an else or below a line with an attribute
-- 1bc286bb Count a tab as wide as the Swift formatter does
-- 89465e2a Leave scripts for PyPy 2 to their own language
-- 1bfcf091 Say that whole_components alone leaves components as they are
-- 438deb53 Let the test of many commas notice that they are looked up one by one
-- 41c9ad28 Follow max_size for Python and for all piped text
-- 90eb753b Keep a file type glob that starts with **/
-- a10b318d Keep the section below a deleted one of setup.cfg
-- 2eebd750 Keep a biome.json that a folder below extends
-- 37a00d7d Join the includes of Biome as Biome does
-- 1a99bcf8 Read organizeImports of Biome 1
-- 8be9aad3 Keep an override of Biome for one language to its files
-- e5a27f89 Name the settings of a language that Biome alone has
-- b926513c Let a package deny its warnings in every kind of run
-- 6effe0a8 Follow ** and two wildcards into a project below
-- 9b6afb1a Start the globs of [deadcode] in the folder of a named file
-- 47179281 Keep the line width of Black in a second run
-- 89a4f54b Name a second config that Flake8 or isort never read
-- 0fd2bef2 Leave out only the top folder that Black leaves out
-- 59839a68 Keep actionlint.yaml when a list in it is a single word
-- 4df9afea Name every kind of config that is not read
-- 307335a3 Let the knip key of package.json go
-- 013eae90 Move .prettierignore beside the prettier key of package.json
-- 4930d6a5 Read -c=team.toml and -cteam.toml as --config
-- 6886648f Find the package of a file without asking every package
-- ed47e070 Name a rule of ESLint that its TypeScript twin replaces
-- 679a8f5b Correct what the pages say about rasp.toml and the move
-- ad31d824 Run a step again when a file beside the project changes
-- 992ec119 Keep no check step that reads the licences of installed packages
-- 2e191579 Count a replacement in pnpm-workspace.yaml and one by reference
-- 7fbc43f9 Count a folder that the root package.json names for every package that uses it
-- 13c9c46b Count a folder behind override-dependencies of uv
-- 6005c5f8 Find the workspace of a crate wherever it is and read it once
-- 7db7831b Count every way of Cargo to replace a crate by a folder
-- 7865f666 Count what a folder inside a package names
-- bcdd43f6 Find the packages that use a folder behind a symbolic link
-- fe33ad4f Say in the docs which files outside of a folder a cached task counts
-- 10916873 Gather a large change into one run of watch
-- 3f4a39d6 Build for macOS on the runner with enough memory and try the result on Apple silicon
-- f0a4bf58 Keep the text in an unfinished paragraph or item tag of a Javadoc comment
-- 6c4a2cbc Read every script of Vue, Svelte and Astro files
-- 6958d905 Ignore in packages what knip.json ignores at the top
-- 35ee9867 Keep the code that a fix writes out of comments
-- 13f84d47 Keep old configs until every part of them is taken over
-- 4f2c6808 Keep the text that the style of Biome would lose, or name the file
-- 2ceff9ee Anchor only the part of a Black exclude that Black anchors
-- 1494fde3 Offer a fix that leaves a script of a page without code
-- ca7fee88 Read no <script-loader> as a script in Astro
-- 7b70d0bd Keep no answer about licences in the memory of the daemon
-- 079e7744 Follow max_size for Python in the editor
-- 4e85ec86 Keep lefthook.yml and .pre-commit-config.yaml when a job loses a part
-- 1e729d0d Leave out with Black what Black leaves out in every folder
-- ae379224 Write the rows of a growth test without collecting formats
-- 38ab2b74 Sort imports below comments that begin alike
-- 44aae912 Test that a fix leaves the other script of a page as it is
-- 5d65456a Keep comments in fixes that need types and in those of plugins
-- 04cdbc56 Let a comment without words stop no fix
-- 48d33f9c Apply no second suggestion when the first loses a comment
-- d2c5521d Ask for the finding when a fix is left out
-- 0bd3c0eb Measure damaged piped text and not the file on the disk for max_size
-- fab77802 Keep warnings of scripts out of a quiet run only where no folder denies them
-- 551889f9 Keep the line ends of a file in the fix of prefer-function-type
-- a3e66f56 Count every folder that a manifest names in cached tasks
-- 40d06efb Keep a comment in the head of an endless Ruby method
-- 8fb2d969 Leave a Ruby file alone when its layout corrections would change a comment
-- 812f43ae Keep a note behind a +build line of a Go file
-- d10afe1d Leave a PHP file alone when it holds an empty group of imports
-- 050b7283 Keep the `>`, `+` or `~` at the end of a selector with an expression
-- b104c75f Keep the result of a Svelte await block that shows nothing
-- b7a01b6d Keep the conditional comments around a tag between words
-- 40c7bba0 Cut an ignored conditional comment where its source ends
-- 0ea51359 Keep a line break in the target of a Markdown link as `&#10;`
-- d38c058f Keep a size in srcset that is too large for a number
-- a0dd0ff4 Refuse TypeScript whose tree misses `const` or `?`
-- e3fd91b4 Refuse words of TypeScript that the parser leaves out without an error
-- 1e13f1a9 Keep the `@` of a Handlebars path with slashes
-- 5b6e3172 Keep the second sign of a YAML directive that starts with `%%`
-- 4263cf6e Try more comments that the style of Biome would drop
-- e82885a5 Keep the unstaged edits when several hook runs start at once
-- cec6c2f8 Refuse a rasp.toml that is there and cannot be read
-- b15dc043 Say when schema validate could not read a document
-- bdaef05d Check links again when a manifest with lychee settings changes
-- e8c44dc7 Look for a wrong word only inside the constructor itself
-- 83d68b26 Expect the kept name of an await block that shows nothing in one more test
-- ad881110 Keep a size in srcset whose digits a number cannot hold
-- 29ccb4e7 Format a Ruby file with a comment like ##foo again
-- cf78a1ba Refuse a comment of the Biome style that swallows code and take a spaced mark
-- 4135f4da Read the folders that a manifest names in one place
-- 371098b4 Repair what an independent reader of the far folders found
-- 7f5355a3 Keep the options of an ESLint rule when an override sets its level
-- 8975ecfc Keep .eslintrc.json while a folder below reads it, and name eslintIgnore
-- b6f82f60 Format the folders that only Flake8 leaves out
-- 209f0ab1 Match the same files as the exclude of Black
-- c12d7b42 Let ignore and include of Biome 1 hold at every depth
-- e73467c9 Undo a move that is stopped before its proof ends
-- e186e908 Add the overrides of ESLint only once
-- 96ad900b Keep the folder of ./ and take files back with ! in the [fmt] of a package
-- 21e8d2b2 Count beside a project only the files that a step reads
-- f71a370e Hold back two Python fixes that break the type check
-- af334812 Leave copied parts and untyped attributes alone in Python fixes
-- c736cef1 Leave an import alone in Python fixes when a try waits for its error
-- 07481386 Keep a +build line of a Go file that names more than its go:build line
-- 150fdcd1 Use .rasp.toml beside a rasp.toml that is a broken link
-- 77fe4f66 Read the part of a source in a test without an index into the text
-- c298f88c Lint the script behind the name of an element in running text
-- 9251b197 Leave out manifests that cannot lead out of the folder
-- 14f5e81a Repair three cases in which a task was never cached
-- 9dcf4399 Bring two names into the modules that use them
-- fdd84cd0 Compare the part of a source in a test as text
-- 11bde0a5 Count the scripts beside a project for a script without an ending
-- e294242b Keep the function for piped text within its length
-- 17d42c48 Read comments and references in the style of a drawing as XML
-- 57919e5c Count the names that modules and attributes of a page read
-- da593712 Read a top of the path in an exclude of Black as Black does
-- dc32b152 Compare the comments of the Biome style as the repair for 0.1.11 does
-- 5ef15ef4 Keep every config of hooks that lost a setting
-- b48e9531 Cut the start of a conditional comment where its source ends
-- 4d4d48d3 Lint the block of an Astro file whose closing fence has text beside it
-- e3a2dfad Format the pages and tables that the repairs changed
-- 04268b33 Follow a link that holds a space or a bracket out of a project
-- c3f69991 Keep an old config of hooks for an entry or a call that was not imported
-- 18ac17a9 Let no exclude of Black or Flake8 leave the whole project out
-- a6d77c2c Lint the script below a script tag of Vue or Svelte that closes itself
-- c65e51ef Read what a far folder is made of once per run, not once per package
-- 23b041f6 Keep a task in the cache when what lies above it cannot be read
-- 4d25c366 Count a path from the root only in the repository or beside it
-- 7547e0f3 Let a unit test see the function that it tests
-- 29aca64f Name an exclude of Flake8 that leaves out the whole project
-- da803529 Drop the output of a run by name in the new tests
-- 856a3e1f Remove the call of lint-staged with the options that a note names
-- 532ac27c Use the settings of 0.2.0 in the test of a broken link
-- 5aec9c71 Mark the far folders that a task has seen in a list, not in a hash set
-- 94c2766d Count a replaced crate or source only for the package that uses it
-- 494e49a8 Give the task of the test of a broken workspace a manifest
-- 943f87ce Look for a source of the uv workspace in the workspace above
+All on this branch in a container with Linux, 4 processors.
 
-## Left out, and why
+- **Each new test fails without its change.** The new tests were run against the program of the base (8274f3c7): 4 fail in `config_wrong_values`, 1 in `comments_of_other_languages`, 1 in `agents`, 1 in `native_rules`, 2 in `config_migrate`, 2 in `scripts_without_an_extension`. With the change all pass.
+- **The tests of the area**: 451 of 451 (`deadcode`, `config_migrate`, `scripts_without_an_extension`, comparisons with knip, vulture, oxlint and ripgrep), and before that 123 of 123 in `config_wrong_values`, `agents`, `comments_of_other_languages`, `native_rules`, `docs_examples` and `docs_match`.
+- **As a user that is not root**, 28 files: `honest_files` 34, `unreadable_configs` 14, `scoped_files` 6, `fmt_unchecked` 24, `terraform_unused_locals` 11, `kotlin_files` 4, `java_closed_files` 6, `proto_import_roots` 71, `hooks_migrate_meaning` 18, `fmt_python_search` 9, `unprepared_system` 6, `config_wrong_values` 8, `comments_of_other_languages` 15, `agents` 65, `native_rules` 24, `php_fix_keeps_meaning` 9, `ci_linters` 19, `ruby_built_in` 57, `hostile_trees` 4, `sql_dialects` 167, `deploy` 31, `audit` 14, `pipeline_inputs` 44, `pipeline_far` 17, `pipeline_far_folders` 10, `scripts_without_an_extension` 7, `config_migrate` 63, `daemon` 33: all passed.
+- `watch` as that user: 94 of 94, 1 is left out on purpose.
+- **The whole suite** is running in six parts: 2,119 of 2,137 in the first (18 missed the original tools, which were installed afterwards; those tests passed with the area), 2,137 of 2,137 in the second and in the third.
+- **Instructions**, `scripts/bench.py count --limit 3`, base 8274f3c7 against bf5ae0f5: no command needs more than 0.6% more (`long line`; the limit is 3%). `run warm` and `plan` need 1.4% and 1.2% fewer. The program grew by 0.1%. Both were built with 16 codegen units in place of 1, because the machine had too little memory for 1.
+- `cargo fmt --all --check` and clippy for `x86_64-pc-windows-msvc` (`scripts/clippy-elsewhere.py`, all targets, warnings are errors) are clean on bf5ae0f5.
 
-- 6cb87279: the same unsteady test as ff7891c3, which was there already.
-- 6e7b1b8e, 8fcd9e21: already in de3b7e760.
-- 26a947d6: the version number of 0.1.11.
-- 14a99fe9, 84c0484e: the coordinator asked to leave them out.
-- 53963367 of the 0.1.11 series came in by content, as "Compare the comments of the Biome style as the repair for 0.1.11 does".
-- From `wip-steadier-tools-2`: 83528c6b only raises limits. 4971a0a0, ee6f4a09 and fa091e01 change time limits at run time, and the proof on macOS is open. e7eed072, 2a99cf3f and c23b8088 are a workflow for a trial. 163edfa1, 28b13382 and 7615b75c touch no unsteady test and no fault of watch. The reader of that branch recommends 4971a0a0, 163edfa1, 28b13382, 7615b75c and fa091e01, so they are the first to look at after this.
+## The release notes (draft)
 
-- All reports and notes of other branches.
+### What's Changed
 
-## The numbers of the checks
+With rasp 0.2.0, one `rasp.toml` can hold what used to be spread over the configs of Prettier, Biome, ESLint, oxlint, typos, knip, depcheck, actionlint and swift-format. `rasp config migrate` moves these settings. Nobody has to move: a project that keeps its old configs is read as before.
 
-What ran, and on which state:
+No setting of 0.1.9, 0.1.10 or 0.1.11 went away and none changed its meaning. What does change for an existing project is the number of files that rasp reads and a few findings. They are listed below.
 
-| Check                                                                                                                                                                                                                | State    | Result                                                                                                                                                                       |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tests of settings, tasks, hooks, watch, workspaces, scripts, comments and fuzz (972)                                                                                                                                 | da803529 | 966 passed, 6 failed; two of the six had a wrong expectation, one showed a repair that an older test forbids (taken back), three ran a task too often (repaired in 94c2766d) |
-| Tests of hooks, `config migrate`, honest_files, far folders, workspaces (285)                                                                                                                                        | 494e49a8 | 284 passed, 1 failed: a stale task with a uv member outside, repaired in 943f87ce                                                                                            |
-| The five programs around the last repair                                                                                                                                                                             | 943f87ce | 137 of 137 passed (pipeline_upstream, pipeline_far_folders, hooks, hooks_migrate_meaning, honest_files)                                                                      |
-| Unit tests of the program (1,709)                                                                                                                                                                                    | da803529 | 1,698 passed, 0 failed, 11 ignored                                                                                                                                           |
-| Twelve repairs tried from the outside with the built program                                                                                                                                                         | 494e49a8 | 12 right; de3b7e760 has 10 of the 12 wrong                                                                                                                                   |
-| `cargo fmt --all --check`                                                                                                                                                                                            | 494e49a8 | clean                                                                                                                                                                        |
-| `rasp --deny-warnings` on this repository                                                                                                                                                                            | 57919e5c | no problems in 5,637 files                                                                                                                                                   |
-| `rasp fmt --check` on this repository                                                                                                                                                                                | 57919e5c | six files named, formatted in e3a2dfad                                                                                                                                       |
-| `rasp lint` on scripts, site, .github, npm, eval and fixtures                                                                                                                                                        | 57919e5c | the same findings as de3b7e760                                                                                                                                               |
-| `npm run build` in site                                                                                                                                                                                              | e3a2dfad | 346 pages                                                                                                                                                                    |
-| eval (299 tests), test_test_parts, test_clippy_elsewhere, test_publish_crates, test_kotlin_sources, test_licenses, the app token step (31), check-version.sh                                                         | e3a2dfad | all passed                                                                                                                                                                   |
-| Without root: honest_files, unreadable_configs, scoped_files, pipeline_inputs, fmt_unchecked, hooks_migrate_meaning, kotlin_files, java_closed_files, terraform_unused_locals, proto_import_roots, fmt_python_search | da803529 | all passed but the two wrong expectations named above                                                                                                                        |
+### What is new
 
-`scripts/bench.py count` with the limit of 3 percent, de3b7e760 against a3e66f56: 29 of 31 commands within 0.7 percent. `run warm` needed 5.7 percent more (34,721,228 to 36,701,191) and `plan` 5.2 percent more (37,317,970 to 39,266,974). Both came from the reader of far folders, which 20cfd685 makes cheaper: on the project of the bench an unoptimized build went from 172.5 to 156.3 million instructions for `plan` and from 172.4 to 156.4 million for `run warm`, 9 percent less. **The count with an optimized build of the last state is missing**: that build ran out of memory twice.
+**New tables in `rasp.toml`.** `[fmt]` now takes every option of Prettier except `plugins` and `checkIgnorePragma`, and `style = "biome"` formats as Biome does. `[lint.javascript]` holds the rules for JavaScript and TypeScript, `[lint.actions]` the checks of GitHub workflows, `[spell]` the spelling settings, `[deadcode]` the settings for unused code and `[fmt.swift]` those for Swift. `deny_warnings = true` under `[lint]` makes `rasp lint` fail on a warning.
 
-`rasp plan` in a project with 500 libraries that share one tsconfig.base.json took more than 40 s before 20cfd685 and takes 1.7 s now (unoptimized build; de3b7e760 optimized: 0.1 to 0.2 s). 200 libraries: 6.1 s before, 0.6 s now.
+**`rasp config migrate` moves the old configs there.** For everything that moves into `rasp.toml` it compares the findings before and after the move and prints the result, such as "`rasp fmt` finds the same before and after [fmt]: 206 findings". When they would differ, the old config stays in use. Every setting that it cannot move is named. Settings of Black, isort and Flake8 still go into the config of ruff. RuboCop, clang-format, rustfmt, SwiftLint, ShellCheck and hadolint keep their own files.
 
-**Not run on this state, so CI has to show it:**
+**More rules.** `rasp check` has 78 new rules for CSS, HTML and JSON, and `rasp lint` has 79 more rules for JavaScript and TypeScript that Biome has too. All but one are off until you turn them on. The one that is on is `json-duplicate-keys`.
 
-- The whole test suite. The run of all 11,753 other tests was ended after 407 for lack of time. Its one real failure, `docker::rules::options::tests::the_installed_programs_name_the_same_options`, is about the `dnf` of this machine, and no commit here touches it.
-- clippy on the last state. It was clean at ae379224. A run on 532ac27c got as far as the crates before the main one without a finding.
-- `cargo check` and clippy for Windows and macOS, the crates `rasp-oxc-*`, `--no-default-features`, the doc tests, the vendored parsers, the older RuboCop, fuzz_fmt with 400 cases, crash_proof, hard_inputs with the optimized program, `cargo package`, and `rasp lint` over the Rust crates (it ran out of disk space).
+**Scripts without an extension are read.** `rasp fmt`, `rasp lint` and `rasp check` know a script by its first line, such as `#!/bin/sh` or `#!/usr/bin/env python3`. This works for shell, Bats, Python, Ruby, Node, Deno and PHP. `gradlew`, `mvnw`, a `configure` that Autoconf generated, and files whose name says another language, such as a `Dockerfile` or a `Makefile`, are left alone.
 
-## Still open
+**Errors in `rasp.toml` name the line.** ``rasp: invalid config /shop/rasp.toml:3: unknown rule `nope` in [rules]`` replaces a message that did not always name the file. When more than one place could be meant, the message names the file alone.
 
-- Fixes of copied rules still grow with the square of the findings in one file. With `biome/use-literal-keys` 1,800 findings need 2,800,681,895 instructions (19,883,242,821 before) and 5,400 findings 25,347,146,056 (176,992,412,157 before): seven times less, but still nine times more for three times the findings.
-- Hostile pages can still make the reader of scripts and names in a page need time that grows with the square of its length.
-- A Prettier config in code beside biome.json is not named by `config migrate`. `organizeImports` with an include or ignore that changes nothing keeps biome.json.
-- The excludes of Black move to `extend-exclude` of ruff, which turns lint off there too.
-- `.pre-commit-config.yaml` goes although `fail_fast`, `default_language_version` or `require_serial` were dropped without a word.
-- `lint --staged` reads the file on the disk and not the staged text. `rasp hooks` is right, because it puts the unstaged edits aside.
-- The options of a lint-staged call, such as `--no-stash`, are named in a note, and `.husky` still goes. An older test asks for it.
-- Values of an unexpected type in lefthook.yml (`env` as a list, `skip: {ref: main}`) are dropped without a note.
-- Hooks taken over from pre-commit stop after the first failure, pre-commit runs them all.
-- Vue and Svelte files: the first two scripts are read, a third one is not. In Astro a later line `---` wins over a closing fence with text beside it.
-- A package that is a git submodule inside an npm workspace stays cached after a change in a package that it uses. A `link:` or `file:` to a folder without package.json does not count (a test demands it).
-- Gradle `subprojects { dependencies { ... } }` and `apply from: "$rootDir/..."` are not followed.
-- The watch test `five_hundred_changes_at_once_are_one_gathering` proves little.
-- `Fixer::new` has an argument `source_type` that nobody reads any more.
+### What changes for an existing project
 
-## What the release notes of 0.2.0 must say
+We ran 0.1.9, 0.1.10, 0.1.11 and 0.2.0 side by side on 128 public projects, and on 52 copies of them with a `rasp.toml`. In 96 of the 128 projects `rasp run` printed the same. Two of them had passed `rasp lint` or `rasp check` and now fail it, for one of the first two reasons below. All other files were formatted exactly as before: of 24,693 files that `rasp fmt` changed, only the 633 scripts without an extension were new.
 
-- `rasp lint --fix` never moves code behind a `//` comment and never writes a file that cannot be read. Such a fix is left out and the finding stays. `--fix-suggestions` and `--fix-dangerously` keep every comment.
-- `import/no-duplicates` names a default import once. Three Python fixes that broke a type check or a guarded import are held back.
-- More scripts of Vue, Svelte and Astro files are linted: with a tag over several lines, behind `<!--`, `<style>` or `<title>` in running text, below a tag that closes itself, and the block of Astro when other text stands beside its closing `---`. New findings may appear.
-- A page knows the names that its modules, handlers and attributes of Alpine, htmx and Babel use and declare.
-- Formatters keep text that they lost before, or name the file and leave it as it is: the style of Biome, Ruby, Go, PHP, CSS, Svelte, HTML, Markdown, Handlebars, YAML, Javadoc and TypeScript with broken words.
-- `rasp config migrate` keeps the options of ESLint rules in overrides, keeps an `.eslintrc.json` and a `biome.json` that a folder below reads, leaves out exactly the files that Black leaves out, formats what only Flake8 leaves out, keeps the sections of setup.cfg around a moved one, puts the old files back after Ctrl-C and changes nothing in a second run.
-- `rasp hooks migrate --remove-sources` keeps each old config (lefthook, husky, simple-git-hooks, lint-staged, pre-commit) that lost a setting, and says how many.
-- Several hook runs at once keep the unstaged edits.
+**Scripts without an extension can bring new findings.** They can need formatting, and ShellCheck, ruff or mago can find something in them. Three things can happen that look odd at first:
+
+- A script with `#!/bin/sh` that uses something only bash knows, such as `&>`, cannot be formatted. `rasp fmt --check` then ends with exit code 2 and names the line. Write `#!/bin/bash`, or leave the file out.
+- A script that reads its own lines, or that is shell only at its start and then goes on in Tcl, Perl or Scala, cannot be formatted either. Here `rasp fmt --check` also ends with exit code 2. Leave such a file out.
+- ShellCheck needs very long for a few scripts. In one of the projects a single file keeps it busy for 84 seconds, so the first `rasp lint` there takes a minute and a half instead of less than a second. The second run comes from the cache and took 0.05 seconds.
+
+**A key that stands twice in one JSON object is an error.** Most programs keep only the last value and say nothing. Keys that hold notes may repeat: `"//"`, `"_comment"`, `"__comment"`, `"$comment"`, and `"comment"` in a file whose name starts with a dot.
+
+**`no-comments` finds comments in more files.** This matters only when you turned the rule on, by itself or with `preset = "strict"`. It now reads the comments of Dart, Scala, R, Lua, Gradle, CMake, Protobuf, SVG, project files of .NET, Gemfiles and more, and those in the styles and scripts of a page. Text between the tags of JSX no longer counts as a comment, and neither does an HTML comment inside of a code example in Markdown. Set `examples = true` to find those in code examples.
+
+**Swift projects see fewer and other warnings.** `rasp lint` no longer reports what `rasp fmt` writes, such as the comma at the end of a list. A project with a `.swift-format` now also sees the rules of swift-format that only report, as warnings.
+
+**`rasp fmt` says what it leaves out.** It names the first file that a setting leaves out, and how many more there are.
+
+### What to do
+
+1. Update rasp everywhere at the same time: on your machines and in CI. rasp 0.1.11 and older refuse a `rasp.toml` with one of the new tables or keys and say which one they do not know.
+2. Run `rasp fmt`, then `rasp lint` and `rasp check`, and look at the scripts that are read for the first time.
+3. To leave a file out, name it in `rasp.toml`: `exclude = ["bin/old-script"]` under `[files]`. To turn the new JSON rule off, write `json-duplicate-keys = "off"` under `[rules]`.
+4. To move your settings, run `rasp config migrate --dry-run`, read the changes, and then run it without `--dry-run`. With `--remove-sources` it also deletes each old config that was moved completely. It writes `rasp.toml` and the config of ruff in the form that `rasp fmt` gives them. As soon as one of the new tables exists, rasp no longer reads the old config for it, so do not write a table beside an old config by hand. Mostly a warning says so, such as `knip.json is no longer read, because rasp.toml has a [deadcode] table`. There is no warning yet for a `.swift-format` beside `[fmt.swift]` and for a `.prettierrc` beside `style = "biome"`.
+5. When you set up your coding agent with `rasp init --agents`, run it again. It brings the skill files of 0.1.9 and 0.1.10 up to date and leaves files alone that you changed.
+
+Nothing has to be done for the cache, the background process and the git hooks. The first run fills the cache anew. Hooks that an older rasp installed start the new program. An editor goes on with the old rasp until you restart its language server.
+
+A result that an older rasp recorded with `rasp ci --record` is not used: `rasp ci verify` says that it is from rasp 0.1.10, and hosted CI runs by itself once.
+
+`rasp deadcode` can name a plugin of Prettier or ESLint as unused once the old config that named it is gone. Nothing uses it then, so you can uninstall it.
+
+`rasp config migrate` loads an `eslint.config.js` with Node, as before, so install the packages of the project first.
+
+### Repairs
+
+- `rasp fmt` deleted text that stood beside the values of a test table, such as a comment behind a row of `test.each`. Now the table stays as it is.
+- A setting that is wrong in a `rasp.toml` further up is reported for that file, when it is clear which one it is.
+- Comments that another program reads no longer count for `no-comments`: `/*rtl:ignore*/`, the `#MISE` and `#USAGE` lines of mise tasks, and the conditions of .NET templates and server-side includes.
+- A task whose package names a folder outside of the workspace with `file:` was called cached after something in that folder had changed. It runs again now. A package that another package names by its path counts as one of its dependencies.
+- `rasp lint --fix` never moves code behind a `//` comment and never writes a file that cannot be read afterwards. Such a fix is left out and the finding stays. `--fix-suggestions` and `--fix-dangerously` keep every comment.
+- `import/no-duplicates` names a default import once. Three fixes for Python that broke a type check or a guarded import are held back.
+- More scripts of Vue, Svelte and Astro files are linted, such as one whose tag goes over several lines. rasp also knows the names that the modules, handlers and attributes of a page use and declare. Both can change the findings.
+- Formatters keep text that they lost before, or name the file and leave it as it is. This concerns Ruby, Go, PHP, CSS, Svelte, HTML, Markdown, Handlebars, YAML, Javadoc, TypeScript with broken words, and the style of Biome.
+- `rasp config migrate` keeps the options of ESLint rules in overrides, keeps an `.eslintrc.json` and a `biome.json` that a folder below reads, leaves out exactly the files that Black leaves out, puts the old files back after Ctrl-C and changes nothing in a second run.
+- `rasp hooks migrate --remove-sources` keeps each old config that lost a setting, and says how many.
+- Several hook runs at once keep the edits that are not staged.
 - `max_size` under `[fmt]` holds for every language, also for Python, notebooks, the editor and piped text.
 - `-c=file` and `-cfile` are read as `--config file`. Paths such as `./*.js` and `!keep.ts` work in the `[fmt]` of a package.
 - A `rasp.toml` that is there and cannot be read, such as a broken link, ends the run with exit code 2.
-- Steps for lint, fmt and schemas run again when a file beside the project that they read changes. Cached tasks follow every folder that a manifest names: overrides of pnpm, references with `$name`, override-dependencies of uv, `[patch]`, `paths` and `replace` of Cargo, `package.workspace`, .NET, Gradle, CMake, Swift and others. The first run after the update finds no cached task.
+- Steps for lint, fmt and schemas run again when a file beside the project that they read changes. Cached tasks follow every folder that a manifest of pnpm, uv, Cargo, .NET, Gradle, CMake or Swift names.
 - `--affected` finds packages behind symbolic links, and `rasp watch` gathers a large change into one run.
-- `rasp lint` is much faster in projects with thousands of rasp.toml files.
-- `schema validate` names documents that it could not read, `.jsonc` and tsconfig.json that cannot be read are named, and licences of installed packages are read anew each time.
+- `rasp schema validate` names the documents that it could not read.
 
-READY 943f87ceb1ebf9547adceeee0623d66a1989b745
+### Speed
+
+SPEED
+
+## Sentences to add when another branch comes in
+
+These changes are not on the branch that this one starts from, so the notes above do not have them. Each line names the branch and the text. The ones under "Can break a run" belong into "What changes for an existing project", the others into "What is new" or "Repairs".
+
+Can break a run or change a file:
+
+- `yaml-and-markdown-rules-2`: "`rasp lint` checks YAML files itself. A file that is not valid YAML and a key that stands twice are errors from the start. To turn them off, write `\"yaml/syntax\" = \"off\"` and `\"yaml/duplicate-keys\" = \"off\"` under `[rules]`, with the quotes. A file that is broken on purpose goes into `exclude` under `[lint.yaml]`."
+- `strict-and-clean-2`: "`preset = \"strict\"` now also counts for `rasp lint`. The rules for JavaScript and TypeScript that Biome has on by default are errors then, so a project with strict will see new errors." And: "`secrets` reads tracked files also in output folders and behind .gitignore."
+- `smaller-gaps-2`, `smaller-gaps-repaired-10`: "An unknown name of a ruff or oxlint rule in `rasp.toml` is an error, and a rule of oxlint that needs types ends the run when `type_aware = true` is missing." And for the strict preset: "`no-comments` reads `.gitignore`, `.env` files and the scripts in workflows, and `no-em-dash` reads lockfiles."
+- `deploy-and-own-ci-5`: "Env files: `\\$`, single quotes and `${X:-d}` with an empty `X` are read as other tools read them. A project that relied on the old reading gets other values. `run = \"\"` in a deployment is refused."
+- `agents-use-rasp-5-done`: "`workspaces = true` also runs the task in the package at the top. `rasp ci` no longer prints the diffs of Python files; `args = [\"--diff\"]` on the task brings them back. With `fix = true` in the config of ruff, `rasp ci`, the editor and `rasp lint --staged` no longer write files."
+- `battle-format-0-2-0`: "Some CSS, SCSS, Less, GraphQL, JSON and Markdown files get another layout once, so `rasp fmt --check` can name them after the update. Run `rasp fmt` once. Swift: an earlier version took `public` away from a property in a `public extension` that has only `private(set)` or `internal(set)`. Look for such properties if you formatted Swift code with it."
+- `links-and-php-2`: "`RASP_LYCHEE` and `RASP_MAGO` have no effect any more, rasp warns when one is set." And as new: "rasp checks links in Markdown and lints PHP itself, without a download."
+- `audit-web-battle-5-done`: "A page that gets no score in a category fails `rasp audit web` now, also without a budget. Saved results are measured again once."
+- `windows-and-signals-2`: "`rasp audit web --fix` saves a heavy PNG as lossless WebP and may delete the PNG. Every fix can be turned off under `[audit.web.static.rules]`." And as a repair: "Ctrl-C and a closed terminal end every task with all that it started, and Ctrl-Z stops all of it."
+- `css-and-html-rules-check-5`, `js-rules-check-5`: the 78 and 79 new rules stay off, so only their numbers in "More rules" have to be counted again, and "`useStrictMode` can find more, because CommonJS files are read as scripts".
+- `steady-type-checks-5-done`: "`rasp lint` names every type error of a Go package and of a C or C++ file, not only the first, and names the crates that a changed crate breaks. A cached type check runs again when a package, a variable of the compiler or a config outside of its folder changes. New findings may appear."
+
+Changes nothing that worked:
+
+- `own-translations-2`: "`rasp i18n generate` makes a small typed module for Next.js out of your locale files, and `rasp i18n migrate` moves a project from next-intl to it. It shows the changes first and writes with `--write`."
+- `say-why-on-top-8`: "rasp says in one line under a task why it ran again, and `rasp plan` says it before. The first run after the update cannot say it. rasp writes one random key to `~/.local/state/rasp/last-runs.key`; it never leaves the machine."
+- `own-commands-start-nothing-5`, `cached-behind-a-setup-task`: "A task made only of commands of rasp no longer runs again after an update of Chrome, CMake or another program that it does not start. A task behind a task with `setup = true` comes from the cache on a fresh machine too."
+- `migrate-battle-5`: "`rasp config migrate` names every config at the top that it does not take over, and why, and one config that cannot be read no longer stops the others."
+- `packages-battle-5`: "The `.rpm` and `.apk` files are signed." and the key that has to be imported, as that branch says it.
+- `docs-for-0-2-0`: "Every rule has a page with a wrong and a right example."
+- `new-projects-sweep`: "The link check no longer reports pages that a site builds from Markdown, and `rasp i18n check` knows strings that Android and Swift projects define outside of their catalogs."
+- `open-points-of-the-review-8`, `fuzz-the-programs`, `fuzz-before-0-2-0`, `editors-battle-5`, `no-lost-words-*`, `review-*-1`: repairs. What their reports name is either in the list of repairs above or was never in a release.
+
+At that merge two things need a hand: the list of released skill files in `src/agents/parts.rs` has to hold the hashes of both sides (`agents-use-rasp` and `docs-for-0-2-0` change `rasp/SKILL.md` and `rasp-setup/SKILL.md`, so the released ones, `a0d9c1b1...` and `448ee87f...`, have to be in it), and "5." under "What to do" stays true only then.
