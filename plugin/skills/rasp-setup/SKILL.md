@@ -5,7 +5,7 @@ description: Set rasp up in a project that does not use it yet. Use when asked t
 
 # Set rasp up
 
-rasp works without a config. Do not write one first.
+rasp works without a config. Write none first.
 
 ## 1. Install it
 
@@ -13,7 +13,7 @@ rasp works without a config. Do not write one first.
 rasp --version
 ```
 
-When it is not found, ask before you install for the whole machine:
+Not found? Ask before you install for the whole machine:
 
 - Node project: add the package `@pulkitxm/rasp` as a dev dependency, then `npx rasp`
 - Python project: `uv add --dev rasp-cli` or `pip install rasp-cli` in its environment
@@ -21,29 +21,29 @@ When it is not found, ask before you install for the whole machine:
 
 ## 2. See what it finds
 
-These change nothing:
-
 ```sh
-rasp check
-rasp lint
-rasp fmt --check
+rasp check -q
+rasp lint -q
+rasp fmt -l
 ```
 
-- Exit `0`: nothing to repair. Exit `1`: findings. Exit `2`: something could not be checked. Read the reason first.
-- A `Skipped` line that names a command, such as `go mod download`, means these files were not linted. Run it and lint again.
-- rasp also covers languages the project never checked, such as YAML and Markdown. Ask before you format those.
-- Configs of Prettier, Biome's formatter, EditorConfig, ruff, oxlint and typos are read as they are. Do not copy them.
+They print counts, unchecked files and files to format. Drop `-q` to see the findings, for one folder when there are many.
+
+- Exit `0`: nothing to repair. Exit `1`: findings. Exit `2`: something could not be checked. Read why.
+- A line that names a command, such as `go mod download`, means files were not linted. Run it and lint again.
+- Ask before you format languages the project never checked, such as YAML and Markdown.
+- Configs of Prettier, Biome's formatter, EditorConfig, ruff, oxlint and typos are read as they are. Copy nothing.
 - An ESLint, Black, isort or Flake8 config, husky, lint-staged, lefthook or pre-commit: go on with the `rasp-migrate` skill.
 
 ## 3. Repair the findings
 
 ```sh
-rasp fmt
 rasp lint --fix
 rasp check --fix
+rasp fmt
 ```
 
-Commit the first format of a whole repository alone, and only when the user wants it. Fix the rest by hand. When there are too many, tell the user how many and which rules. Do not turn rules off or exclude folders to shorten the list.
+Keep this order: a fix can leave a line unformatted. Commit the first format of everything alone, and only when the user wants it. Fix the rest by hand. When there are too many, tell the user how many. Do not turn rules off or exclude folders.
 
 ## 4. Keep it clean
 
@@ -55,7 +55,7 @@ rasp init --agents
 rasp init --ci github
 ```
 
-- `--local-ci` is for a project that has CI. It turns that into tasks in `rasp.toml` and installs git hooks that run them before a commit and a push. The new `[pipelines.ci]` replaces the built-in one: add `"check"`, `"fmt"` and `"lint"` to its `tasks`.
+- `--local-ci` is for a project that has CI. It imports that as tasks in `rasp.toml` and installs git hooks. The new `[pipelines.ci]` replaces the built-in one: add `"check"`, `"fmt"` and `"lint"` to its `tasks`.
 - `--agents` gives coding agents hooks and an MCP server.
 - `--ci github` is for a project without CI. It writes a workflow that runs the `ci` pipeline.
 
@@ -66,4 +66,4 @@ rasp ci
 git status --short
 ```
 
-`rasp ci` must exit `0`. On `1`, repair what failed, or say which tool this machine lacks. Show the user the changed files. `.rasp/cache/` belongs in `.gitignore`.
+On an exit other than `0`, repair what failed, or say which tool is missing. Show the user the changed files. Git must ignore `.rasp/cache/`.
