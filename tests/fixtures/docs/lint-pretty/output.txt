@@ -1,0 +1,14 @@
+$ rasp lint
+Dockerfile
+       1:1  error  the base image has no tag  hadolint/DL3006
+         │  FROM node
+         │  ^
+
+cups.ts
+      2:19  warn   Checking equality with NaN will always return false: Use the `isNaN` function to compare with NaN.  oxlint/eslint/use-isnan
+
+shop.py
+       1:8  error  `os` imported but unused (fixable)  ruff/F401
+
+✗ 2 errors and 1 warning in 3 files · 1 fixable with --fix
+Linted 3 files in 21ms

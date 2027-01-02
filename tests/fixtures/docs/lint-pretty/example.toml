@@ -1,0 +1,4 @@
+[[step]]
+rasp = ["lint"]
+echo = true
+exit = 1
