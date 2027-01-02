@@ -683,6 +683,21 @@ fn an_include_of_biome_without_a_folder_stays_in_the_top_folder() {
 }
 
 #[test]
+fn an_override_of_biome_for_one_language_leaves_the_others_alone() {
+    let biome = "{ \"linter\": { \"enabled\": false }, \"overrides\": [{ \"includes\": [\"src/**\"], \"json\": { \"formatter\": { \"indentStyle\": \"space\", \"indentWidth\": 4 } }, \"css\": { \"formatter\": { \"indentStyle\": \"space\", \"indentWidth\": 2 } } }] }\n";
+    let repo = Repo::new(&[("biome.json", biome), ("src/a.js", "export const a = 1;\n")]);
+    let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!repo.exists("biome.json"), "{out}");
+    repo.write("src/a.js", "if (a) {\n\tb();\n}\n");
+    repo.write("src/a.css", "a {\n  top: 0;\n}\n");
+    repo.write("src/a.scss", "a {\n\ttop: 0;\n}\n");
+    repo.write("src/a.json", "{\n    \"a\": [{ \"b\": 1 }]\n}\n");
+    let (code, out) = repo.run(&["fmt", "--check", "src"]);
+    assert_eq!(code, 0, "{out}\n{}", repo.read("rasp.toml"));
+}
+
+#[test]
 fn a_biome_json_that_another_one_extends_is_kept() {
     for (extends, is_kept) in [
         ("[\"//\"]", true),
