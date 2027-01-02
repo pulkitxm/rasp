@@ -1308,3 +1308,47 @@ impl Reader<'_> {
         None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::Known;
+
+    #[test]
+    fn many_packages_read_a_member_outside_of_the_workspace_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dunce::canonicalize(dir.path()).unwrap();
+        let write = |name: &str, text: &str| {
+            let path = top.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(".git/HEAD", "ref: refs/heads/main\n");
+        write(
+            "front/pnpm-workspace.yaml",
+            "packages: ['packages/*', '../shared/*']\n",
+        );
+        write("shared/a/package.json", r#"{"name": "a"}"#);
+        for name in ["one", "two"] {
+            write(
+                &format!("front/packages/{name}/package.json"),
+                &format!(r#"{{"name": "{name}", "dependencies": {{"a": "workspace:*"}}}}"#),
+            );
+        }
+        let known = Known::new(&top);
+        let needs_it = |package: &str| {
+            let folder = top.join("front/packages").join(package);
+            let manifests: [PathBuf; 1] = [folder.join("package.json")];
+            let found = known.of(&folder, &manifests, None);
+            let mut folders = found.places.iter().map(|place| place.dir.as_path());
+            let shared: &Path = &top.join("shared/a");
+            folders.any(|folder| folder == shared)
+        };
+        assert!(needs_it("one"));
+        write("shared/a/package.json", r#"{"name": "b"}"#);
+        assert!(needs_it("two"), "it was read again");
+        known.forget();
+        assert!(!needs_it("two"));
+    }
+}

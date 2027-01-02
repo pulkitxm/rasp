@@ -532,10 +532,11 @@ impl Reader<'_> {
         let needs = |json: &Json| keys_of(json, &PARTS_OF_NODE);
         let mut known: BTreeMap<String, (PathBuf, Vec<String>)> = BTreeMap::new();
         for path in paths {
-            let Some(text) = read(&path.join("package.json")) else {
+            let manifest = path.join("package.json");
+            if self.known.text(&manifest).is_none() {
                 continue;
-            };
-            let json = crate::lenient_json::parse(&text);
+            }
+            let json = self.known.json(&manifest);
             let name = json.as_ref().and_then(|json| json.get("name")?.as_str());
             match (&json, name) {
                 (Some(json), Some(name)) => {
