@@ -2334,6 +2334,13 @@
             "string",
             "null"
           ]
+        },
+        "private_hosts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
         }
       }
     },

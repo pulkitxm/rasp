@@ -4106,8 +4106,10 @@ Answers with 500, 502, 503 and 504 are
 asked for again. A page that leads to an app, as in `some-app://open`, is fine.
 rasp speaks HTTP/1.1 and lychee HTTP/2 where it can, so a few servers that keep
 programs out answer 403 to one of them and not to the other. After a redirect
-to another host, headers and passwords of the first one are not sent, and an
-address in a private network is only asked when a file of the project names it.
+to another host, headers and passwords of the first one are not sent. An
+address in a private network, such as `http://localhost:3000`, is only asked when
+a setting names its host; otherwise a warning counts its links, where lychee
+asks each of them.
 For a mail address rasp looks at its form and at the mail servers of its domain
 and never talks to one of them. Tests: `crates/rasp-links/tests/web.rs`.
 

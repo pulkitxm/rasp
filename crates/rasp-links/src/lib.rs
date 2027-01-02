@@ -29,7 +29,7 @@ use crate::extract::{Kind, Reads};
 use crate::files::Files;
 use crate::filter::Filter;
 use crate::resolve::Bases;
-pub use crate::settings::{Codes, Fragments, Host, Settings, Unusable, duration};
+pub use crate::settings::{Codes, Fragments, Host, Settings, Unusable, duration, host_name};
 pub use crate::web::Net;
 use crate::web::Web;
 
@@ -41,6 +41,7 @@ const DAY: Duration = Duration::from_hours(24);
 pub enum Skip {
     Busy,
     Slow,
+    Private,
 }
 
 impl Skip {
@@ -48,6 +49,7 @@ impl Skip {
         match self {
             Self::Busy => "asks for fewer requests",
             Self::Slow => "took too much time",
+            Self::Private => "is in a private network and no setting names it",
         }
     }
 }
@@ -278,7 +280,7 @@ fn ask(root: &Path, settings: &Settings, net: Net, pages: &mut [Page]) -> Result
             }
         }
     }
-    let web = Web::new(net, settings, &urls)?;
+    let web = Web::new(net, settings)?;
     let mut answers = web::check(&web, &urls);
     answers.extend(
         mail::check(&mails)

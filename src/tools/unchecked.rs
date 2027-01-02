@@ -9,7 +9,7 @@ use crate::text::Text;
 
 const SITE_ROOT: &str = "unchecked/site-root";
 
-const HOSTS: [(Skip, &str, &str); 2] = [
+const HOSTS: [(Skip, &str, &str); 3] = [
     (
         Skip::Busy,
         "unchecked/busy-host",
@@ -19,6 +19,11 @@ const HOSTS: [(Skip, &str, &str); 2] = [
         Skip::Slow,
         "unchecked/slow-host",
         "because the server took too much time; try again later",
+    ),
+    (
+        Skip::Private,
+        "unchecked/private-host",
+        "because it is in a private network; name it in `private_hosts` under [lint.links] in rasp.toml to check it",
     ),
 ];
 

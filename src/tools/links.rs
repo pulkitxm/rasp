@@ -30,6 +30,8 @@ pub(crate) struct LinksLint {
     max_retries: Option<Setting>,
     timeout: Option<Setting>,
     root_dir: Option<String>,
+    #[serde(default)]
+    private_hosts: Vec<String>,
 }
 
 impl LinksLint {
@@ -38,6 +40,12 @@ impl LinksLint {
     }
 
     fn fill(&self, settings: &mut Settings) -> Result<()> {
+        for given in &self.private_hosts {
+            let host = rasp_links::host_name(given).ok_or_else(|| {
+                anyhow!("`private_hosts` in [lint.links] has `{given}`, but needs the name of a host without a port, such as `localhost`")
+            })?;
+            settings.private_hosts.push(host);
+        }
         if let Some(folder) = &self.root_dir {
             settings.root_dir = Some(PathBuf::from(folder));
         }
@@ -372,9 +380,12 @@ mod tests {
             (settings.host_concurrency, settings.timeout),
             (Some(3), Some(5))
         );
+        let settings = filled("private_hosts = [\"Wiki.Corp\", \"::1\"]").unwrap();
+        assert_eq!(settings.private_hosts, ["wiki.corp", "[::1]"]);
         for wrong in [
             "timeout = \"soon\"",
             "host_request_interval = \"5 parsecs\"",
+            "private_hosts = [\"localhost:3000\"]",
         ] {
             assert!(filled(wrong).is_err(), "{wrong}");
         }

@@ -867,7 +867,7 @@ fn link_checks_and_clang_tidy_follow_their_lint_settings() {
         &compile("-DSHOP_BUILD"),
     );
 
-    let links = "[lint.links]\nonline = true\nmax_retries = 0\n";
+    let links = "[lint.links]\nonline = true\nmax_retries = 0\nprivate_hosts = [\"127.0.0.1\"]\n";
     repo.write("rasp.toml", &format!("{links}timeout = 1\n"));
     let timed_out = repo.command(RASP, &["lint", "docs/slow.md"]);
     if unavailable(&timed_out.out) {
