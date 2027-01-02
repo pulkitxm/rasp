@@ -187,6 +187,17 @@ impl Files {
     }
 
     fn save(&self) -> Result<()> {
+        self.save_with(|_, save| save())
+    }
+
+    fn save_on_trial(&self) -> Result<()> {
+        self.save_with(|path, save| crate::write::on_trial(path, save))
+    }
+
+    fn save_with(
+        &self,
+        run: impl Fn(&Path, &dyn Fn() -> std::io::Result<()>) -> std::io::Result<()>,
+    ) -> Result<()> {
         let found = |path: &Path| self.found.borrow().get(path).cloned().flatten();
         for (path, text) in &self.changed {
             if let Some(text) = text {
@@ -195,17 +206,20 @@ impl Files {
                     .as_deref()
                     .filter(|before| before.contains("\r\n"))
                     .map(|before| crate::engine::like(before, text));
-                crate::write::amend(path, before.as_deref(), ended.as_deref().unwrap_or(text))
+                let text = ended.as_deref().unwrap_or(text);
+                run(path, &|| crate::write::amend(path, before.as_deref(), text))
                     .with_context(|| format!("cannot write {}", self.shown(path)))?;
             }
         }
         for (path, _) in self.changed.iter().filter(|(_, text)| text.is_none()) {
-            found(path)
-                .map_or_else(
+            let before = found(path);
+            let remove = || {
+                before.as_ref().map_or_else(
                     || std::fs::remove_file(path),
-                    |found| crate::write::remove(path, &found),
+                    |before| crate::write::remove(path, before),
                 )
-                .with_context(|| format!("cannot remove {}", self.shown(path)))?;
+            };
+            run(path, &remove).with_context(|| format!("cannot remove {}", self.shown(path)))?;
         }
         Ok(())
     }
@@ -290,7 +304,19 @@ fn link(target: &Path, path: &Path) -> std::io::Result<()> {
 }
 
 impl Originals {
+    fn keep(&self) {
+        for (path, ..) in &self.0 {
+            crate::write::keep(path);
+        }
+    }
+
     fn restore(&self) -> Result<()> {
+        let restored = self.put_back();
+        self.keep();
+        restored
+    }
+
+    fn put_back(&self) -> Result<()> {
         for (path, before, target) in &self.0 {
             let now = on_disk(path)?;
             if now == *before {

@@ -1000,7 +1000,7 @@ pub(super) struct Settled {
 pub(super) fn settle(next: &Files, config: &Path) -> Result<Settled> {
     let theirs = found_by_biome(&next.top);
     let before = found_by_rasp(&next.top)?;
-    next.save()?;
+    next.save_on_trial()?;
     if reads_html(&crate::engine::read_text(config)?) {
         crate::oxlint::read_html();
     }
@@ -1176,7 +1176,7 @@ fn turn_off(config: &Path, rules: &BTreeSet<String>) -> Result<()> {
     if text.contains("\r\n") {
         after = crate::engine::like(&text, &after);
     }
-    crate::write::amend(config, Some(&text), &after)?;
+    crate::write::on_trial(config, || crate::write::amend(config, Some(&text), &after))?;
     Ok(())
 }
 
