@@ -883,7 +883,7 @@ pub(crate) fn markdown_with(report: &Report, caps: Caps) -> String {
     }
     let notes = left_out(report);
     if !report.notes.is_empty() || !notes.is_empty() {
-        _ = writeln!(text, "### Left out\n");
+        _ = writeln!(text, "### Notes\n");
         for note in report.notes.iter().take(caps.lines).chain(&notes) {
             _ = writeln!(text, "- {}", escape_cell(note));
         }
