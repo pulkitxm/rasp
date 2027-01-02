@@ -163,6 +163,10 @@ url: x
 
 Prettier 3.10.3 removes the empty line in front of `---` after some values and keeps it after others. rasp keeps it everywhere, as one empty line, and never adds one.
 
+## YAML: an empty line between a flow collection and a comment stays
+
+Prettier 3.10.3 removes the empty line between a file that is only `{}` or `[]` and the comment below it. rasp keeps it.
+
 ## YAML: an ignored block text keeps the blank lines at its end
 
 A `|+` or `>+` block keeps the blank lines after its text as part of the value. With the source:
@@ -1042,6 +1046,10 @@ fun close(done: Boolean) {
     exit()
 }
 ```
+
+## Kotlin: an import stays below its comment
+
+ktlint 2.0.0 sorts the imports although a comment stands right above the first one, and the comment then describes another import. rasp leaves the order when sorting would put a different import next to a comment, and `rasp lint` reports the imports as not sorted. With an empty line below the comment, rasp sorts them as ktlint does.
 
 ## EditorConfig: a comment can follow a section header
 
@@ -3465,6 +3473,14 @@ Prettier 3.10.3 prints `s: 1.0.0*2` as `s: 1.0 * 2` and loses a part of the text
 ## CSS, SCSS and Less: a rule that would become front matter is refused
 
 A file that starts with a blank line or a space and then `---` has no front matter, so `---` is a selector there. Prettier 3.10.3 removes the space, and when a second line with `---` follows, the next run reads both lines as front matter. rasp reports an error and leaves the file as it is.
+
+## CSS, SCSS and Less: no space between `!important` and the semicolon
+
+Prettier 3.10.3 prints `display: none !important ;` as written, and when a line break stands in front of the semicolon, the semicolon gets a line of its own. rasp removes the white space in all three languages, as it does for every other value.
+
+## CSS, SCSS and Less: a selector or a media query that no browser reads is refused
+
+A browser drops the whole rule when its selector or its media query is not valid, as with `a, {`, `.* {` or `@media (max-width: 9px) and only screen {`. Prettier 3.10.3 formats such a rule as if it did something. rasp names the line and leaves the file as it is. Less 1.4 removed selectors such as `(~".span@{index}") {`, and rasp refuses them too.
 
 ## Svelte: a pattern at the start of an expression keeps its parentheses
 
