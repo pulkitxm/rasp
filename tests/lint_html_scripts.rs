@@ -184,7 +184,8 @@ fn the_scripts_of_a_page_know_the_names_of_each_other() {
     let expected = [
         "no-undef 7:3",
         "no-undef 8:3",
-        "no-undef 8:3",
+        "no-unused-vars 2:12",
+        "no-unused-vars 3:9",
         "no-unused-vars 4:12",
         "no-unused-vars 4:9",
     ];

@@ -238,7 +238,7 @@ impl Rule for NoUnusedVars {
             Symbol::collect_exported_local_names(ctx.module_record()),
         );
 
-        let page = ctx.page_names();
+        let page = ctx.page_names().filter(|_| !ctx.source_type().is_module());
         for symbol in ctx.scoping().symbol_ids() {
             let symbol = Symbol::new(ctx, symbol);
             let is_used_by_page = page.is_some_and(|page| Self::is_used_by_page(&symbol, page));
@@ -264,16 +264,7 @@ impl Rule for NoUnusedVars {
 
 impl NoUnusedVars {
     fn is_used_by_page(symbol: &Symbol<'_, '_>, page: &PageNames) -> bool {
-        let is_import_or_variable = || {
-            matches!(
-                symbol.declaration().kind(),
-                AstKind::ImportSpecifier(_)
-                    | AstKind::ImportDefaultSpecifier(_)
-                    | AstKind::ImportNamespaceSpecifier(_)
-                    | AstKind::VariableDeclarator(_)
-            )
-        };
-        page.reads(symbol.name()) || (page.declares(symbol.name()) && is_import_or_variable())
+        symbol.is_in_global_scope() && page.reads(symbol.name())
     }
 
     fn run_on_symbol_internal<'a>(
