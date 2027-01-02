@@ -300,6 +300,9 @@ fn rasp(node: &Node, ctx: &Context<'_>) -> Result<Command> {
         .env_remove("FORCE_COLOR")
         .env_remove("GITHUB_ACTIONS")
         .env_remove("GITHUB_STEP_SUMMARY");
+    if config_arg(node, ctx).is_some() {
+        _ = command.env(crate::config::BESIDE_NAMED, "1");
+    }
     Ok(command)
 }
 

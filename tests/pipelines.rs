@@ -462,6 +462,41 @@ fn builtin_steps_refuse_what_the_named_config_refuses() {
 }
 
 #[test]
+fn a_config_in_a_folder_below_counts_beside_the_named_one() {
+    let refuses = "[rules]\ndebug-leftovers = \"error\"\n\n[fmt]\nsemi = false\n\n[lint.javascript.rules]\nno-debugger = \"error\"\n";
+    let allows = "[rules]\ndebug-leftovers = \"off\"\n\n[fmt]\nsemi = true\n\n[lint.javascript.rules]\nno-debugger = \"off\"\n";
+    for (named, below, expected) in [(allows, refuses, 1), (refuses, allows, 0)] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, "rasp.toml", "");
+        write(root, "team.toml", named);
+        write(root, "pkg/rasp.toml", below);
+        write(root, "pkg/a.js", "debugger;\n");
+        for step in ["check", "fmt", "lint"] {
+            let args = ["run", step, "--config", "team.toml"];
+            let run = || rasp(root, &args);
+            let (first, second) = (run(), run());
+            for out in [&first, &second] {
+                let said = text(&out.stdout) + &text(&out.stderr);
+                assert_eq!(out.status.code(), Some(expected), "{step} {named}: {said}");
+            }
+            let other = if expected == 0 { refuses } else { allows };
+            write(root, "pkg/rasp.toml", other);
+            let out = run();
+            let said = text(&out.stdout) + &text(&out.stderr);
+            assert_eq!(out.status.code(), Some(1 - expected), "{step}: {said}");
+            write(root, "pkg/rasp.toml", below);
+        }
+        write(root, "a.js", "debugger;\n");
+        for step in ["check", "fmt", "lint"] {
+            let out = rasp(root, &["run", step, "--config", "team.toml"]);
+            let said = text(&out.stdout) + &text(&out.stderr);
+            assert_eq!(out.status.code(), Some(1), "{step} {named}: {said}");
+        }
+    }
+}
+
+#[test]
 fn builtin_steps_pass_and_are_cached_by_the_named_config() {
     let dir = project_with(REFUSES, ALLOWS);
     let root = dir.path();

@@ -35,6 +35,12 @@ pub(crate) fn named<'a>() -> Option<&'a Path> {
     NAMED.get().map(PathBuf::as_path)
 }
 
+pub(crate) const BESIDE_NAMED: &str = "RASP_CONFIGS_BESIDE_NAMED";
+
+pub(crate) fn reads_beside_named() -> bool {
+    std::env::var_os(BESIDE_NAMED).is_some()
+}
+
 pub(crate) fn take_named(args: Vec<OsString>, folder: &Path) -> Vec<OsString> {
     let mut rest = Vec::with_capacity(args.len());
     let mut args = args.into_iter().peekable();
@@ -709,7 +715,8 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
     if let Ok(globs) = globset(&config.files.exclude) {
         crate::skipped::exclude(&root, &root, globs);
     }
-    crate::tools::configure_sql(&root, explicit.map(|_| &config.sql));
+    let sql = explicit.filter(|_| named().is_none() || !reads_beside_named());
+    crate::tools::configure_sql(&root, sql.map(|_| &config.sql));
     crate::keep::start(&root, explicit, true);
     Ok(Loaded { config, root })
 }
@@ -856,13 +863,15 @@ fn holds(dir: &Path, file: &Path) -> bool {
 pub(crate) struct Tree {
     root: PathBuf,
     single: Option<Arc<Home>>,
+    top: Option<PathBuf>,
     fallback: Arc<Home>,
     homes: Mutex<FxHashMap<OsString, Arc<Home>>>,
 }
 
 impl Tree {
     pub(crate) fn new(root: &Path, explicit: Option<&Path>) -> Result<Self> {
-        let single = match explicit.or_else(named) {
+        let explicit = explicit.or_else(named);
+        let single = match explicit {
             Some(path) => {
                 let text = crate::engine::read_text(path)
                     .with_context(|| format!("cannot read {}", path.display()))?;
@@ -879,7 +888,8 @@ impl Tree {
         };
         Ok(Self {
             root: root.to_path_buf(),
-            single,
+            single: single.filter(|_| !reads_beside_named()),
+            top: explicit.map(Path::to_path_buf),
             fallback: Arc::new(Home::with(
                 root.to_path_buf(),
                 Config::default(),
@@ -894,6 +904,7 @@ impl Tree {
         Ok(Self {
             root: root.to_path_buf(),
             single: Some(Arc::clone(&home)),
+            top: None,
             fallback: home,
             homes: Mutex::new(FxHashMap::default()),
         })
@@ -912,12 +923,14 @@ impl Tree {
             return Ok(Arc::clone(found));
         }
         let above = match dir.parent() {
+            _ if self.top.is_some() && !self.inside(dir) => None,
             Some(parent) if self.inside(dir) || !dir.join(".git").exists() => {
                 Some(self.home(parent)?)
             }
             _ => None,
         };
-        let own = file_in(dir);
+        let top = self.top.clone().filter(|_| above.is_none());
+        let own = top.or_else(|| file_in(dir));
         let home = match (own, above) {
             (Some(file), above) if !self.skips(dir, above.as_deref()) => {
                 let home = Self::layered(dir, file, above.as_deref());
