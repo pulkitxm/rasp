@@ -860,3 +860,17 @@ fn windows_line_ends_stay_in_the_files_that_are_changed() {
     }
     assert!(repo.read("rasp.toml").contains("# why\r\n"));
 }
+
+#[test]
+fn a_header_with_a_comment_ends_the_section_that_is_deleted() {
+    let repo = Repo::new(&[(
+        "setup.cfg",
+        "[flake8]\nmax-line-length = 99\n\n# types\n[mypy]  # strict\nstrict = True\n",
+    )]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(
+        repo.read("setup.cfg"),
+        "# types\n[mypy]  # strict\nstrict = True\n",
+        "{out}"
+    );
+}

@@ -24,22 +24,27 @@ pub(crate) fn section(text: &str, names: &[&str]) -> Result<Option<(String, Sect
 }
 
 fn header(line: &str) -> Option<&str> {
-    let trimmed = line.trim();
-    trimmed
-        .strip_prefix('[')
-        .and_then(|rest| rest.strip_suffix(']'))
-        .map(str::trim)
+    let (name, _) = line.strip_prefix('[')?.split_once(']')?;
+    Some(name.trim())
 }
 
 pub(crate) fn without_section(text: &str, name: &str) -> String {
     let mut kept = Vec::new();
     let mut inside = false;
+    let mut above = Vec::new();
     for line in text.split_inclusive('\n') {
         if let Some(found) = header(line) {
             inside = found.eq_ignore_ascii_case(name);
+            if !inside {
+                kept.append(&mut above);
+            }
         }
         if !inside {
             kept.push(line);
+        } else if line.starts_with(['#', ';']) {
+            above.push(line);
+        } else {
+            above.clear();
         }
     }
     let mut result = kept.concat();
@@ -90,6 +95,19 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["__init__.py:F401", "tests/*:S101,D"]
         );
+    }
+
+    #[test]
+    fn a_header_with_a_comment_behind_it_ends_a_section() {
+        for text in [
+            "[flake8]\nmax-line-length = 100\n\n# types\n[mypy]  # all of it\nstrict = true\n",
+            "[flake8] ; lint\nexclude =\n    [a-c]\n    build\n# types\n[mypy]  # all of it\nstrict = true\n",
+        ] {
+            assert_eq!(
+                without_section(text, "flake8"),
+                "# types\n[mypy]  # all of it\nstrict = true\n"
+            );
+        }
     }
 
     #[test]
