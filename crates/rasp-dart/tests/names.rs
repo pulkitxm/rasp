@@ -2,10 +2,11 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rasp_dart::config::ConfigCache;
 use rasp_dart::lint::{Libraries, lint};
+use rasp_write::watched_time;
 
 const CASES: &str = include_str!("names.txt");
 
@@ -110,7 +111,7 @@ fn count(rules: &str, source: &str) -> usize {
     let path = root.join("a.dart");
     let settings = ConfigCache::default().settings(&path).unwrap();
     let mut options = settings.options.clone();
-    options.deadline = Instant::now().checked_add(Duration::from_secs(20));
+    options.deadline = watched_time().checked_add(Duration::from_secs(20));
     let linted = lint(source, &path, &options, &settings, &Libraries::default()).unwrap();
     linted.findings.len()
 }

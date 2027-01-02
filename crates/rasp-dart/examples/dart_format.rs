@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use rasp_dart::{Options, TrailingCommas, Version};
+use rasp_write::watched_time;
 
 fn collect(path: &Path, files: &mut Vec<PathBuf>) {
     if path.is_dir() {
@@ -56,7 +57,7 @@ fn main() {
             "--experiment" => options.experiments.push(args.next().unwrap()),
             "--seconds" => {
                 let limit = Duration::from_secs(args.next().unwrap().parse().unwrap());
-                options.deadline = Some(Instant::now() + limit);
+                options.deadline = Some(watched_time() + limit);
             }
             "--write" => write = true,
             "--statement" => statement = true,

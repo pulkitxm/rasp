@@ -2806,6 +2806,9 @@ mod ending_tests;
 mod numbers_tests;
 
 #[cfg(test)]
+mod pause_tests;
+
+#[cfg(test)]
 mod tests {
     #[test]
     fn nothing_starts_once_the_gate_is_closed() {
