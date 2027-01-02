@@ -66,8 +66,8 @@ use serde::{Deserialize, Serialize};
 
 use self::discover::ConfigError;
 pub(crate) use self::discover::{
-    BIOME_FILES, Discovery, Group, Resolver, biome_settings, deep_merge, ignore_files,
-    is_formatter_config, prettier_value, python_left_out,
+    BIOME_FILES, Discovery, Group, PRETTIER_FILES, Resolver, biome_settings, deep_merge,
+    ignore_files, is_formatter_config, prettier_value, python_left_out,
 };
 use self::external_cache::Found;
 #[cfg(feature = "js")]

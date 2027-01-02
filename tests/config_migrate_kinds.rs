@@ -1,0 +1,138 @@
+use std::path::PathBuf;
+use std::process::Command;
+
+struct Repo {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+}
+
+impl Repo {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        let status = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        for (path, text) in files {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        Self { _dir: dir, root }
+    }
+
+    fn rasp(&self, args: &[&str]) -> String {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .current_dir(&self.root)
+            .env("NO_COLOR", "1")
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GIT_DIR")
+            .output()
+            .unwrap();
+        let out = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "rasp {args:?} failed:\n{out}"
+        );
+        out
+    }
+
+    fn migrate(&self) -> String {
+        self.rasp(&["config", "migrate", "--remove-sources"])
+    }
+
+    fn settings(&self) -> toml::Table {
+        self.read("rasp.toml").parse().unwrap()
+    }
+
+    fn read(&self, path: &str) -> String {
+        std::fs::read_to_string(self.root.join(path)).unwrap()
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        self.root.join(path).exists()
+    }
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn a_prettier_config_in_javascript_moves_and_its_file_stays() {
+    for name in ["prettier.config.mjs", ".prettierrc.js"] {
+        let export = if name.ends_with(".mjs") {
+            "export default"
+        } else {
+            "module.exports ="
+        };
+        let config = format!("{export} {{ singleQuote: true }};\n");
+        let repo = Repo::new(&[
+            (name, &config),
+            (".prettierignore", "made/\n"),
+            ("a.ts", "export const a = 'b';\n"),
+        ]);
+        let out = repo.migrate();
+        assert!(
+            out.contains("imported singleQuote, 1 excluded pattern"),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!(
+                "left out {name}: rasp does not delete this config"
+            )),
+            "{out}"
+        );
+        let fmt = &repo.settings()["fmt"];
+        assert_eq!(fmt["single_quote"].as_bool(), Some(true), "{out}");
+        assert_eq!(fmt["exclude"][0].as_str(), Some("made/"), "{out}");
+        assert!(repo.exists(name), "{out}");
+        assert!(!repo.exists(".prettierignore"), "{out}");
+    }
+}
+
+#[test]
+fn a_shared_prettier_config_that_is_not_installed_stops_no_other_move() {
+    let package = "{ \"name\": \"shop\", \"prettier\": \"@shop/prettier-config\" }\n";
+    let repo = Repo::new(&[
+        ("package.json", package),
+        (".prettierignore", "made/\n"),
+        ("_typos.toml", "[default.extend-words]\nshopr = \"shopr\"\n"),
+    ]);
+    let out = repo.migrate();
+    for said in [
+        "not imported `prettier` in package.json: ",
+        "@shop/prettier-config",
+        "not imported .prettierignore: it stays beside the config that was not read",
+        "removed _typos.toml",
+    ] {
+        assert!(out.contains(said), "{said} is missing:\n{out}");
+    }
+    assert_eq!(repo.read("package.json"), package);
+    assert!(repo.exists(".prettierignore"));
+    assert!(!repo.settings().contains_key("fmt"), "{out}");
+}
+
+#[test]
+fn an_override_of_prettier_that_does_nothing_is_named() {
+    let repo = Repo::new(&[(
+        ".prettierrc.yaml",
+        "semi: false\noverrides:\n  - files: '*.md'\n  - options:\n      semi: true\n",
+    )]);
+    let out = repo.migrate();
+    assert!(
+        out.contains("left out overrides[0]: it sets nothing for its files"),
+        "{out}"
+    );
+    assert!(
+        out.contains("left out overrides[1]: it names no files"),
+        "{out}"
+    );
+}
