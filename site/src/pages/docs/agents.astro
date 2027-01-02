@@ -323,7 +323,7 @@ package managers: none
 monorepo markers: none
 config: defaults (no rasp.toml) preset=recommended rules=0 overrides=0 custom=none excludes=none autofix=true
 top-level dirs: src
-rasp checks edited files after each write and changed files before stopping; run \`rasp explain <rule>\` for any finding.`}</code></pre>
+The rasp hooks run only \`rasp check\` on edited files and report only its errors; run \`rasp lint --changed\` and \`rasp fmt --changed\` yourself before you finish. \`rasp explain <rule>\` explains a finding.`}</code></pre>
 
   <h2>Every agent</h2>
   <p>

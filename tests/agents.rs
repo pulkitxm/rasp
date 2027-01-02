@@ -153,6 +153,10 @@ fn session_start_prints_context() {
     assert!(stdout.contains("Cargo.toml [workspace]"), "{stdout}");
     assert!(stdout.contains("top-level dirs: src"), "{stdout}");
     assert!(stdout.len() < 6000, "token budget");
+    assert!(
+        stdout.contains("run only `rasp check`") && stdout.contains("`rasp lint --changed`"),
+        "the silence of a hook is no lint: {stdout}"
+    );
 }
 
 #[test]
