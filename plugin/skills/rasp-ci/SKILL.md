@@ -17,7 +17,7 @@ It runs the `ci` pipeline of `rasp.toml`, or `check`, `fmt` and `lint` when ther
 
 - Exit `0`: every task passed.
 - Exit `1`: at least one task failed. The output ends with the command that runs only that task. Repair the cause, run that command, then `rasp ci` again. When a tool, a compiler target or a service is missing here, install it or tell the user: that is not a fault of the code.
-- Exit `2`: it could not start, for example because `rasp.toml` is not valid. Read the message.
+- Exit `2`: it could not start, for example because `rasp.toml` is not valid. Read why.
 
 ## Import the CI the project has
 
@@ -49,7 +49,7 @@ rasp ci --job test
 rasp hooks install --local-ci
 ```
 
-This checks staged files before a commit and runs the pipeline before a push. A failing pipeline stops every push, so repair it first.
+Before a commit this runs `fmt --check`, `lint`, `spell` and `schema`, not `check`, on staged files; before a push the pipeline. A failing pipeline stops pushes: repair it first.
 
 ## Hosted CI
 
