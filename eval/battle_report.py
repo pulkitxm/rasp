@@ -128,6 +128,7 @@ def write(results, repos):
     data = {
         "date": time.strftime("%Y-%m-%d", time.gmtime()),
         "projects": len(repos),
+        "chosen": sum("why" in repo for repo in repos),
         "versions": dict(sorted(versions.items())),
         "kinds": rows,
     }

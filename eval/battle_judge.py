@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import tokenize
+import warnings
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
@@ -96,7 +97,9 @@ def read(path):
 
 
 def python(text):
-    tree = ast.parse(text)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        tree = ast.parse(text)
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant):
             node.kind = None
