@@ -887,6 +887,13 @@ fn inside_project(rel: &str) -> &str {
         .map_or_else(|| rel_name(rel), |rel| rel.trim_start_matches('/'))
 }
 
+pub(crate) fn is_in_test_data(folder: &Path) -> bool {
+    folder.iter().any(|part| {
+        let mut names = DATA_FOLDERS.iter();
+        names.any(|name| part.eq_ignore_ascii_case(name))
+    })
+}
+
 fn placed(scope: &Scope, rel: &str) -> Option<Keep> {
     let above = &scope.above;
     let rel = match inside_project(rel) {

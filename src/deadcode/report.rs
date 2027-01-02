@@ -186,6 +186,7 @@ pub(crate) struct Report {
     pub(crate) js: Option<Vec<Issue>>,
     pub(crate) findings: Vec<Finding>,
     pub(crate) langs: Vec<&'static str>,
+    pub(crate) not_checked: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -582,6 +583,9 @@ pub(crate) fn render(
                     .map(finding_json)
                     .collect();
                 drop(root.insert((*lang).to_owned(), Json::Array(list)));
+            }
+            if !report.not_checked.is_empty() {
+                drop(root.insert("not_checked".to_owned(), json!(report.not_checked)));
             }
             let failed = crate::skipped::unread_so_far();
             if !failed.is_empty() {

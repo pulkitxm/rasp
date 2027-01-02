@@ -1,4 +1,5 @@
 mod discover;
+mod elsewhere;
 pub(crate) mod glob;
 #[cfg(feature = "js")]
 pub(crate) mod js;
@@ -621,6 +622,8 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
         drop(crate::config::load(&base, None)?);
     }
     let targets = targets(args, &base, &paths);
+    let looks_around = targets.iter().any(|target| !target.discovered) && args.workspace.is_none();
+    let mut elsewhere = elsewhere::Elsewhere::default();
     let mut unsaved = Vec::new();
     let mut left: Vec<String> = Vec::new();
     let mut crates = Vec::new();
@@ -677,6 +680,12 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                     let (root, analysis) = analyze_js(args, &target)?;
                     has_workspace |= analysis.has_workspace;
                     names.extend(analysis.names);
+                    let places = analysis.looked_at.into_iter();
+                    elsewhere
+                        .looked_at
+                        .extend(places.map(|place| (Lang::Js, place)));
+                    elsewhere.manifests.extend(analysis.manifests);
+                    elsewhere.walked.push(root.clone());
                     for note in &analysis.unread {
                         let note = crate::style::visible(note);
                         writeln!(err, "warning: {note}")?;
@@ -714,6 +723,9 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 #[cfg(feature = "python")]
                 {
                     let findings = analyze_python(args, &target, &paths, &cwd)?;
+                    elsewhere
+                        .looked_at
+                        .push((Lang::Python, target.root.clone()));
                     if args.stats {
                         writeln!(
                             err,
@@ -730,6 +742,12 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
             Lang::Rust => {
                 let analysis = rust::analyze(&target.root, &cwd)?;
                 let findings = analysis.findings;
+                let places = analysis.looked_at.into_iter();
+                elsewhere
+                    .looked_at
+                    .extend(places.map(|place| (Lang::Rust, place)));
+                elsewhere.manifests.extend(analysis.manifests);
+                elsewhere.walked.extend(analysis.walked);
                 for folder in analysis.without_code {
                     let manifest = crate::engine::relative(&cwd, &folder.join("Cargo.toml"));
                     writeln!(
@@ -823,6 +841,14 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     }
     if !unsaved.is_empty() {
         bail!("{}", unsaved.join("\n"));
+    }
+    if looks_around {
+        report.not_checked = elsewhere
+            .packages(&base, &requested(args))
+            .iter()
+            .map(|folder| crate::engine::relative(&cwd, folder))
+            .collect();
+        elsewhere::say(&mut err, &report.not_checked)?;
     }
     let reporter = if args.make_whitelist {
         Reporter::Whitelist

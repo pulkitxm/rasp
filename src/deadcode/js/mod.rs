@@ -77,6 +77,8 @@ pub(crate) struct Analysis {
     pub(crate) has_workspace: bool,
     pub(crate) names: Vec<String>,
     pub(crate) unread: Vec<String>,
+    pub(crate) looked_at: Vec<PathBuf>,
+    pub(crate) manifests: Vec<PathBuf>,
 }
 
 #[derive(Debug, Default)]
@@ -1366,7 +1368,7 @@ fn expand(patterns: &[String], production: bool) -> Vec<String> {
         .collect()
 }
 
-fn is_own_project(manifest: &Path) -> bool {
+pub(crate) fn is_own_project(manifest: &Path) -> bool {
     crate::skipped::text(manifest)
         .and_then(|text| serde_json::from_str::<Json>(&text).ok())
         .is_some_and(|manifest| {
@@ -1386,6 +1388,7 @@ struct Files {
     apart: BTreeSet<PathBuf>,
     separate: HashSet<PathBuf>,
     tsconfigs: Vec<PathBuf>,
+    manifests: Vec<PathBuf>,
 }
 
 fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> Files {
@@ -1403,17 +1406,17 @@ fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> Files {
         });
     let found = crate::survey::files_below(&walk, |entry| {
         is_script(entry.path())
-            || entry.file_name() == "package.json"
+            || super::elsewhere::lang_of(entry.path()).is_some()
             || entry.file_name().to_str().is_some_and(is_tsconfig)
     });
     let (mut files, others): (Vec<PathBuf>, Vec<PathBuf>) =
         found.into_iter().partition(|path| is_script(path));
     let (manifests, mut tsconfigs): (Vec<PathBuf>, Vec<PathBuf>) = others
         .into_iter()
-        .partition(|path| path.ends_with("package.json"));
+        .partition(|path| super::elsewhere::lang_of(path).is_some());
     let separate: HashSet<PathBuf> = manifests
         .iter()
-        .filter(|manifest| is_own_project(manifest))
+        .filter(|path| path.ends_with("package.json") && is_own_project(path))
         .filter_map(|manifest| manifest.parent())
         .filter(|dir| !owned.contains(*dir))
         .map(Path::to_path_buf)
@@ -1430,6 +1433,7 @@ fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> Files {
         apart: apart.into_iter().collect(),
         separate,
         tsconfigs,
+        manifests,
     }
 }
 
@@ -3148,9 +3152,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         apart,
         separate,
         tsconfigs: all_tsconfigs,
+        manifests: all_manifests,
     } = project_files(root, &owned_dirs);
     let mut owned: Vec<Vec<(PathBuf, String)>> = vec![Vec::new(); workspaces.len()];
     let ignored = ignored_workspaces(root, &config);
+    let looked_at = owned_dirs.iter().chain(&ignored).cloned().collect();
     for file in all_files {
         if let Some(ws) = folders.owner(&file)
             && let (Some(ws), Some(list)) = (workspaces.get(ws), owned.get_mut(ws))
@@ -4453,6 +4459,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         has_workspace,
         names: workspaces.iter().map(Ws::shown).collect(),
         unread: config.unread,
+        looked_at,
+        manifests: all_manifests,
     })
 }
 

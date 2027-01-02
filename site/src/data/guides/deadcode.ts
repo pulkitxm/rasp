@@ -635,7 +635,7 @@ const guide: CommandGuide = {
             ],
             [
               "Files of a nested package are not checked",
-              "A folder with its own `package.json` that lists dependencies or scripts is a separate project unless the root names it in `workspaces`. knip reports all its files as unused there. Run `rasp deadcode` in that folder, or add it to `workspaces`.",
+              "A folder with its own `package.json` that lists dependencies or scripts is a separate project unless the root names it in `workspaces`. knip reports all its files as unused there. At the root, rasp names up to five folders it did not look at, as it does for a `Cargo.toml` outside the Cargo workspace, and `not_checked` in the JSON report lists all. Run `rasp deadcode` in that folder, or add it to `workspaces`.",
             ],
             [
               "A test or config file is reported as unused",
