@@ -1294,6 +1294,55 @@ fn a_move_that_is_stopped_before_its_proof_is_undone() {
 }
 
 #[test]
+fn a_setting_for_ruff_that_rasp_toml_beats_keeps_its_old_config() {
+    let pyproject = "[project]\nname = \"a\"\n\n[tool.black]\nline-length = 120\n";
+    let flake8 = "[flake8]\nmax-line-length = 100\nselect = F,E501\n";
+    let repo = Repo::new(&[
+        (
+            "rasp.toml",
+            "[fmt]\nprint_width = 80\n\n[lint.python.lint]\nselect = [\"F\"]\n",
+        ),
+        ("pyproject.toml", pyproject),
+        (".flake8", flake8),
+        (".isort.cfg", "[settings]\nprofile = black\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    for said in [
+        "not imported line-length = 120: rasp.toml sets line-length = 80",
+        "not imported lint.select = [\"F\", \"E501\"]: rasp.toml sets lint.select = [\"F\"]",
+        "not imported lint.extend-select = [\"I\"]: rasp.toml sets lint.select = [\"F\"]",
+        "imported lint.pycodestyle.max-line-length = 100",
+    ] {
+        assert!(out.contains(said), "{said}\n{out}");
+    }
+    assert_eq!(repo.read(".flake8"), flake8, "{out}");
+    assert!(repo.exists(".isort.cfg"), "{out}");
+    assert!(repo.read("pyproject.toml").contains("[tool.black]\n"));
+    assert!(!repo.read("pyproject.toml").contains("E501"), "{out}");
+}
+
+#[test]
+fn a_setting_for_ruff_that_rasp_toml_has_too_is_imported() {
+    let repo = Repo::new(&[
+        (
+            "rasp.toml",
+            "[lint.python]\nselect = [\"F\"]\n\n[lint.python.per-file-ignores]\n\"b.py\" = [\"F\"]\n",
+        ),
+        ("a.py", "import os\n"),
+        ("b.py", "import os\n"),
+        (
+            ".flake8",
+            "[flake8]\nselect = F\nper-file-ignores =\n    b.py:F\n",
+        ),
+    ]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(!out.contains("not imported"), "{out}");
+    assert!(!repo.exists(".flake8"), "{out}");
+    let (_, said) = repo.rasp_with(&["lint"], None);
+    assert!(said.contains("a.py") && !said.contains("b.py"), "{said}");
+}
+
+#[test]
 fn a_second_run_does_not_double_the_overrides_of_eslint() {
     let repo = Repo::new(&[
         (

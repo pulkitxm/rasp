@@ -4,6 +4,7 @@ use anyhow::{Context as _, Result};
 use indexmap::IndexMap;
 use toml_edit::{DocumentMut, Value};
 
+use super::own::config_path;
 use super::toml_doc::{self, Set};
 use super::{Files, Removal, Source, ini};
 
@@ -67,6 +68,7 @@ struct Writer {
     name: String,
     prefix: Vec<&'static str>,
     doc: DocumentMut,
+    above: toml::Table,
 }
 
 impl Writer {
@@ -94,7 +96,52 @@ impl Writer {
             name: name.to_owned(),
             prefix,
             doc,
+            above: settings_of_rasp(files)?,
         })
+    }
+
+    fn set_above(&self, path: &[&str]) -> Option<&toml::Value> {
+        let (first, rest) = path.split_first()?;
+        rest.iter()
+            .try_fold(self.above.get(*first)?, |place, key| place.get(*key))
+    }
+
+    fn beaten_by(&self, section: &[&str], key: &str, value: &Value) -> Option<String> {
+        const CHOICES: [&str; 4] = ["select", "extend-select", "ignore", "extend-ignore"];
+        const IN_ONE_PIECE: &str = "per-file-ignores";
+        let own = [section, &[key]].concat();
+        let winner = if section == ["lint"] && CHOICES.contains(&key) {
+            vec!["lint", "select"]
+        } else if section.last() == Some(&IN_ONE_PIECE) && self.set_above(&own).is_none() {
+            section.to_vec()
+        } else {
+            own.clone()
+        };
+        let set = self.set_above(&winner)?;
+        let wanted = format!("value = {value}").parse::<toml::Table>().ok();
+        let is_same =
+            winner == own && wanted.is_some_and(|wanted| wanted.get("value") == Some(set));
+        (!is_same).then(|| format!("{} = {set}", winner.join(".")))
+    }
+
+    fn is_beaten(
+        &self,
+        source: &mut Source,
+        section: &[&'static str],
+        key: &str,
+        value: &Value,
+    ) -> bool {
+        let Some(set) = self.beaten_by(section, key, value) else {
+            return false;
+        };
+        source.lost(
+            Self::label(section, key, value),
+            format!(
+                "rasp.toml sets {set} for ruff, which wins over {}",
+                self.name
+            ),
+        );
+        true
     }
 
     fn full(&self, section: &[&'static str]) -> Vec<&'static str> {
@@ -110,6 +157,9 @@ impl Writer {
     }
 
     fn set(&mut self, source: &mut Source, section: &[&'static str], key: &str, value: Value) {
+        if self.is_beaten(source, section, key, &value) {
+            return;
+        }
         let label = Self::label(section, key, &value);
         let path = self.full(section);
         match toml_doc::set(&mut self.doc, &path, key, value) {
@@ -128,17 +178,34 @@ impl Writer {
         key: &str,
         items: &[String],
     ) {
+        let value = toml_doc::strings(items.iter().cloned());
+        let adds_up = key.starts_with("extend-") && key != "extend-select";
+        if !adds_up && self.is_beaten(source, section, key, &value) {
+            return;
+        }
         let path = self.full(section);
-        let label = Self::label(section, key, &toml_doc::strings(items.iter().cloned()));
+        let label = Self::label(section, key, &value);
         toml_doc::extend(&mut self.doc, &path, key, items);
         source.imported(label);
     }
 
     fn integer(&self, section: &[&'static str], key: &str) -> Option<i64> {
-        toml_doc::get(&self.doc, &self.full(section), key).and_then(toml_edit::Item::as_integer)
+        self.set_above(&[section, &[key]].concat())
+            .and_then(toml::Value::as_integer)
+            .or_else(|| {
+                toml_doc::get(&self.doc, &self.full(section), key)
+                    .and_then(toml_edit::Item::as_integer)
+            })
     }
 
     fn leaves_out(&self, code: &str) -> bool {
+        let names = |known: &str| known == "ALL" || code.starts_with(known);
+        if self.set_above(&["lint", "select"]).is_some() {
+            let chosen = ["select", "extend-select"]
+                .iter()
+                .filter_map(|key| self.set_above(&["lint", key])?.as_array());
+            return !chosen.flatten().filter_map(toml::Value::as_str).any(names);
+        }
         let places = [self.full(&["lint"]), self.full(&[])];
         let has_select = places
             .iter()
@@ -150,7 +217,7 @@ impl Writer {
                     .into_iter()
                     .flatten()
                     .filter_map(Value::as_str)
-                    .any(|known| known == "ALL" || code.starts_with(known))
+                    .any(names)
             })
         });
         has_select && !is_selected
@@ -161,6 +228,31 @@ impl Writer {
         let before = files.read(&self.path).ok().flatten().unwrap_or_default();
         if text != before {
             files.write(self.path, text);
+        }
+    }
+}
+
+fn settings_of_rasp(files: &Files) -> Result<toml::Table> {
+    let path = config_path(files);
+    let Some(text) = files.read(&path)? else {
+        return Ok(toml::Table::new());
+    };
+    let config = crate::config::Config::parse(&text, &path)?;
+    let mut settings = toml::Table::new();
+    for part in crate::python::settings(&config) {
+        add(
+            &mut settings,
+            part.parse().context("invalid settings for ruff")?,
+        );
+    }
+    Ok(settings)
+}
+
+fn add(settings: &mut toml::Table, more: toml::Table) {
+    for (key, value) in more {
+        match (settings.get_mut(&key), value) {
+            (Some(toml::Value::Table(known)), toml::Value::Table(more)) => add(known, more),
+            (_, value) => drop(settings.insert(key, value)),
         }
     }
 }
