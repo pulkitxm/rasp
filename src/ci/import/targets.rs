@@ -53,8 +53,29 @@ const CHECKS: &[&str] = &[
 const QUALIFIERS: &[&str] = &["check", "verify", "lint", "test", "diff", "ci"];
 
 const CHANGES: &[&str] = &[
-    "fix", "write", "watch", "update", "dev", "serve", "start", "publish", "deploy", "release",
-    "clean", "install", "push", "e2e", "bench", "docker", "image", "debug", "ui", "open",
+    "fix",
+    "write",
+    "watch",
+    "update",
+    "dev",
+    "serve",
+    "start",
+    "publish",
+    "deploy",
+    "release",
+    "clean",
+    "install",
+    "push",
+    "e2e",
+    "bench",
+    "docker",
+    "image",
+    "debug",
+    "ui",
+    "open",
+    "regen",
+    "regenerate",
+    "record",
 ];
 
 fn words(name: &str) -> Vec<String> {
