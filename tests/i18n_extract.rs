@@ -181,3 +181,77 @@ fn a_key_with_quotes_is_written_as_one_string() {
     let key = r#"{t("Don't \"go\" &amp; {a}}")}"#;
     assert_eq!(found.file, jsx.replace("Stay here", key), "{}", found.said);
 }
+
+#[test]
+fn a_t_that_is_something_else_is_not_called() {
+    for (code, other) in [
+        (
+            "import { t } from './i18n';\nexport const Tags = ({ tags }) => <ul>{tags.map((t) => <li key={t.id}>@</li>)}</ul>;\n",
+            true,
+        ),
+        (
+            "export const Tags = ({ tags }) => <ul>{tags.map((t) => <li key={t}>@</li>)}</ul>;\n",
+            true,
+        ),
+        (
+            "export const Tags = ({ tags }) => <ul>{tags.map(([t, n]) => <li key={n}>@</li>)}</ul>;\n",
+            true,
+        ),
+        (
+            "export function A({ tags }) { const out = []; for (const t of tags) { out.push(<p>@</p>); } return out; }\n",
+            true,
+        ),
+        (
+            "export function A() { const t = 5; return <p>@</p>; }\n",
+            true,
+        ),
+        (
+            "export function A() { const t = useTheme(); return <p style={t.text}>@</p>; }\n",
+            true,
+        ),
+        (
+            "export function A() { try { b(); } catch (t) { return <p>@</p>; } }\n",
+            true,
+        ),
+        (
+            "import * as t from './types';\nexport const A = () => <p>@</p>;\n",
+            true,
+        ),
+        (
+            "import { t } from './i18n';\nexport const A = ({ tags }) => <p title={tags.map((t) => t.id)}>@</p>;\n",
+            false,
+        ),
+        (
+            "import { t } from './i18n';\nexport const A = () => <p>@</p>;\n",
+            false,
+        ),
+        ("export const A = () => <p>@</p>;\n", false),
+        ("export const A = ({ t }) => <p>@</p>;\n", false),
+        ("export const a = (t) => <p title={t('x')}>@</p>;\n", false),
+        ("export const a = (t: TFunction) => <p>@</p>;\n", false),
+        (
+            "export function A() { const { t } = useOurTranslation(); return <p>@</p>; }\n",
+            false,
+        ),
+        (
+            "export function A() { const [t] = useTranslation(); return <p>@</p>; }\n",
+            false,
+        ),
+        (
+            "type t = string;\nexport const A = () => <p>@</p>;\n",
+            false,
+        ),
+    ] {
+        let before = code.replace('@', "Delete tag");
+        let found = extract(REACT, r#"{"x":"X"}"#, "tags.tsx", &before);
+        if other {
+            assert_eq!(found.file, before, "{}", found.said);
+            let named = "t is not the translation function here, so extract `Delete tag` by hand";
+            assert!(found.said.contains(named), "{code}{}", found.said);
+            assert_eq!(found.catalog.as_object().unwrap().len(), 1, "{code}");
+        } else {
+            let after = code.replace('@', r#"{t("tags.deleteTag")}"#);
+            assert_eq!(found.file, after, "{}", found.said);
+        }
+    }
+}

@@ -66,6 +66,7 @@ pub(crate) struct Candidate {
 enum Bound {
     Namespace(String),
     AtRuntime,
+    SomethingElse,
 }
 
 #[derive(Debug, Clone)]
@@ -273,14 +274,14 @@ fn finish_run(
 #[cfg(feature = "js")]
 mod jsx {
     use oxc_allocator::Allocator;
+    use oxc_ast::AstKind;
     use oxc_ast::ast::{
-        ArrowFunctionExpression, BindingPattern, Function, JSXAttributeItem, JSXAttributeName,
-        JSXAttributeValue, JSXChild, JSXElement, JSXExpression, JSXFragment, PropertyKey,
-        VariableDeclarator,
+        BindingPattern, Expression, JSXAttributeItem, JSXAttributeName, JSXAttributeValue,
+        JSXChild, JSXElement, JSXExpression, JSXFragment, PropertyKey, VariableDeclarator,
     };
     use oxc_ast_visit::{Visit, walk};
     use oxc_parser::Parser;
-    use oxc_semantic::ScopeFlags;
+    use oxc_semantic::{AstNodes, Reference, Semantic, SemanticBuilder, SymbolId};
     use oxc_span::{GetSpan, SourceType};
 
     use crate::i18n::ast::{factory_call, namespace_of, why_too_deep};
@@ -389,47 +390,129 @@ mod jsx {
         }
     }
 
-    struct Bindings<'s> {
-        function: &'s str,
-        scopes: Vec<(u32, u32)>,
-        out: Vec<super::Translator>,
+    const METHODS: &[&str] = &["rich", "markup", "raw", "has"];
+
+    const TRANSLATORS: &[&str] = &["t", "$t", "translate"];
+
+    enum Use {
+        Translates,
+        IsAnotherValue,
+        Unknown,
     }
 
-    impl<'a> Visit<'a> for Bindings<'_> {
-        fn visit_function(&mut self, it: &Function<'a>, flags: ScopeFlags) {
-            self.scopes.push((it.span.start, it.span.end));
-            walk::walk_function(self, it, flags);
-            _ = self.scopes.pop();
-        }
-
-        fn visit_arrow_function_expression(&mut self, it: &ArrowFunctionExpression<'a>) {
-            self.scopes.push((it.span.start, it.span.end));
-            walk::walk_arrow_function_expression(self, it);
-            _ = self.scopes.pop();
-        }
-
-        fn visit_variable_declarator(&mut self, it: &VariableDeclarator<'a>) {
-            if let Some((call, factory)) = it.init.as_ref().and_then(factory_call) {
-                let bound = match &it.id {
-                    BindingPattern::BindingIdentifier(id) => id.name == self.function,
-                    BindingPattern::ObjectPattern(object) => object.properties.iter().any(|p| {
-                        matches!(&p.key, PropertyKey::StaticIdentifier(k) if k.name == "t")
-                            && p.value
-                                .get_binding_identifier()
-                                .is_some_and(|id| id.name == self.function)
-                    }),
-                    _ => false,
-                };
-                if let (true, Some(&(start, end))) = (bound, self.scopes.last()) {
-                    let bound = match namespace_of(call, &factory) {
-                        (_, true) => Bound::AtRuntime,
-                        (namespace, false) => Bound::Namespace(namespace),
-                    };
-                    self.out.push(super::Translator { start, end, bound });
+    fn use_of(reference: &Reference, nodes: &AstNodes<'_>) -> Use {
+        let id = reference.node_id();
+        let span = nodes.kind(id).span();
+        match nodes.parent_kind(id) {
+            AstKind::CallExpression(call) if call.callee.span() == span => Use::Translates,
+            AstKind::StaticMemberExpression(member) if member.object.span() == span => {
+                match member.property.name.as_str() {
+                    name if METHODS.contains(&name) => Use::Translates,
+                    "bind" | "call" | "apply" => Use::Unknown,
+                    _ => Use::IsAnotherValue,
                 }
             }
-            walk::walk_variable_declarator(self, it);
+            AstKind::ComputedMemberExpression(member) if member.object.span() == span => {
+                Use::IsAnotherValue
+            }
+            _ => Use::Unknown,
         }
+    }
+
+    fn property_bound_to<'p>(pattern: &'p BindingPattern<'_>, name: &str) -> Option<&'p str> {
+        let BindingPattern::ObjectPattern(object) = pattern else {
+            return None;
+        };
+        let property = object.properties.iter().find(|property| {
+            let id = property.value.get_binding_identifier();
+            id.is_some_and(|id| id.name == name)
+        })?;
+        match &property.key {
+            PropertyKey::StaticIdentifier(key) => Some(key.name.as_str()),
+            _ => None,
+        }
+    }
+
+    fn may_be_a_function(declarator: &VariableDeclarator<'_>, name: &str) -> bool {
+        let Some(init) = &declarator.init else {
+            return false;
+        };
+        let key = property_bound_to(&declarator.id, name);
+        let is_named_so = |name: &str| TRANSLATORS.contains(&name);
+        match init.get_inner_expression() {
+            Expression::CallExpression(_)
+            | Expression::AwaitExpression(_)
+            | Expression::ArrowFunctionExpression(_)
+            | Expression::FunctionExpression(_)
+            | Expression::LogicalExpression(_)
+            | Expression::ConditionalExpression(_) => true,
+            Expression::StaticMemberExpression(_) if key.is_some_and(is_named_so) => true,
+            Expression::StaticMemberExpression(member) => {
+                is_named_so(member.property.name.as_str())
+            }
+            Expression::Identifier(_) => match &declarator.id {
+                BindingPattern::BindingIdentifier(_) => true,
+                _ => key.is_some_and(is_named_so),
+            },
+            _ => false,
+        }
+    }
+
+    fn namespace_bound_to(declarator: &VariableDeclarator<'_>, name: &str) -> Option<Bound> {
+        let (call, factory) = declarator.init.as_ref().and_then(factory_call)?;
+        let is_the_translator = match &declarator.id {
+            BindingPattern::BindingIdentifier(_) => true,
+            pattern => property_bound_to(pattern, name) == Some("t"),
+        };
+        is_the_translator.then(|| match namespace_of(call, &factory) {
+            (_, true) => Bound::AtRuntime,
+            (namespace, false) => Bound::Namespace(namespace),
+        })
+    }
+
+    fn bound_to(semantic: &Semantic<'_>, source: &str, symbol: SymbolId) -> Option<Bound> {
+        let (scoping, nodes) = (semantic.scoping(), semantic.nodes());
+        let flags = scoping.symbol_flags(symbol);
+        if !flags.is_value() && !flags.is_import() && !flags.is_catch_variable() {
+            return None;
+        }
+        let name = scoping.symbol_name(symbol);
+        let declared = nodes.kind(scoping.symbol_declaration(symbol));
+        if let AstKind::VariableDeclarator(declarator) = declared
+            && let Some(bound) = namespace_bound_to(declarator, name)
+        {
+            return Some(bound);
+        }
+        let mut is_another_value = false;
+        for reference in scoping.get_resolved_references(symbol) {
+            match use_of(reference, nodes) {
+                Use::Translates => return Some(Bound::Namespace(String::new())),
+                Use::IsAnotherValue => is_another_value = true,
+                Use::Unknown => {}
+            }
+        }
+        let may_translate = match declared {
+            AstKind::VariableDeclarator(declarator) => may_be_a_function(declarator, name),
+            AstKind::FormalParameter(parameter) => {
+                let annotated = parameter.type_annotation.as_ref().map(|a| a.span);
+                let annotated =
+                    annotated.and_then(|span| source.get(span.start as usize..span.end as usize));
+                property_bound_to(&parameter.pattern, name)
+                    .is_some_and(|key| TRANSLATORS.contains(&key))
+                    || matches!(parameter.pattern, BindingPattern::BindingIdentifier(_))
+                        && annotated
+                            .is_some_and(|a| a.contains("TFunction") || a.contains("ranslat"))
+            }
+            AstKind::Function(_)
+            | AstKind::ImportSpecifier(_)
+            | AstKind::ImportDefaultSpecifier(_) => true,
+            _ => false,
+        };
+        Some(if may_translate && !is_another_value {
+            Bound::Namespace(String::new())
+        } else {
+            Bound::SomethingElse
+        })
     }
 
     pub(super) fn translators(
@@ -451,13 +534,26 @@ mod jsx {
             return Vec::new();
         }
         let parsed = Parser::new(&allocator, source, source_type).parse();
-        let mut bindings = Bindings {
-            function,
-            scopes: vec![(0, u32::try_from(source.len()).unwrap_or(u32::MAX))],
-            out: Vec::new(),
-        };
-        bindings.visit_program(&parsed.program);
-        bindings.out
+        let built = SemanticBuilder::new()
+            .with_build_nodes(true)
+            .build(&parsed.program);
+        let semantic = built.semantic;
+        let (scoping, nodes) = (semantic.scoping(), semantic.nodes());
+        scoping
+            .symbol_ids()
+            .filter(|symbol| scoping.symbol_name(*symbol) == function)
+            .filter_map(|symbol| {
+                let bound = bound_to(&semantic, source, symbol)?;
+                let scope = scoping.symbol_scope_id(symbol);
+                let (start, end) = if scope == scoping.root_scope_id() {
+                    (0, u32::MAX)
+                } else {
+                    let span = nodes.kind(scoping.get_node_id(scope)).span();
+                    (span.start, span.end)
+                };
+                Some(super::Translator { start, end, bound })
+            })
+            .collect()
     }
 
     fn errors(source: &str, source_type: SourceType) -> Option<usize> {
@@ -999,6 +1095,7 @@ impl Planner<'_> {
         let line = super::formats::line_at(source.text, candidate.start);
         let why = match translator_at(&source.translators, candidate.start).map(|t| &t.bound) {
             Some(Bound::AtRuntime) => "is bound to a namespace built at runtime",
+            Some(Bound::SomethingElse) => "is not the translation function here",
             _ => "",
         };
         if !why.is_empty() {

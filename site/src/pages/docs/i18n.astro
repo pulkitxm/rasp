@@ -191,9 +191,11 @@ const S = {
     </p>
   </Alert>
   <p>
-    A file with a template that rasp cannot read, such as a Vue template in Pug,
-    stays as it is and is listed with <code>! skipped</code>. With{" "}
-    <code>--check</code>, such a file exits <code>2</code>.
+    Text that rasp cannot move safely stays as it is and is listed with{" "}
+    <code>! skipped</code>: text in a place where <code>t</code> is something
+    else, such as the parameter of <code>{"tags.map((t) => …)"}</code>, and
+    every file with a template that rasp cannot read, such as a Vue template in
+    Pug. With <code>--check</code>, a file it cannot read exits <code>2</code>.
   </p>
   <p>German now lacks four keys, and the check says so:</p>
   <pre><code>{S.missing}</code></pre>
