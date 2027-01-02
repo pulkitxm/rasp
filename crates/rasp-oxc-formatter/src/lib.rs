@@ -14,6 +14,7 @@ mod parentheses;
 mod print;
 mod source_text;
 mod statements;
+mod unread;
 mod utils;
 
 use oxc_allocator::{Allocator, ArenaVec};
@@ -389,6 +390,9 @@ fn parse(mut source: Source<'_>) -> (&str, Result<&Program<'_>, OxcDiagnostic>) 
     let program = match ret.diagnostics.into_iter().next() {
         Some(err) if !accepted => Err(err),
         _ if let Some(reason) = nesting::too_deep(&ret.program) => {
+            Err(OxcDiagnostic::error(reason))
+        }
+        _ if let Some(reason) = unread::lost_word(&ret.program) => {
             Err(OxcDiagnostic::error(reason))
         }
         _ => Ok(&*allocator.alloc(ret.program)),
