@@ -71,4 +71,20 @@ jobs:
             exit 1
           fi
           snapcraft upload --release=stable snaps/*.snap
-          echo "Snap ($PLATFORM): uploaded to stable" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check that the store serves it
+        env:
+          TAG: ${{ inputs.tag }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          served=""
+          for attempt in $(seq 20); do
+            if [ "$attempt" -gt 1 ]; then sleep 30; fi
+            served="$(curl -fsS --connect-timeout 20 --max-time 60 -H 'Snap-Device-Series: 16' 'https://api.snapcraft.io/v2/snaps/info/rasp?fields=version' \
+              | jq -r --arg platform "$PLATFORM" '."channel-map"[] | select(.channel.name == "stable" and .channel.architecture == $platform) | .version' || true)"
+            if [ "$served" = "${TAG#v}" ]; then
+              echo "Snap ($PLATFORM): stable is $served" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo "::error::The Snap Store serves ${served:-nothing} for $PLATFORM, not ${TAG#v}; https://dashboard.snapcraft.io/snaps/rasp says why"
+          exit 1
