@@ -810,3 +810,14 @@ fn an_eslintrc_does_not_change_a_table_that_is_already_there() {
     assert!(!repo.exists(".eslintrc.json"), "{out}");
     assert!(!repo.exists(".oxlintrc.json"), "{out}");
 }
+
+#[test]
+fn an_option_that_toml_cannot_hold_keeps_the_eslintrc() {
+    let eslint = "{ \"rules\": { \"no-var\": \"error\", \"no-restricted-imports\": [\"error\", { \"paths\": [{ \"name\": \"lodash\", \"message\": null }] }] } }\n";
+    let repo = Repo::new(&[(".eslintrc.json", eslint)]);
+    for _ in 0..2 {
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        assert!(out.contains("TOML cannot say `null`"), "{out}");
+        assert!(repo.exists(".eslintrc.json"), "{out}");
+    }
+}

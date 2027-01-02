@@ -467,10 +467,25 @@ fn is_draft(files: &mut Files, sources: &mut [Source]) -> Result<bool> {
     if !files.changed.contains_key(&draft) || draft.is_file() {
         return Ok(false);
     }
-    let Some(known) = own::table(files, oxlint::PATH)? else {
+    let known = own::table(files, oxlint::PATH)?;
+    let steps = oxlint::moves(files)?;
+    let is_same = known
+        .as_ref()
+        .is_none_or(|known| steps.iter().all(|step| step.table == *known));
+    let lost = steps
+        .into_iter()
+        .filter(|step| step.source.name == eslint::TARGET)
+        .flat_map(|step| step.source.skipped)
+        .filter(|skip| skip.lost);
+    if let Some(source) = sources
+        .iter_mut()
+        .find(|source| source.target == eslint::TARGET)
+    {
+        source.skipped.extend(lost);
+    }
+    if known.is_none() {
         return Ok(true);
-    };
-    let is_same = oxlint::moves(files)?.iter().all(|step| step.table == known);
+    }
     if !is_same {
         let written = sources.iter_mut();
         for source in written.filter(|source| source.target == eslint::TARGET) {
