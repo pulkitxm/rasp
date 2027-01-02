@@ -23,9 +23,28 @@ const COMPILERS: &[&str] = &[
     "CMAKE_GENERATOR",
 ];
 
+fn compiles(makefile: &str) -> bool {
+    makefile
+        .lines()
+        .map(|line| line.split_once('#').map_or(line, |(code, _)| code))
+        .any(|line| {
+            COMPILES.as_ref().is_some_and(|signs| signs.is_match(line))
+                || CALLS_MAKE.as_ref().is_some_and(|calls| {
+                    calls.is_match(line)
+                        && (line.contains("cd ")
+                            || line.contains(" -C")
+                            || line.contains(" -f")
+                            || line.contains("--directory"))
+                })
+        })
+}
+
+static CALLS_MAKE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"\$[({]MAKE[)}]|(?:^|[\s@=(/-])make\s").ok());
+
 static COMPILES: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"(?m)\$[({](?:CC|CXX|MAKE)[)}]|\.o(?:[^A-Za-z0-9_]|$)|(?:^|[\s@=(/-])(?:gcc|g\+\+|clang|clang\+\+|cc|c\+\+|make)\s",
+        r"\$[({](?:CC|CXX)[)}]|\.o(?:[^A-Za-z0-9_]|$)|(?:^|[\s@=(/-])(?:gcc|g\+\+|clang|clang\+\+|cc|c\+\+)\s",
     )
     .ok()
 });
@@ -248,9 +267,7 @@ fn note(uses: &mut Uses, words: &[String], given: &BTreeMap<String, String>, pro
         .iter()
         .find_map(|file| there.script(file))
         .filter(|_| is_make);
-    let compiles = makefile
-        .as_deref()
-        .is_none_or(|text| COMPILES.as_ref().is_some_and(|signs| signs.is_match(text)));
+    let compiles = makefile.as_deref().is_none_or(compiles);
     let place = uses.entry(placed(folder)).or_default();
     if place.is_configured {
         return;
