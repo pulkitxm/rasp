@@ -9,11 +9,13 @@ use super::graph::Node;
 use super::programs::{self, listed, name_of};
 use crate::canonical::without_parents;
 
-const MOST: usize = 10_000;
+const MOST: usize = 50_000;
 const SOURCES: [&str; 4] = [".ts", ".tsx", ".mts", ".cts"];
 const SCRIPTS: [&str; 4] = [".js", ".jsx", ".mjs", ".cjs"];
 const NEVER: [&str; 3] = [".git", ".rasp", "node_modules"];
 const OF_A_FOLDER: &str = "tsconfig.json";
+const OF_NEXT: &str = "next-env.d.ts";
+const OF_AN_ENVIRONMENT: &str = "env.d.ts";
 const OF_PRISMA: &str = ".prisma/client/index.d.ts";
 
 fn is_settings(path: &Path) -> bool {
@@ -30,15 +32,6 @@ fn strings<'a>(json: &'a Value, name: &str) -> Vec<&'a str> {
     }
 }
 
-fn before_a_star(pattern: &str) -> &str {
-    pattern.find(['*', '?']).map_or(pattern, |star| {
-        let start = pattern.get(..star).unwrap_or_default();
-        start
-            .rfind('/')
-            .map_or("", |end| start.get(..end).unwrap_or_default())
-    })
-}
-
 fn whole_folder(pattern: &str) -> Option<&str> {
     let ends = ["/**/*", "/**", "/*"].iter();
     let folder = ends.fold(pattern, |folder, end| folder.trim_end_matches(end));
@@ -46,10 +39,24 @@ fn whole_folder(pattern: &str) -> Option<&str> {
 }
 
 fn named_beside(text: &str) -> impl Iterator<Item = &str> {
-    text.lines()
-        .filter_map(|line| line.trim_start().strip_prefix("///"))
-        .filter_map(|line| line.trim_start().strip_prefix("<reference"))
-        .filter_map(|line| line.split_once("path=")?.1.split(['"', '\'']).nth(1))
+    text.lines().map(str::trim_start).filter_map(|line| {
+        let name = if let Some(line) = line.strip_prefix("///") {
+            let line = line.trim_start().strip_prefix("<reference")?;
+            line.split_once("path=")?.1
+        } else {
+            line.strip_prefix("import")?
+        };
+        name.split(['"', '\'']).nth(1)
+    })
+}
+
+fn named_in(path: &Path) -> Vec<PathBuf> {
+    let text = rasp_write::read_to_string(path).unwrap_or_default();
+    let beside = path.parent().unwrap_or(path);
+    let named = named_beside(&text)
+        .filter(|name| Path::new(name).extension().is_none_or(|kind| kind != "js"));
+    let named = named.map(|name| without_parents(&beside.join(name)));
+    named.filter(|path| path.is_file()).collect()
 }
 
 struct Search<'a> {
@@ -73,16 +80,55 @@ impl Search<'_> {
     fn take(&mut self, path: PathBuf) {
         let mut left = vec![path];
         while let Some(path) = left.pop() {
-            if self.found.len() >= MOST || !self.is_new(&path) || !self.found.insert(path.clone()) {
+            if self.found.len() >= MOST || !self.is_new(&path) {
                 continue;
             }
-            if name_of(&path).ends_with(".d.ts") {
-                let text = rasp_write::read_to_string(&path).unwrap_or_default();
-                let beside = path.parent().unwrap_or(self.dir);
-                let named = named_beside(&text).map(|name| without_parents(&beside.join(name)));
-                left.extend(named.filter(|path| path.is_file()));
+            let name = name_of(&path);
+            if name != OF_NEXT && !self.found.insert(path.clone()) {
+                continue;
+            }
+            if name.ends_with(".d.ts") {
+                left.extend(named_in(&path));
             }
         }
+    }
+
+    fn starts(&mut self, folder: &Path, pattern: &str) -> Vec<PathBuf> {
+        let mut found = vec![folder.to_path_buf()];
+        let mut steps = pattern.split('/').peekable();
+        while let Some(step) = steps.next() {
+            if !step.contains(['*', '?']) {
+                for path in &mut found {
+                    path.push(step);
+                }
+                continue;
+            }
+            let wanted = globset::Glob::new(step).map(|glob| glob.compile_matcher());
+            let Some(wanted) = wanted
+                .ok()
+                .filter(|_| step != "**" && steps.peek().is_some())
+            else {
+                break;
+            };
+            let inside = found.iter().flat_map(|folder| {
+                let inside = self.inside(without_parents(folder)).iter();
+                let folders = inside.filter(|(_, is_folder)| *is_folder);
+                folders.map(|(path, _)| path.clone()).collect::<Vec<_>>()
+            });
+            found = inside
+                .filter(|path| wanted.is_match(name_of(path)))
+                .collect();
+        }
+        found.iter().map(|path| without_parents(path)).collect()
+    }
+
+    fn inside(&mut self, folder: PathBuf) -> &[(PathBuf, bool)] {
+        self.folders.entry(folder).or_insert_with_key(|folder| {
+            let paths = listed(folder).into_iter();
+            let paths =
+                paths.filter(|path| !NEVER.contains(&name_of(path).as_str()) && !path.is_symlink());
+            paths.map(|path| (path.clone(), path.is_dir())).collect()
+        })
     }
 
     fn sources_in(&mut self, folder: PathBuf, without: &BTreeSet<PathBuf>, takes_scripts: bool) {
@@ -91,12 +137,7 @@ impl Search<'_> {
             if without.contains(&folder) {
                 continue;
             }
-            let inside = self.folders.entry(folder).or_insert_with_key(|folder| {
-                let paths = listed(folder).into_iter();
-                let paths = paths
-                    .filter(|path| !NEVER.contains(&name_of(path).as_str()) && !path.is_symlink());
-                paths.map(|path| (path.clone(), path.is_dir())).collect()
-            });
+            let inside = self.inside(folder);
             let mut sources = Vec::new();
             for (path, is_folder) in inside {
                 let name = name_of(path);
@@ -163,14 +204,21 @@ impl Search<'_> {
         let mapped = mapped.into_iter().flat_map(serde_json::Map::values);
         let mapped = mapped.filter_map(Value::as_array).flatten();
         let mapped = mapped.filter_map(Value::as_str);
-        let mapped = mapped.map(|name| at(base).join(before_a_star(name)));
         let named = ["files", "include"]
             .into_iter()
             .flat_map(|part| strings(&json, part))
-            .map(|name| at(before_a_star(name)))
-            .chain(mapped.map(|path| without_parents(&path)));
+            .map(|name| (beside.to_path_buf(), name))
+            .chain(mapped.map(|name| (at(base), name)));
+        let named: Vec<PathBuf> = named
+            .flat_map(|(folder, name)| self.starts(&folder, name))
+            .collect();
         for name in named {
-            if beside.starts_with(&name) || !name.starts_with(self.dir) {
+            let inside = name.strip_prefix(self.dir).ok();
+            let is_never = |inside: &Path| {
+                let mut steps = inside.iter();
+                steps.any(|step| NEVER.iter().any(|never| step == *never))
+            };
+            if beside.starts_with(&name) || inside.is_none_or(is_never) {
                 continue;
             }
             if name.is_file() {
@@ -225,6 +273,12 @@ pub(super) fn add(around: &Around, all: &mut Vec<u8>, node: &Node, read: &[(&Pat
         };
         for path in settings {
             _ = search.settings(path);
+        }
+        let environments = content.files.iter();
+        for name in environments.filter(|name| name.ends_with(OF_AN_ENVIRONMENT)) {
+            for path in named_in(&dir.join(name)) {
+                search.take(path);
+            }
         }
         for path in search.found {
             programs::add_file(around, all, &path);
