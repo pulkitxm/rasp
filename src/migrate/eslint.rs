@@ -867,16 +867,27 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
         args.push("--merge".into());
     }
     args.push(name.into());
-    let status = Command::new(npx)
+    let mut command = Command::new(npx);
+    let package = files.read(&files.path("package.json"))?;
+    if package.is_some_and(|text| text.contains("\"devEngines\"")) {
+        _ = command.env("npm_config_force", "true");
+    }
+    let status = command
         .args(args)
         .current_dir(files.path(""))
         .stdout(Stdio::from(std::io::stderr()))
         .status()
         .with_context(|| format!("cannot run `{shown}`"))?;
     if !status.success() {
-        bail!(
-            "`{shown}` failed with {status}. It loads {name} with Node, so every package {name} imports must be installed: run your package manager's install, then rasp config migrate again"
+        source.lost(
+            name,
+            format!(
+                "`{shown}` failed with {status}. It loads {name} with Node, so every package {name} imports must be installed: run your package manager's install, then rasp config migrate again"
+            ),
         );
+        source.has_failed = true;
+        sources.push(source);
+        return Ok(());
     }
     let mut text =
         std::fs::read_to_string(&output).with_context(|| format!("`{shown}` wrote no {TARGET}"))?;
