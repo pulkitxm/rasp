@@ -9,8 +9,8 @@ use oxc_css_parser::ast::{
 use oxc_formatter_core::{
     SourceText,
     builders::{
-        group, hard_line_break, indent, soft_line_break_or_space, soft_line_indent_or_space, space,
-        text,
+        expand_parent, group, hard_line_break, indent, soft_line_break_or_space,
+        soft_line_indent_or_space, space, text,
     },
     write,
 };
@@ -374,9 +374,8 @@ fn write_less_detached_ruleset<'a>(
 }
 
 /// Statement-position `&:extend(.a, .b)`.
-/// Prints the SAME pseudo-args layout as the selector-position form
-/// (inline when it fits; on overflow the parens take their own lines and the selectors break one per line).
-/// NOTE: Prettier ALWAYS breaks multiple selectors.
+/// Prettier reads it as a declaration with a value in parentheses:
+/// several selectors always take one line each, a single one never leaves the parentheses.
 pub(super) fn write_less_extend_rule<'a>(rule: &LessExtendRule<'a>, f: &mut CssFormatter<'_, 'a>) {
     write!(f, "&");
     if let Some(suffix) = &rule.nesting_selector.suffix {
@@ -384,10 +383,20 @@ pub(super) fn write_less_extend_rule<'a>(rule: &LessExtendRule<'a>, f: &mut CssF
     }
     // The parser takes `extend` only as written
     write!(f, ":extend");
-    selector::write_pseudo_args_group(
-        |f| write_less_extend_list(&rule.extend, rule.span.end - 1, f),
-        f,
-    );
+    let r_paren = rule.span.end - 1;
+    if rule.extend.elements.len() > 1 {
+        selector::write_pseudo_args_group(
+            |f| {
+                write!(f, expand_parent());
+                write_less_extend_list(&rule.extend, r_paren, f);
+            },
+            f,
+        );
+        return;
+    }
+    write!(f, "(");
+    write_less_extend_list(&rule.extend, r_paren, f);
+    write!(f, ")");
 }
 
 /// The `:extend(...)` argument list, shared by both positions:
