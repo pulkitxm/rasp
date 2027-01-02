@@ -3137,11 +3137,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             ws.project = Patterns::new(&project);
             ws.ignore = Patterns::new(&ws.scope.ignore);
         });
-    let root_ignore = if config.workspaces.is_empty() {
-        Patterns::default()
-    } else {
-        Patterns::new(&config.root.ignore)
-    };
+    let root_ignore = Patterns::new(&config.root.ignore);
     let folders = Folders {
         workspaces: Dirs::of(&workspaces),
         ..Folders::default()
