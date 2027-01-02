@@ -1,5 +1,7 @@
 # No lost words: everything that is not a web language (WRC)
 
+**0.1.11 needs one more commit.** `wip-all-repairs-of-0-1-11` holds "Leave a Ruby file alone when its layout corrections would change a comment". That commit alone is wrong: it refuses every Ruby file with a comment like `##foo`, which 0.1.10 formats. Pick "Format a Ruby file with a comment like ##foo again" (9bca818be9b03ead9310a4fa55b83fd2db746480) as well, or leave both out. The fault itself is repaired by "Keep a comment in the head of an endless Ruby method", which needs neither.
+
 Work in progress: the last runs with the repaired build are still missing.
 
 Four faults were found in which `rasp fmt` loses text. All four are in the released 0.1.10. Each has a test that fails without the repair, one commit, and applies to `1d51d125d` without a conflict (tried with `git cherry-pick`, in this order). A fifth commit closes the gap in the check that let the Ruby fault through.
