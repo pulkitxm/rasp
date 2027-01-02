@@ -214,6 +214,8 @@ fn outcome(settings: &str, link: String) -> String {
 const TIMED_OUT: &str =
     "Network error: Request timed out. Try increasing timeout or check server status";
 
+const CLOSED: &str = "127.0.0.1 turns programs away, so the link was not checked";
+
 #[test]
 fn every_status_is_told() {
     let server = Server::with(|asked, _| page(asked.path.replace('/', " ").trim(), "", ""));
@@ -225,7 +227,8 @@ fn every_status_is_told() {
         ("/304/Same", "Rejected status code: 304 Not Modified"),
         ("/400/Bad", "Rejected status code: 400 Bad Request"),
         ("/401/No", "Rejected status code: 401 Unauthorized"),
-        ("/403/No", "Rejected status code: 403 Forbidden"),
+        ("/403/No", CLOSED),
+        ("/999/No", CLOSED),
         ("/404/No", "Rejected status code: 404 Not Found"),
         ("/410/Gone", "Rejected status code: 410 Gone"),
         ("/418/Tea", "Rejected status code: 418 I'm a teapot"),
@@ -243,6 +246,24 @@ fn every_status_is_told() {
     assert_eq!(outcome(accepted, server.at("/404/No")), "fine");
     assert_eq!(outcome(accepted, server.at("/502/No")), "fine");
     assert_ne!(outcome(accepted, server.at("/200/OK")), "fine");
+}
+
+#[test]
+fn a_site_that_turns_programs_away_is_still_asked_for_its_other_pages() {
+    let server = Server::with(|asked, _| match asked.path.as_str() {
+        "/gone" => page("404 Not Found", "", ""),
+        "/old" => page("410 Gone", "", ""),
+        "/open" => page("200 OK", "", ""),
+        _ => page("403 Forbidden", "", ""),
+    });
+    let paths = ["/1", "/2", "/3", "/4", "/5", "/gone", "/old", "/open"];
+    let links = paths.map(|path| server.at(path));
+    let (gone, old) = (
+        "Rejected status code: 404 Not Found",
+        "Rejected status code: 410 Gone",
+    );
+    let wanted = [CLOSED, CLOSED, CLOSED, CLOSED, CLOSED, gone, old, "fine"];
+    assert_eq!(outcomes("host_concurrency = 1\n", &links), wanted);
 }
 
 #[test]

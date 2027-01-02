@@ -42,6 +42,7 @@ pub enum Skip {
     Busy,
     Slow,
     Private,
+    Closed,
 }
 
 impl Skip {
@@ -50,6 +51,7 @@ impl Skip {
             Self::Busy => "asks for fewer requests",
             Self::Slow => "took too much time",
             Self::Private => "is in a private network and no setting names it",
+            Self::Closed => "turns programs away",
         }
     }
 }

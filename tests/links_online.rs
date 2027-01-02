@@ -15,6 +15,7 @@ fn answer(mut stream: TcpStream) {
     let status = match first.split(' ').nth(1).unwrap_or_default() {
         "/ok" => "200 OK",
         "/busy" => "503 Service Unavailable\r\nRetry-After: 3600",
+        "/closed" => "403 Forbidden",
         _ => "404 Not Found",
     };
     let rest = "Content-Length: 0\r\nConnection: close";
@@ -93,6 +94,24 @@ fn a_server_that_names_a_long_pause_gives_a_warning() {
     assert_eq!(code, Some(0), "{text}");
     assert!(
         text.contains("1 link to 127.0.0.1, like the one at README.md:3, was not checked, because the server asks for fewer requests; try again later"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_page_that_turns_programs_away_gives_a_warning() {
+    let (base, _) = serve();
+    let dir = project(&format!("# A\n\n[a]({base}/closed)\n\n[b]({base}/gone)\n"));
+    std::fs::write(dir.path().join("rasp.toml"), NAMED).unwrap();
+    let (code, text) = lint(dir.path());
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("       5:1  error  Rejected status code: 404 Not Found")
+            && text.contains("1 error and 0 warnings"),
+        "{text}"
+    );
+    assert!(
+        text.contains("1 link to 127.0.0.1, like the one at README.md:3, was not checked, because the server turns programs away"),
         "{text}"
     );
 }
