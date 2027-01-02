@@ -1,0 +1,3112 @@
+diff --git a/crates/rasp-oxc-linter/src/lib.rs b/crates/rasp-oxc-linter/src/lib.rs
+index e45ceee1..87951f5f 100644
+--- a/crates/rasp-oxc-linter/src/lib.rs
++++ b/crates/rasp-oxc-linter/src/lib.rs
+@@ -119,7 +119,7 @@ pub use crate::{
+     },
+     suppression::{OxlintSuppressionFileAction, SuppressionManager},
+     timing::{RuleTimingRecord, RuleTimingSource, RuleTimingStore},
+-    tsgolint::{TsGoLintRun, TsGoLintState, try_find_tsgolint_executable},
++    tsgolint::{TsGoLintRun, TsGoLintState, has_read_types, try_find_tsgolint_executable},
+     utils::read_to_string,
+ };
+ use crate::{
+diff --git a/crates/rasp-oxc-linter/src/tsgolint.rs b/crates/rasp-oxc-linter/src/tsgolint.rs
+index 2259f4af..3328e80a 100644
+--- a/crates/rasp-oxc-linter/src/tsgolint.rs
++++ b/crates/rasp-oxc-linter/src/tsgolint.rs
+@@ -6,7 +6,11 @@ use std::{
+     iter, mem,
+     path::{Path, PathBuf},
+     process::Child,
+-    sync::{Arc, Mutex, mpsc},
++    sync::{
++        Arc, Mutex,
++        atomic::{AtomicBool, Ordering},
++        mpsc,
++    },
+     thread::JoinHandle,
+     time::Duration,
+ };
+@@ -27,6 +31,12 @@ use crate::{
+     RuleTimingStore, WEBSITE_BASE_RULES_URL, service::not_written, suppression::DiffManager,
+ };
+ 
++static HAS_READ_TYPES: AtomicBool = AtomicBool::new(false);
++
++pub fn has_read_types() -> bool {
++    HAS_READ_TYPES.load(Ordering::Relaxed)
++}
++
+ /// State required to initialize the `tsgolint` linter.
+ #[derive(Debug, Clone)]
+ pub struct TsGoLintState {
+@@ -156,6 +166,7 @@ impl TsGoLintState {
+         };
+ 
+         let process = self.spawn_tsgolint(&json_input).map(|mut child| {
++            HAS_READ_TYPES.store(true, Ordering::Relaxed);
+             let stdout = child.stdout.take().expect("Failed to open tsgolint stdout");
+             let (sender, messages) = mpsc::channel();
+             // Drain stdout as it is written so `tsgolint` never blocks on a full pipe. Message
+@@ -1130,8 +1141,12 @@ impl Iterator for TsGoLintMessageStream {
+ 
+             // Read more data from stdout
+             match self.stdout.read(&mut read_buf) {
++                Ok(0) if self.buffer.is_empty() => return None,
+                 Ok(0) => {
+-                    return None;
++                    self.buffer.clear();
++                    return Some(Err(
++                        "the type-aware linter stopped in the middle of its report".to_string()
++                    ));
+                 }
+                 Ok(n) => {
+                     self.buffer.extend_from_slice(&read_buf[..n]);
+diff --git a/site/src/pages/docs/languages.astro b/site/src/pages/docs/languages.astro
+index cfc6f229..e8d8982b 100644
+--- a/site/src/pages/docs/languages.astro
++++ b/site/src/pages/docs/languages.astro
+@@ -367,7 +367,7 @@ const sections: Section[] = [
+     title: "Go",
+     blocks: [
+       "`rasp fmt` formats `.go` files in process with a Rust port of gofmt from Go 1.27.5. Nothing is downloaded and no Go toolchain is needed. On 75,539 files of 55 public repositories and Go itself the output is byte for byte gofmt's, except for 21 files where a second run of gofmt changes its own output: there rasp writes the text gofmt settles on, so a second run of `rasp fmt` changes nothing. `[fmt.go]` takes `simplify = true`, the same as `gofmt -s`.",
+-      "When a Go toolchain is on `PATH`, or named by `RASP_GO`, `rasp lint` runs `go vet` in every module that holds a linted file and reports findings as `govet/printf`, `govet/assign` and so on, and code that does not compile as `govet/compile`. It also runs `go mod tidy -diff` and reports an untidy module as `gomod/tidy`. Vet needs types, so it uses your toolchain and module cache. When some of the modules a project needs are not there, packages that do not need them still get all of `go vet`, the others get the part that needs no types, and rasp counts their files as skipped. Files that are not built on your machine, such as `a_windows.go` on Linux, get that part as well and are counted too, and so do Go files outside every module. An example finding:",
++      "When a Go toolchain is on `PATH`, or named by `RASP_GO`, `rasp lint` runs `go vet` in every module that holds a linted file and reports findings as `govet/printf`, `govet/assign` and so on, and code that does not compile as `govet/compile`. Vet stops at the first type error of a package, so rasp then asks the compiler for the others, and one run names them all. It also runs `go mod tidy -diff` and reports an untidy module as `gomod/tidy`. Vet needs types, so it uses your toolchain and module cache. When some of the modules a project needs are not there, packages that do not need them still get all of `go vet`, the others get the part that needs no types, and rasp counts their files as skipped. Files that are not built on your machine, such as `a_windows.go` on Linux, get that part as well and are counted too, and so do Go files outside every module. An example finding:",
+       {
+         code: 'svc/main.go:4:14: error [govet/printf] fmt.Printf format %d has arg "x" of wrong type string',
+       },
+@@ -381,7 +381,7 @@ const sections: Section[] = [
+       "`cargo fmt` does not open a module that its parent declares with `#[rustfmt::skip] mod tables;`, nor the modules below it. rasp leaves the same files alone, and also those below a module that starts with `#![rustfmt::skip]`. Like `cargo fmt`, it formats a module that another crate root, such as `src/main.rs` or a second test, declares without the attribute. Unlike `cargo fmt`, it formats `.rs` files that no crate includes. When the edition cannot be read, because `Cargo.toml` is broken or no workspace sets the edition it inherits, rasp reports that and leaves the files as they are.",
+       "As in stable rustfmt, options that are not stable yet, such as `imports_granularity` or `group_imports`, are ignored, and rasp names them once per run. rasp applies them when rustup would pick a nightly toolchain for the folder: through `RUSTUP_TOOLCHAIN`, a `rustup override`, the nearest `rust-toolchain.toml` or `rust-toolchain`, or `rustup default nightly`. It reads rustup's settings file for that and does not start rustup. With nightly, `format_generated_files` and `required_version` apply too. Files that match `ignore` in `rustfmt.toml` are left as they are on every toolchain. Like rustfmt, rasp warns about an option it does not know, a deprecated option, and a width that is larger than `max_width`. It names the option and the file once per run. A value that rustfmt refuses is an error. If you run `cargo +nightly fmt`, add a `rust-toolchain.toml` to get the same result on every machine.",
+       "After formatting, rasp compares the tokens and comments of both versions and formats again until a second run would change nothing. Some rustfmt bugs delete a comment or a keyword: `unsafe mod inner;` becomes `mod inner;`, for example. rasp leaves such a file as it was and reports `formatting would change the meaning of the code at` with the place. A module such as `#[cfg_attr(test, macro_use)] mod macros;` keeps its place, because rustfmt would sort it behind modules that use its macros. A file with a syntax error is also left as it was, and the run exits `2`. So is a file with bytes that are not UTF-8: rasp names it in a warning, and the run exits `2` when it is strict. To keep the reports quiet, exclude the file or put `#[rustfmt::skip]` on the item.",
+-      "`rasp lint` uses your Rust toolchain. It runs `cargo clippy --workspace --all-targets --keep-going` in each workspace that holds a linted file and reports clippy lints as `clippy/<lint>`, compiler lints as `rustc/<lint>` and cargo's lints for `Cargo.toml` as `cargo/<lint>`. It leaves your tree as it was: when a workspace has a `Cargo.lock` that git does not ignore, clippy runs with `--locked`, and an out-of-date lockfile is reported as a `cargo/lockfile` error on `Cargo.lock` instead of being rewritten; a lockfile cargo creates where there was none is removed again unless git ignores it, and a crate without a build directory of its own is built in rasp's cache directory, so linting adds nothing to the project; a `target/` that already exists, `CARGO_TARGET_DIR` and a `build.target-dir` outside the project are used as they are. `rasp cache clean` removes the cached builds. `rasp lint --fix` applies the fixes of `cargo clippy --fix` to the files it was given, and takes back a fix that stops a crate from compiling or from being checked. It names each file whose fixes it took back. Unlike clippy, it keeps an unused import or `mut` when code that is not compiled here, such as code below `#[cfg(windows)]`, uses the name in the same file. When clippy could not check a crate of a linted file, for example because a file you did not name or a crate it depends on does not compile, rasp still reports the findings of the crates that did build, names the crate and the error, and exits `2`. Crates that wait for a download are counted as skipped. Your `[lints]` tables and `clippy.toml` apply as they do under cargo.",
++      "`rasp lint` uses your Rust toolchain. It runs `cargo clippy --workspace --all-targets --keep-going` in each workspace that holds a linted file and reports clippy lints as `clippy/<lint>`, compiler lints as `rustc/<lint>` and cargo's lints for `Cargo.toml` as `cargo/<lint>`. It leaves your tree as it was: when a workspace has a `Cargo.lock` that git does not ignore, clippy runs with `--locked`, and an out-of-date lockfile is reported as a `cargo/lockfile` error on `Cargo.lock` instead of being rewritten; a lockfile cargo creates where there was none is removed again unless git ignores it, and a crate without a build directory of its own is built in rasp's cache directory, so linting adds nothing to the project; a `target/` that already exists, `CARGO_TARGET_DIR` and a `build.target-dir` outside the project are used as they are. `rasp cache clean` removes the cached builds. `rasp lint --fix` applies the fixes of `cargo clippy --fix` to the files it was given, and takes back a fix that stops a crate from compiling or from being checked. It names each file whose fixes it took back. Unlike clippy, it keeps an unused import or `mut` when code that is not compiled here, such as code below `#[cfg(windows)]`, uses the name in the same file. When clippy could not check a crate of a linted file, for example because a file you did not name or a crate it depends on does not compile, rasp still reports the findings of the crates that did build, names the crate and the error, and exits `2`. When another crate of the workspace depends on a crate you named and does not compile, rasp reports that error at its place too, if the program, library or test that has it names your crate or a crate between the two; other errors outside your files are a note. Crates that wait for a download are counted as skipped. Your `[lints]` tables and `clippy.toml` apply as they do under cargo.",
+     ],
+   },
+   {
+diff --git a/site/src/pages/docs/monorepos.astro b/site/src/pages/docs/monorepos.astro
+index cbe722f9..b14186a9 100644
+--- a/site/src/pages/docs/monorepos.astro
++++ b/site/src/pages/docs/monorepos.astro
+@@ -90,7 +90,7 @@ const sections: Section[] = [
+           "Each changed file belongs to the deepest package whose directory contains it. Those packages are the changed packages.",
+           "Every package that depends on a changed package, directly or through other packages, is added. Together they are the affected packages.",
+           "A change in a folder that is not a package, but that a package names by its path, such as `file:../vendor/ui`, affects that package and the ones that depend on it.",
+-          "If a workspace-wide file changed, every package is affected. These files are, at the workspace root: `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `.yarnrc.yml`, `.npmrc`, `.pnpmfile.cjs`, `bun.lock`, `bun.lockb`, `bunfig.toml`, `Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`, `go.work`, `go.work.sum`, `pyproject.toml`, `uv.lock`, `turbo.json`, `turbo.jsonc`, `nx.json`, `rasp.toml`, `.rasp.toml`, `tsconfig.json` and `tsconfig.base.json`, `rust-toolchain`, `rust-toolchain.toml`, and the config of a linter or formatter such as `ruff.toml`, `.editorconfig` or `eslint.config.js`.",
++          "If a workspace-wide file changed, every package is affected. These files are, at the workspace root: `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `.yarnrc.yml`, `.npmrc`, `.pnpmfile.cjs`, `bun.lock`, `bun.lockb`, `bunfig.toml`, `Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`, `go.work`, `go.work.sum`, `pyproject.toml`, `uv.lock`, `poetry.lock`, `Pipfile.lock`, `setup.cfg`, `mypy.ini`, `.mypy.ini`, `pyrightconfig.json`, `pom.xml`, `settings.gradle` and `build.gradle`, both also with `.kts`, `gradle.properties`, `gradle/libs.versions.toml`, `pubspec.yaml`, `pubspec.lock`, `analysis_options.yaml`, `turbo.json`, `turbo.jsonc`, `nx.json`, `rasp.toml`, `.rasp.toml`, `tsconfig.json` and `tsconfig.base.json`, `rust-toolchain`, `rust-toolchain.toml`, and the config of a linter or formatter such as `ruff.toml`, `.editorconfig` or `eslint.config.js`.",
+           "Two packages may share a name, such as a crate and its npm wrapper. The second one is then listed by its path. In `workspaces`, the name selects both and a path selects one.",
+           "The command then works on every file inside the affected packages, plus changed files that are not inside any package, such as files at the root.",
+         ],
+diff --git a/site/src/pages/docs/pipelines.astro b/site/src/pages/docs/pipelines.astro
+index bf2c1e61..93fc69f1 100644
+--- a/site/src/pages/docs/pipelines.astro
++++ b/site/src/pages/docs/pipelines.astro
+@@ -731,7 +731,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
+     <code>inputs</code> or <code>cache = true</code>. So does a step with{" "}
+     <code>--staged</code>, <code>--process</code> or <code>--online</code>. A
+     run in which <code>rasp lint</code> waited for something outside the files,
+-    such as a runtime, a download or a built file, is never cached.
++    such as a runtime, a download or a built file, is never cached. Neither is
++    one with the type-aware rules or the type check of JavaScript and
++    TypeScript: types come from installed packages and built files, which git
++    ignores.
+   </p>
+ 
+   <h2 id="caching">Caching</h2>
+@@ -756,6 +759,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
+       the <a href="/docs/monorepos/">workspace-wide files</a> at the root, such
+       as the lockfile;
+     </li>
++    <li>
++      for a <code>run</code> task in a folder of the project, the{" "}
++      <a href="/docs/monorepos/">workspace-wide files</a> in each folder above
++      it, such as <code>mypy.ini</code>, <code>pyproject.toml</code> or{" "}
++      <code>tsconfig.base.json</code>;
++    </li>
+     <li>
+       for a built-in step in a folder of the project and without its own{" "}
+       <code>inputs</code>, the files that lie directly in each folder above it,
+@@ -791,7 +800,7 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
+       files or its command read by name, such as{" "}
+       <code>process.env.API_URL</code> or <code>os.environ["API_URL"]</code>,
+       and of variables that toolchains read, such as <code>NODE_OPTIONS</code>,{" "}
+-      <code>PYTHONPATH</code> and <code>TZ</code>; see{" "}
++      <code>PYTHONPATH</code>, <code>CLASSPATH</code> and <code>TZ</code>; see{" "}
+       <a href="#variables-of-a-ci-system">variables of a CI system</a>;
+     </li>
+     <li>
+@@ -800,6 +809,24 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
+       among its files, such as <code>go</code> for <code>lint</code> of Go
+       files. See <a href="#programs-in-the-key">programs in the key</a>;
+     </li>
++    <li>
++      for a <code>run</code> task that can start <code>node</code>, in its
++      directory and each folder above it, the lockfile, whatever{" "}
++      <code>inputs</code> says, and the list that npm, pnpm or yarn keeps of the
++      installed packages when it differs from the lockfile, so a pass from
++      before <code>npm install</code> is not used after it. Bun keeps no such
++      list, so there only its lockfile counts;
++    </li>
++    <li>
++      for such a task, also every <code>tsconfig</code> and{" "}
++      <code>jsconfig</code> file in its directory, the files that these extend
++      by a relative path, and the files of the projects that they name in{" "}
++      <code>references</code>, wherever they lie;
++    </li>
++    <li>
++      for a task that starts pyright, also the files that the{" "}
++      <code>pyrightconfig.json</code> in its directory extends;
++    </li>
+     <li>the keys of every dependency;</li>
+     <li>
+       with <code>--affected</code>, for the built-in steps that receive it, the
+@@ -904,7 +931,19 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
+     <li>
+       for Python and Ruby, the names and versions of the installed packages and
+       gems, and for <code>cargo nextest</code> the program{" "}
+-      <code>cargo-nextest</code>.
++      <code>cargo-nextest</code>;
++    </li>
++    <li>
++      for a task that can start Python, also the packages of a virtual
++      environment that is not on the <code>PATH</code>: one that lies in the
++      folder of the task or in a folder above it, such as <code>.venv</code>,
++      one that the command names, and the one that Poetry or Pipenv keeps for
++      the project;
++    </li>
++    <li>
++      for Gradle, Maven and mypy, their settings in your home directory, such as{" "}
++      <code>~/.gradle/gradle.properties</code>,{" "}
++      <code>~/.m2/settings.xml</code> and <code>~/.config/mypy/config</code>.
+     </li>
+   </ul>
+   <p>
+@@ -1101,6 +1140,15 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
+       Widen <code>inputs</code>, or make the task that writes the file a
+       dependency.
+     </dd>
++    <dt>
++      <code>tsc -b</code> leaves an old file in its output folder
++    </dt>
++    <dd>
++      <code>tsc -b</code> and <code>incremental</code> trust a{" "}
++      <code>.tsbuildinfo</code> file to know what they wrote. Name it in{" "}
++      <code>outputs</code> beside the folder, such as{" "}
++      <code>["dist/**", "*.tsbuildinfo"]</code>, so both come back together.
++    </dd>
+     <dt>
+       <code>no task or pipeline named</code> or <code>unknown task</code>
+     </dt>
+diff --git a/src/oxlint.rs b/src/oxlint.rs
+index ac881bbf..e2ceb0f2 100644
+--- a/src/oxlint.rs
++++ b/src/oxlint.rs
+@@ -239,6 +239,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
+     let mut stderr = Painted(BufWriter::new(rasp_write::stderr()));
+     let left_out = Arc::default();
+     let result = lenient(command, &left_out).run(&mut stdout, &mut stderr);
++    tell_that_it_read_types();
+     stdout.flush()?;
+     if let Some(left_out) = left_out.get() {
+         let left_out = incomplete(left_out);
+@@ -257,6 +258,12 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
+     })
+ }
+ 
++fn tell_that_it_read_types() {
++    if oxc_linter::has_read_types() {
++        crate::skipped::tell_that_it_waits();
++    }
++}
++
+ pub(crate) struct Ran {
+     pub(crate) code: u8,
+     pub(crate) incomplete: Option<String>,
+@@ -332,6 +339,7 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
+     let mut stderr = BufWriter::new(rasp_write::stderr());
+     let left_out: Arc<OnceLock<LeftOut>> = Arc::default();
+     let result = until_settled(&command, &left_out, &mut stdout, &mut stderr)?;
++    tell_that_it_read_types();
+     stderr.flush()?;
+     if could_not_run(&result) {
+         anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&stdout).trim());
+diff --git a/src/pipeline/around.rs b/src/pipeline/around.rs
+index 42b2514d..bd035573 100644
+--- a/src/pipeline/around.rs
++++ b/src/pipeline/around.rs
+@@ -116,6 +116,10 @@ impl Around {
+         look(&mut self.seen.lock().unwrap_or_else(PoisonError::into_inner))
+     }
+ 
++    pub(super) fn top(&self) -> &Path {
++        &self.top
++    }
++
+     pub(super) fn starts_at(&self, folder: &Path) -> bool {
+         self.top == folder
+     }
+@@ -177,6 +181,23 @@ impl Around {
+         Ok(digest)
+     }
+ 
++    pub(super) fn known(&self, name: String, find: impl FnOnce() -> String) -> String {
++        let kept = self.tools(|tools| {
++            let known = tools.before.get(&name).or_else(|| tools.used.get(&name));
++            let known = known.cloned()?;
++            drop(tools.used.insert(name.clone(), known.clone()));
++            Some(known)
++        });
++        kept.flatten().unwrap_or_else(|| {
++            let found = find();
++            _ = self.tools(|tools| {
++                drop(tools.used.insert(name, found.clone()));
++                tools.is_new = true;
++            });
++            found
++        })
++    }
++
+     fn digest(&self, path: &Path, name: &str) -> std::io::Result<String> {
+         let meta = path.symlink_metadata()?;
+         let is_kept = self.results.enabled() && meta.is_file();
+diff --git a/src/pipeline/environments.rs b/src/pipeline/environments.rs
+new file mode 100644
+index 00000000..97b22a10
+--- /dev/null
++++ b/src/pipeline/environments.rs
+@@ -0,0 +1,180 @@
++use std::collections::{BTreeMap, BTreeSet};
++use std::path::{Path, PathBuf};
++use std::sync::{Arc, Mutex, PoisonError};
++
++use base64::Engine as _;
++use base64::engine::general_purpose::URL_SAFE;
++use sha2::{Digest as _, Sha256};
++
++use super::cache::Content;
++use super::programs::{listed, name_of, packages_in, variable};
++
++const SIGN: &str = "pyvenv.cfg";
++const VERSIONS: [&str; 2] = ["version", "version_info"];
++const FOLDERS_INSIDE: usize = 3;
++const MANIFESTS: [&str; 5] = [
++    "Pipfile",
++    "pyproject.toml",
++    "requirements.txt",
++    "setup.cfg",
++    "setup.py",
++];
++const CHOSEN_FOR_UV: &str = "UV_PROJECT_ENVIRONMENT";
++const SOURCES: [&str; 2] = [".py", ".pyi"];
++
++static KNOWN: Mutex<BTreeMap<PathBuf, Arc<[u8]>>> = Mutex::new(BTreeMap::new());
++
++pub(super) fn forget() {
++    KNOWN.lock().unwrap_or_else(PoisonError::into_inner).clear();
++}
++
++pub(super) fn has_python(read: &[(&Path, &Content)]) -> bool {
++    let mut files = read.iter().flat_map(|(_, content)| &content.files);
++    files.any(|file| SOURCES.iter().any(|end| file.ends_with(end)))
++}
++
++fn is_one(folder: &Path) -> bool {
++    folder.join(SIGN).is_file()
++}
++
++fn around(path: &Path) -> Option<PathBuf> {
++    let folders = path.ancestors().take(FOLDERS_INSIDE);
++    folders.map(Path::to_path_buf).find(|at| is_one(at))
++}
++
++fn homes_of_the_managers() -> Vec<PathBuf> {
++    let home = std::env::home_dir();
++    let below_home = |folder: &str| home.as_ref().map(|home| home.join(folder));
++    let caches = variable("POETRY_CACHE_DIR")
++        .or_else(|| Some(variable("XDG_CACHE_HOME")?.join("pypoetry")))
++        .into_iter()
++        .chain(below_home(".cache/pypoetry"))
++        .chain(below_home("Library/Caches/pypoetry"))
++        .chain(variable("LOCALAPPDATA").map(|home| home.join("pypoetry").join("Cache")));
++    caches
++        .map(|cache| cache.join("virtualenvs"))
++        .chain(variable("POETRY_VIRTUALENVS_PATH"))
++        .chain(variable("WORKON_HOME"))
++        .chain(below_home(".local/share/virtualenvs"))
++        .chain(below_home(".virtualenvs"))
++        .collect()
++}
++
++fn sign_of(path: &Path) -> String {
++    let digest = Sha256::digest(path.to_string_lossy().as_bytes());
++    let sign = URL_SAFE.encode(digest);
++    format!("-{}", sign.get(..8).unwrap_or(&sign))
++}
++
++fn of_the_managers(homes: &[PathBuf], folders: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
++    let real = folders.iter().filter_map(|at| dunce::canonicalize(at).ok());
++    let signs: Vec<String> = real
++        .flat_map(|at| [sign_of(&at), sign_of(&at.join("Pipfile"))])
++        .collect();
++    homes
++        .iter()
++        .flat_map(|home| listed(home))
++        .filter(|at| {
++            let name = name_of(at);
++            signs.iter().any(|sign| name.contains(sign.as_str()))
++        })
++        .collect()
++}
++
++pub(super) struct Places<'a> {
++    pub(super) dir: &'a Path,
++    pub(super) top: &'a Path,
++    pub(super) words: Vec<&'a str>,
++    pub(super) read: &'a [(&'a Path, &'a Content)],
++    pub(super) needs_python: bool,
++}
++
++impl Places<'_> {
++    fn found(&self) -> BTreeSet<PathBuf> {
++        let named: Vec<PathBuf> = self.words.iter().map(|word| self.dir.join(word)).collect();
++        let mut found: BTreeSet<PathBuf> = named.iter().filter_map(|path| around(path)).collect();
++        if !self.needs_python {
++            return found;
++        }
++        let above = self.dir.ancestors();
++        let above = above.take_while(|folder| folder.starts_with(self.top));
++        let mut folders: BTreeSet<PathBuf> = above.map(Path::to_path_buf).collect();
++        folders.extend(named.into_iter().filter(|path| path.is_dir()));
++        for (dir, content) in self.read {
++            let manifests = content.files.iter().filter(|file| {
++                let name = file.rsplit('/').next().unwrap_or(file);
++                MANIFESTS.contains(&name)
++            });
++            folders
++                .extend(manifests.filter_map(|file| Some(dir.join(file).parent()?.to_path_buf())));
++        }
++        found.extend(of_the_managers(&homes_of_the_managers(), &folders));
++        let inside = folders.iter().flat_map(|folder| listed(folder));
++        found.extend(inside.filter(|folder| is_one(folder)));
++        if let Some(chosen) = variable(CHOSEN_FOR_UV) {
++            let chosen = folders.iter().map(|folder| folder.join(&chosen));
++            found.extend(chosen.filter(|folder| is_one(folder)));
++        }
++        found
++    }
++
++    pub(super) fn add_to(&self, seen: &mut Vec<u8>) {
++        for environment in self.found() {
++            seen.extend(described(&environment).iter());
++        }
++    }
++}
++
++fn described(environment: &Path) -> Arc<[u8]> {
++    let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
++    if let Some(seen) = known().get(environment) {
++        return Arc::clone(seen);
++    }
++    let text = rasp_write::read_to_string(&environment.join(SIGN)).unwrap_or_default();
++    let versions = text.lines().filter(|line| {
++        let name = line.split_once('=').map_or(*line, |(name, _)| name);
++        VERSIONS.contains(&name.trim())
++    });
++    let mut seen = b"environment\0".to_vec();
++    let packages = packages_in(&[environment.to_path_buf()]);
++    let lines = versions.chain(packages.iter().map(String::as_str));
++    for line in lines {
++        seen.extend(line.as_bytes());
++        seen.push(0);
++    }
++    let seen: Arc<[u8]> = Arc::from(seen);
++    drop(known().insert(environment.to_path_buf(), Arc::clone(&seen)));
++    seen
++}
++
++#[cfg(test)]
++mod tests {
++    use std::collections::BTreeSet;
++    use std::path::Path;
++
++    use super::{of_the_managers, sign_of};
++
++    #[test]
++    fn a_folder_has_the_sign_that_poetry_and_pipenv_give_it() {
++        assert_eq!(sign_of(Path::new("/srv/tea")), "-OlhSy72m");
++    }
++
++    #[test]
++    fn an_environment_that_poetry_or_pipenv_keeps_elsewhere_is_found() {
++        let dir = tempfile::tempdir().unwrap();
++        let top = dunce::canonicalize(dir.path()).unwrap();
++        let [tea, home] = ["tea", "home"].map(|name| top.join(name));
++        std::fs::create_dir_all(&tea).unwrap();
++        let poetry = home.join(format!("tea{}-py3.13", sign_of(&tea)));
++        let pipenv = home.join(format!("tea{}", sign_of(&tea.join("Pipfile"))));
++        let other = home.join("tea-AAAAAAAA-py3.13");
++        for folder in [&poetry, &pipenv, &other] {
++            std::fs::create_dir_all(folder).unwrap();
++        }
++        let found = of_the_managers(&[home], &BTreeSet::from([tea]));
++        assert_eq!(
++            found.into_iter().collect::<BTreeSet<_>>(),
++            BTreeSet::from([poetry, pipenv])
++        );
++    }
++}
+diff --git a/src/pipeline/installed.rs b/src/pipeline/installed.rs
+new file mode 100644
+index 00000000..4cd7cb22
+--- /dev/null
++++ b/src/pipeline/installed.rs
+@@ -0,0 +1,216 @@
++use std::collections::{BTreeMap, BTreeSet};
++use std::path::{Path, PathBuf};
++
++use serde::Deserialize;
++
++use super::around::Around;
++use super::graph::Node;
++use super::programs;
++
++const MODULES: &str = "node_modules";
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++enum Manager {
++    Npm,
++    Pnpm,
++    YarnOne,
++    Yarn,
++    Bun,
++}
++
++const LOCKS: [(&str, Manager); 6] = [
++    ("npm-shrinkwrap.json", Manager::Npm),
++    ("package-lock.json", Manager::Npm),
++    ("pnpm-lock.yaml", Manager::Pnpm),
++    ("yarn.lock", Manager::Yarn),
++    ("bun.lock", Manager::Bun),
++    ("bun.lockb", Manager::Bun),
++];
++
++const STATES: [(&str, Manager); 4] = [
++    (".package-lock.json", Manager::Npm),
++    (".pnpm/lock.yaml", Manager::Pnpm),
++    (".yarn-state.yml", Manager::Yarn),
++    (".yarn-integrity", Manager::YarnOne),
++];
++
++impl Manager {
++    const fn reads(self, lock: Self) -> bool {
++        matches!(
++            (self, lock),
++            (Self::Npm, Self::Npm)
++                | (Self::Pnpm, Self::Pnpm)
++                | (Self::Yarn | Self::YarnOne, Self::Yarn)
++        )
++    }
++
++    fn has_installed(self, lock: &str, state: &str) -> bool {
++        match self {
++            Self::Npm => npm_has_installed(lock, state),
++            Self::YarnOne => yarn_one_has_installed(lock, state),
++            Self::Yarn => yarn_has_installed(lock, state),
++            Self::Pnpm | Self::Bun => lock == state,
++        }
++    }
++}
++
++#[derive(Debug, Default, PartialEq, Eq, Deserialize)]
++#[serde(default)]
++struct Package {
++    version: Option<String>,
++    resolved: Option<String>,
++    integrity: Option<String>,
++    link: bool,
++    #[serde(rename = "optional")]
++    is_optional: bool,
++    #[serde(rename = "devOptional")]
++    is_optional_for_development: bool,
++}
++
++#[derive(Debug, Default, Deserialize)]
++#[serde(default)]
++struct Packages {
++    packages: BTreeMap<String, Package>,
++}
++
++impl Package {
++    fn is_the_same(&self, other: &Self) -> bool {
++        (&self.version, &self.resolved, &self.integrity, self.link)
++            == (
++                &other.version,
++                &other.resolved,
++                &other.integrity,
++                other.link,
++            )
++    }
++
++    const fn may_be_missing(&self) -> bool {
++        self.is_optional || self.is_optional_for_development
++    }
++}
++
++fn npm_has_installed(lock: &str, state: &str) -> bool {
++    let read = |text: &str| serde_json::from_str::<Packages>(text).unwrap_or_default();
++    let (lock, state) = (read(lock).packages, read(state).packages);
++    let is_known = |(path, package): (&String, &Package)| {
++        lock.get(path)
++            .is_some_and(|known| known.is_the_same(package))
++    };
++    let is_there = |(path, package): (&String, &Package)| {
++        !path.contains(MODULES) || package.may_be_missing() || state.contains_key(path)
++    };
++    state.iter().all(is_known) && lock.iter().all(is_there)
++}
++
++fn unquoted(text: &str) -> &str {
++    text.trim().trim_matches('"')
++}
++
++fn yarn_one_has_installed(lock: &str, state: &str) -> bool {
++    #[derive(Deserialize)]
++    #[serde(rename_all = "camelCase")]
++    struct Integrity {
++        lockfile_entries: BTreeMap<String, String>,
++    }
++    let Ok(state) = serde_json::from_str::<Integrity>(state) else {
++        return false;
++    };
++    let locked: BTreeSet<&str> = lock
++        .lines()
++        .filter_map(|line| line.trim_start().strip_prefix("resolved "))
++        .map(unquoted)
++        .collect();
++    let installed: BTreeSet<&str> = state
++        .lockfile_entries
++        .values()
++        .map(String::as_str)
++        .collect();
++    locked == installed
++}
++
++fn without_its_users(name: &str) -> String {
++    match name.split_once("@virtual:") {
++        Some((package, rest)) => {
++            let source = rest.split_once('#').map_or(rest, |(_, source)| source);
++            format!("{package}@{source}")
++        }
++        None => name.to_owned(),
++    }
++}
++
++fn yarn_has_installed(lock: &str, state: &str) -> bool {
++    let installed: BTreeSet<String> = state
++        .lines()
++        .filter(|line| line.starts_with('"'))
++        .filter_map(|line| line.strip_suffix(':'))
++        .map(|name| without_its_users(unquoted(name)))
++        .collect();
++    let mut locked = BTreeSet::new();
++    let mut needed = BTreeSet::new();
++    for entry in lock.split("\n\n") {
++        let value = |key: &str| entry.lines().find_map(|line| line.trim().strip_prefix(key));
++        if let Some(name) = value("resolution: ").map(unquoted) {
++            _ = locked.insert(name.to_owned());
++            if value("conditions: ").is_none() {
++                _ = needed.insert(name.to_owned());
++            }
++        }
++    }
++    installed.is_subset(&locked) && needed.is_subset(&installed)
++}
++
++fn makes_packages(node: &Node) -> bool {
++    let spec = &node.spec;
++    let mut made = spec.outputs.iter().chain(&spec.creates);
++    spec.setup || made.any(|path| path.split('/').any(|part| part == MODULES))
++}
++
++fn first_file<'a>(
++    folder: &Path,
++    names: &'a [(&'a str, Manager)],
++    is_wanted: impl Fn(Manager) -> bool,
++) -> Option<(PathBuf, Manager)> {
++    names
++        .iter()
++        .filter(|(_, manager)| is_wanted(*manager))
++        .map(|(name, manager)| (folder.join(name), *manager))
++        .find(|(path, _)| path.is_file())
++}
++
++pub(super) fn add(around: &Around, all: &mut Vec<u8>, node: &Node, top: &Path) {
++    let makes_packages = makes_packages(node);
++    let folders = node.dir.ancestors();
++    for folder in folders.take_while(|folder| folder.starts_with(top)) {
++        if let Some((lock, _)) = first_file(folder, &LOCKS, |_| true) {
++            programs::add_file(around, all, &lock);
++        }
++        let state = first_file(&folder.join(MODULES), &STATES, |_| true);
++        let Some((state, manager)) = state.filter(|_| !makes_packages) else {
++            continue;
++        };
++        let lock = first_file(folder, &LOCKS, |lock| manager.reads(lock));
++        let is_in_step = lock.is_some_and(|(lock, _)| is_in_step(around, &lock, &state, manager));
++        if !is_in_step {
++            programs::add_file(around, all, &state);
++        }
++    }
++}
++
++fn is_in_step(around: &Around, lock: &Path, state: &Path, manager: Manager) -> bool {
++    let digest = |path: &Path| around.digest_of_a_tool(path).ok();
++    let Some((locked, installed)) = digest(lock).zip(digest(state)) else {
++        return false;
++    };
++    if locked == installed {
++        return true;
++    }
++    if manager == Manager::Pnpm {
++        return false;
++    }
++    let name = format!("{locked} installed as {installed}");
++    let found = around.known(name, || {
++        let text = |path: &Path| std::fs::read_to_string(path).unwrap_or_default();
++        manager.has_installed(&text(lock), &text(state)).to_string()
++    });
++    found == "true"
++}
+diff --git a/src/pipeline/machine.rs b/src/pipeline/machine.rs
+index d6c9e4d8..d3546861 100644
+--- a/src/pipeline/machine.rs
++++ b/src/pipeline/machine.rs
+@@ -9,9 +9,12 @@ use twox_hash::XxHash3_128;
+ 
+ use super::Loaded;
+ use super::cache::{Cache, Content, Kept, Reads};
++use super::environments::{self, Places};
+ use super::graph::Node;
++use super::installed;
+ use super::programs::{self, Names};
+ use super::started::Started;
++use super::tsconfigs::Configs;
+ use crate::browsers;
+ 
+ pub(super) const JAVA_HOME: &str = "JAVA_HOME";
+@@ -26,19 +29,41 @@ const CHOSEN_AT_HOME: [&str; 7] = [
+     ".volta/tools/user/platform.json",
+ ];
+ 
+-const READ_BY_TOOLS: [&str; 43] = [
++const SETTINGS_AT_HOME: [(&str, &[&str]); 5] = [
++    ("gradle", OF_GRADLE_AT_HOME),
++    ("gradlew", OF_GRADLE_AT_HOME),
++    ("mvn", OF_MAVEN_AT_HOME),
++    ("mvnw", OF_MAVEN_AT_HOME),
++    ("mypy", &[".config/mypy/config", ".mypy.ini"]),
++];
++const OF_GRADLE_AT_HOME: &[&str] = &[
++    ".gradle/gradle.properties",
++    ".gradle/init.gradle",
++    ".gradle/init.gradle.kts",
++];
++const OF_MAVEN_AT_HOME: &[&str] = &[".m2/settings.xml", ".m2/toolchains.xml"];
++
++const READ_BY_TOOLS: [&str; 63] = [
+     "BUNDLE_GEMFILE",
+     "CC",
+     "CFLAGS",
++    "CLASSPATH",
++    "CPATH",
++    "CPLUS_INCLUDE_PATH",
+     "CPPFLAGS",
+     "CXX",
+     "CXXFLAGS",
++    "C_INCLUDE_PATH",
+     "GEM_HOME",
+     "GEM_PATH",
+     "GOENV_VERSION",
+     "GRADLE_OPTS",
++    "GRADLE_USER_HOME",
++    "JAVACMD",
+     JAVA_HOME,
++    "JAVA_OPTS",
+     "JAVA_TOOL_OPTIONS",
++    "JDK_JAVAC_OPTIONS",
+     "JDK_JAVA_OPTIONS",
+     "LANG",
+     "LANGUAGE",
+@@ -46,6 +71,8 @@ const READ_BY_TOOLS: [&str; 43] = [
+     "LC_COLLATE",
+     "LC_CTYPE",
+     "LDFLAGS",
++    "LIBRARY_PATH",
++    "MAVEN_ARGS",
+     "MAVEN_OPTS",
+     "MYPYPATH",
+     "NODENV_VERSION",
+@@ -56,11 +83,16 @@ const READ_BY_TOOLS: [&str; 43] = [
+     "PHP_INI_SCAN_DIR",
+     "PKG_CONFIG_PATH",
+     "PYENV_VERSION",
++    "PYRIGHT_PYTHON_FORCE_VERSION",
++    "PYRIGHT_PYTHON_PYLANCE_VERSION",
+     "PYTEST_ADDOPTS",
+     "PYTHONDEVMODE",
+     "PYTHONHASHSEED",
++    "PYTHONHOME",
++    "PYTHONNOUSERSITE",
+     "PYTHONOPTIMIZE",
+     "PYTHONPATH",
++    "PYTHONSAFEPATH",
+     "PYTHONUTF8",
+     "PYTHONWARNINGS",
+     "RACK_ENV",
+@@ -68,10 +100,19 @@ const READ_BY_TOOLS: [&str; 43] = [
+     "RBENV_VERSION",
+     "RUBYLIB",
+     "RUBYOPT",
++    "SDKROOT",
++    "TOOLCHAINS",
+     "TZ",
++    "UV_PROJECT_ENVIRONMENT",
++    "UV_PYTHON",
+     "VIRTUAL_ENV",
++    "_JAVA_OPTIONS",
+ ];
+ 
++const OF_JAVA: [&str; 3] = ["GRADLE_USER_HOME", "JAVACMD", JAVA_HOME];
++
++const OF_GRADLE: &str = "ORG_GRADLE_PROJECT_";
++
+ const OF_ONE_RUN: [&str; 50] = [
+     "ACTIONS_CACHE_URL",
+     "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+@@ -373,7 +414,8 @@ static SET: LazyLock<Vec<Variable>> = LazyLock::new(|| {
+                 && !name.starts_with("RASP_")
+         })
+         .map(|(name, value)| Variable {
+-            is_read_by_tools: READ_BY_TOOLS.iter().any(|read| is_the_same(read, &name)),
++            is_read_by_tools: READ_BY_TOOLS.iter().any(|read| is_the_same(read, &name))
++                || name.starts_with(OF_GRADLE),
+             name,
+             value,
+         })
+@@ -399,7 +441,8 @@ fn add_variables(all: &mut Vec<u8>, node: &Node, named: &[Arc<Named>], has_java:
+             variables.contains(name)
+                 || cfg!(windows) && variables.iter().any(|named| is_the_same(named, name))
+         });
+-        let is_read_by_a_tool = variable.is_read_by_tools && (has_java || name != JAVA_HOME);
++        let is_read_by_a_tool = variable.is_read_by_tools
++            && (has_java || !OF_JAVA.iter().any(|own| is_the_same(own, name)));
+         if is_in_the_task || is_in_a_file || is_read_by_a_tool {
+             all.extend(name.as_bytes());
+             let is_of_one_run = OF_ONE_RUN.iter().any(|own| is_the_same(own, name));
+@@ -419,6 +462,35 @@ fn add_called_file(programs: &mut Names, dir: &Path, name: &str) {
+     }
+ }
+ 
++fn words_of(text: &str) -> impl Iterator<Item = &str> {
++    let is_around_a_word = |sign: char| sign.is_whitespace() || "\"'`();&|<>=$".contains(sign);
++    text.split(is_around_a_word).filter(|word| !word.is_empty())
++}
++
++fn add_environments(
++    all: &mut Vec<u8>,
++    loaded: &Loaded,
++    node: &Node,
++    read: &[(&Path, &Content)],
++    starts_python: bool,
++) {
++    let run = node.spec.run.as_deref().unwrap_or_default();
++    let set = node.spec.env.values().map(String::as_str);
++    let places = Places {
++        dir: &node.dir,
++        top: loaded.around.top(),
++        words: std::iter::once(run)
++            .chain(set)
++            .flat_map(words_of)
++            .flat_map(|word| word.split(if cfg!(windows) { ';' } else { ':' }))
++            .filter(|word| !word.is_empty())
++            .collect(),
++        read,
++        needs_python: starts_python || environments::has_python(read),
++    };
++    places.add_to(all);
++}
++
+ fn programs_of(node: &Node, named: &[Arc<Named>]) -> Names {
+     let run = node.spec.run.as_deref().unwrap_or_default();
+     let words = run.split(|sign: char| !sign.is_alphanumeric() && !"_-+.".contains(sign));
+@@ -442,16 +514,12 @@ fn programs_of(node: &Node, named: &[Arc<Named>]) -> Names {
+             }
+         }
+     }
+-    let is_around_a_word = |sign: char| sign.is_whitespace() || "\"'`();&|<>=$".contains(sign);
+     let made = Reads::new(&node.spec.outputs, &[], false).ok();
+     let is_made = |word: &str| {
+         let name = word.strip_prefix("./").unwrap_or(word);
+         made.as_ref().is_some_and(|made| made.file(name))
+     };
+-    for word in run
+-        .split(is_around_a_word)
+-        .filter(|word| !word.is_empty() && !is_made(word))
+-    {
++    for word in words_of(run).filter(|word| !is_made(word)) {
+         add_called_file(&mut programs, &node.dir, word);
+     }
+     add(
+@@ -486,6 +554,10 @@ pub(super) fn fingerprint(
+         .filter(|named| !named.variables.is_empty() || !named.programs.is_empty())
+         .collect();
+     let mut programs = programs_of(node, &named);
++    let starts_python = programs::starts_python(&programs);
++    let starts_pyright = ["basedpyright", "pyright"]
++        .iter()
++        .any(|name| programs.contains(*name));
+     let mut tools = programs::tools(&loaded.around, programs.clone());
+     if tools.contains_key("node") {
+         add_scripts_of_packages(&mut programs, node, &loaded.root);
+@@ -496,6 +568,7 @@ pub(super) fn fingerprint(
+     for tool in tools.values() {
+         all.extend(&tool.seen);
+     }
++    add_environments(&mut all, loaded, node, read, starts_python);
+     if tools.contains_key(programs::BROWSERS) {
+         for file in browsers::packages_above(&node.dir, &loaded.root) {
+             programs::add_file(&loaded.around, &mut all, &file);
+@@ -507,12 +580,29 @@ pub(super) fn fingerprint(
+             all.extend(started.seen);
+         }
+     }
++    if tools.contains_key("node") {
++        installed::add(&loaded.around, &mut all, node, loaded.around.top());
++    }
++    if starts_pyright || tools.contains_key("node") {
++        let configs = Configs::of(&loaded.around, &node.dir);
++        configs.add_to(&mut all, &loaded.around);
++    }
+     if let Some(home) = std::env::home_dir() {
+-        let chosen = CHOSEN_AT_HOME.iter().map(|name| home.join(name));
++        let settings = SETTINGS_AT_HOME.iter();
++        let settings = settings.filter(|(name, _)| tools.contains_key(*name));
++        let chosen = CHOSEN_AT_HOME
++            .iter()
++            .chain(settings.flat_map(|(_, files)| files.iter()))
++            .map(|name| home.join(name));
+         for file in chosen.filter(|file| file.is_file()) {
+             programs::add_file(&loaded.around, &mut all, &file);
+         }
+     }
++    let of_mypy =
++        programs::variable("XDG_CONFIG_HOME").map(|home| home.join("mypy").join("config"));
++    if let Some(file) = of_mypy.filter(|file| tools.contains_key("mypy") && file.is_file()) {
++        programs::add_file(&loaded.around, &mut all, &file);
++    }
+     format!("{:032x}", XxHash3_128::oneshot(&all))
+ }
+ 
+diff --git a/src/pipeline/mod.rs b/src/pipeline/mod.rs
+index 62c2e2a9..91ea757b 100644
+--- a/src/pipeline/mod.rs
++++ b/src/pipeline/mod.rs
+@@ -1,9 +1,11 @@
+ mod around;
+ pub(crate) mod cache;
+ pub(crate) mod config;
++mod environments;
+ pub(crate) mod exec;
+ pub(crate) mod graph;
+ pub(crate) mod init;
++mod installed;
+ mod kept;
+ mod machine;
+ mod programs;
+@@ -15,6 +17,7 @@ mod setup;
+ mod started;
+ mod steady;
+ mod step;
++mod tsconfigs;
+ 
+ pub(crate) use self::scene::Vigil;
+ pub(crate) use exec::{Rebase, parse_lint, resolve_links};
+@@ -323,7 +326,7 @@ impl Hashed {
+         })
+     }
+ 
+-    fn upstream(node: &Node) -> Vec<Self> {
++    fn upstream(node: &Node, loaded: &Loaded) -> Vec<Self> {
+         let mut inputs = inputs_for(node).unwrap_or_default();
+         inputs.retain(|input| !cache::leads_outside(input));
+         if inputs.iter().all(|input| input.starts_with('!')) {
+@@ -334,7 +337,20 @@ impl Hashed {
+             inputs: inputs.iter().chain(&package.others).cloned().collect(),
+             outputs: node.spec.outputs.clone(),
+         };
+-        node.upstream.iter().map(of).collect()
++        let mut all: Vec<Self> = node.upstream.iter().map(of).collect();
++        if node.spec.run.is_some() && !loaded.around.starts_at(&node.dir) {
++            let configs = tsconfigs::Configs::of(&loaded.around, &node.dir);
++            for dir in configs.projects_beside(&node.dir) {
++                if !all.iter().any(|known| dir.starts_with(&known.dir)) {
++                    all.push(Self {
++                        dir,
++                        inputs: inputs.clone(),
++                        outputs: node.spec.outputs.clone(),
++                    });
++                }
++            }
++        }
++        all
+     }
+ 
+     fn around(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<Self> {
+@@ -392,9 +408,17 @@ fn reads_sql(node: &Node) -> bool {
+     node.spec.step.is_some_and(step::has_signs)
+ }
+ 
+-fn global_files(graph: &Graph, node: &Node) -> Vec<(String, PathBuf)> {
++fn folders_with_settings(graph: &Graph, loaded: &Loaded, node: &Node) -> BTreeSet<PathBuf> {
+     let root = node.package.as_ref().and(graph.workspace.as_deref());
+-    root.map_or_default(crate::workspaces::global_files)
++    let above = node
++        .spec
++        .run
++        .is_some()
++        .then(|| step::folders_above(node, loaded));
++    root.into_iter()
++        .chain(above.into_iter().flatten())
++        .map(Path::to_path_buf)
++        .collect()
+ }
+ 
+ #[derive(Debug, Clone, Copy)]
+@@ -406,25 +430,22 @@ struct Keyring<'a> {
+     base: Option<&'a String>,
+ }
+ 
+-fn shared_by_packages(graph: &Graph, node: &Node, hashes: &mut Hashes) -> Result<Option<String>> {
+-    let Some(root) = node.package.as_ref().and(graph.workspace.as_deref()) else {
+-        return Ok(None);
+-    };
++fn settings_shared_in(folder: &Path, hashes: &mut Hashes) -> Result<String> {
+     let shared = Hashed {
+-        dir: root.to_path_buf(),
++        dir: folder.to_path_buf(),
+         inputs: Vec::new(),
+         outputs: Vec::new(),
+     };
+     if let Some(known) = hashes.fresh(&shared) {
+-        return Ok(Some(known.hash.clone()));
++        return Ok(known.hash.clone());
+     }
+     let content = Content {
+-        hash: cache::hash_files(&global_files(graph, node))?,
++        hash: cache::hash_files(&crate::workspaces::global_files(folder))?,
+         ..Content::default()
+     };
+     let hash = content.hash.clone();
+     hashes.insert(shared, Arc::new(content));
+-    Ok(Some(hash))
++    Ok(hash)
+ }
+ 
+ fn around_step(
+@@ -517,7 +538,7 @@ fn node_key(
+     } else {
+         hashes.of(wanted, needs_names)?
+     };
+-    let upstream = hashes.upstream(index, needs_names, || Hashed::upstream(node))?;
++    let upstream = hashes.upstream(index, needs_names, || Hashed::upstream(node, ring.loaded))?;
+     let signs = reads_sql(node)
+         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
+         .flatten();
+@@ -525,13 +546,17 @@ fn node_key(
+         .map(|step| around_step(node, step, ring.loaded, &content.files, hashes))
+         .transpose()?;
+     let compared = compared(node, ring.loaded, &content)?;
++    let shared: Vec<String> = folders_with_settings(ring.graph, ring.loaded, node)
++        .iter()
++        .map(|folder| settings_shared_in(folder, hashes))
++        .collect::<Result<_>>()?;
+     Ok(Some(cache::key(&KeyParts {
+         node,
+         dep_keys,
+         inputs: content.hash.clone(),
+         config: ring.loaded.config_text.clone(),
+         extra: std::iter::once(relative_dir(&ring.loaded.root, &node.dir))
+-            .chain(shared_by_packages(ring.graph, node, hashes)?)
++            .chain(shared)
+             .chain(upstream.iter().flat_map(|(wanted, content)| {
+                 let dir = relative_dir(&ring.loaded.root, &wanted.dir);
+                 [dir, content.hash.clone()]
+@@ -1078,8 +1103,9 @@ impl Scheduler<'_> {
+             self.remember(index, None);
+             return Ok(());
+         };
+-        let beside = global_files(self.graph, node)
++        let beside = folders_with_settings(self.graph, self.loaded, node)
+             .into_iter()
++            .flat_map(|folder| crate::workspaces::global_files(&folder))
+             .chain(around.into_iter().flatten());
+         others.extend(scene::looks(beside.map(|(_, path)| path).chain(compared)));
+         let beyond = Hashed::around(node, self.loaded, &content.files);
+@@ -1099,7 +1125,7 @@ impl Scheduler<'_> {
+         }
+         for (wanted, content) in self
+             .hashes
+-            .upstream(index, false, || Hashed::upstream(node))?
++            .upstream(index, false, || Hashed::upstream(node, self.loaded))?
+         {
+             let reads = self.reads_of(&wanted)?;
+             let scene = self
+diff --git a/src/pipeline/programs.rs b/src/pipeline/programs.rs
+index bf1a6f98..8a4df408 100644
+--- a/src/pipeline/programs.rs
++++ b/src/pipeline/programs.rs
+@@ -13,7 +13,8 @@ use crate::browsers;
+ pub(super) type Names = BTreeSet<String>;
+ type Tools = BTreeMap<String, Arc<Tool>>;
+ 
+-const PROGRAMS: [&str; 67] = [
++const PROGRAMS: [&str; 72] = [
++    "basedpyright",
+     "bun",
+     "bundle",
+     "bunx",
+@@ -48,12 +49,14 @@ const PROGRAMS: [&str; 67] = [
+     "javac",
+     "jq",
+     "karma",
++    "kotlinc",
+     "lhci",
+     "magick",
+     "make",
+     "mix",
+     "msedge",
+     "mvn",
++    "mypy",
+     "node",
+     "npm",
+     "npx",
+@@ -67,6 +70,8 @@ const PROGRAMS: [&str; 67] = [
+     "pnpx",
+     "poetry",
+     "psql",
++    "pyrefly",
++    "pyright",
+     "pytest",
+     "python",
+     "python3",
+@@ -124,7 +129,8 @@ const NAMED_IN_CODE: [(&str, &[&str]); 34] = [
+ const FFMPEG: &[&str] = &["ffmpeg", "ffprobe"];
+ const MAGICK: &[&str] = &["convert", "magick"];
+ 
+-const STARTS: [(&str, &[&str]); 41] = [
++const STARTS: [(&str, &[&str]); 52] = [
++    ("basedpyright", &["python", "python3"]),
+     ("bun", &["node"]),
+     ("bundle", &["ruby"]),
+     ("bunx", &["bun"]),
+@@ -142,27 +148,37 @@ const STARTS: [(&str, &[&str]); 41] = [
+     ("gem", &["ruby"]),
+     ("go", &["cc"]),
+     ("gradle", &["java", "javac"]),
++    ("hatch", &["python", "python3"]),
+     ("javac", &["java"]),
+     ("karma", &[BROWSERS]),
++    ("kotlinc", &["java"]),
+     ("lhci", &[BROWSERS]),
+     ("make", &["c++", "cc"]),
+     ("mix", &["elixir"]),
+     ("msedge", &[BROWSERS]),
+     ("mvn", &["java", "javac"]),
++    ("mypy", &["python", "python3"]),
++    ("nox", &["python", "python3"]),
+     ("npm", &["node"]),
+     ("npx", &["npm"]),
++    ("pdm", &["python", "python3"]),
+     ("phpunit", &["php"]),
+     ("pip", &["python"]),
+     ("pip3", &["python3"]),
++    ("pipenv", &["python", "python3"]),
+     ("pnpm", &["node"]),
+     ("pnpx", &["pnpm"]),
+     ("poetry", &["python", "python3"]),
++    ("pyrefly", &["python", "python3"]),
++    ("pyright", &["python", "python3"]),
+     ("pytest", &["python", "python3"]),
+     ("python3", &["python"]),
+     ("rake", &["ruby"]),
+     ("rubocop", &["ruby"]),
+     ("rustc", &["cc"]),
+     ("swiftc", &["swift"]),
++    ("tox", &["python", "python3"]),
++    ("ty", &["python", "python3"]),
+     ("uv", &["python", "python3"]),
+     ("uvx", &["uv"]),
+     ("yarn", &["node"]),
+@@ -190,9 +206,10 @@ const LIBRARIES: [(&str, &[&str]); 13] = [
+     ("sqlite3", &["libsqlite3"]),
+ ];
+ 
+-const AT_THE_TOP: [&str; 6] = [
++const AT_THE_TOP: [&str; 7] = [
+     "Python",
+     "VERSION",
++    "build.txt",
+     "lib/elixir/ebin/elixir.app",
+     "package.json",
+     "release",
+@@ -615,6 +632,7 @@ struct Known {
+ static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+ 
+ pub(super) fn forget() {
++    super::environments::forget();
+     *KNOWN.lock().unwrap_or_else(PoisonError::into_inner) = None;
+ }
+ 
+@@ -794,7 +812,7 @@ fn homes_of(path: &Path) -> Vec<PathBuf> {
+         .collect()
+ }
+ 
+-fn variable(name: &str) -> Option<PathBuf> {
++pub(super) fn variable(name: &str) -> Option<PathBuf> {
+     std::env::var_os(name).map(PathBuf::from)
+ }
+ 
+@@ -822,6 +840,21 @@ fn places_of_ruby(homes: &[PathBuf]) -> Vec<PathBuf> {
+         .collect()
+ }
+ 
++pub(super) fn starts_python(names: &Names) -> bool {
++    let is_python = |name: &str| matches!(name, "python" | "python3");
++    names.iter().any(|name| {
++        let started = STARTS.iter().filter(|(starter, _)| starter == name);
++        is_python(name)
++            || started
++                .flat_map(|(_, started)| *started)
++                .any(|name| is_python(name))
++    })
++}
++
++pub(super) fn packages_in(homes: &[PathBuf]) -> Names {
++    installed(&places_of_python(homes))
++}
++
+ fn packages(name: &str, path: Option<&Path>) -> Names {
+     let mut homes: Vec<PathBuf> = path.map_or_default(homes_of);
+     let has_an_environment = homes.iter().any(|home| home.join("pyvenv.cfg").is_file());
+@@ -850,17 +883,48 @@ fn packages(name: &str, path: Option<&Path>) -> Names {
+         _ if has_an_environment => places_of_python(&homes),
+         _ => return Names::new(),
+     };
++    installed(&places)
++}
++
++fn installed(places: &[PathBuf]) -> Names {
+     let found = places.iter().flat_map(|place| listed(place));
+     found
+-        .map(|entry| name_of(&entry))
+-        .filter(|name| {
+-            [".dist-info", ".egg-info", ".egg-link", ".gemspec"]
++        .filter_map(|entry| {
++            let name = name_of(&entry);
++            let is_wanted = [".dist-info", ".egg-info", ".egg-link", ".gemspec"]
+                 .iter()
+-                .any(|end| name.ends_with(end))
++                .any(|end| name.ends_with(end));
++            is_wanted.then(|| match contents_of_a_build(&entry) {
++                Some(contents) => format!("{name} {contents}"),
++                None => name,
++            })
+         })
+         .collect()
+ }
+ 
++fn contents_of_a_build(about: &Path) -> Option<String> {
++    let is_of_an_index =
++        about.extension()? != "dist-info" || !about.join("direct_url.json").is_file();
++    if is_of_an_index {
++        return None;
++    }
++    let record = rasp_write::read_to_string(&about.join("RECORD")).ok()?;
++    let inside = name_of(about);
++    let is_of_the_package = |line: &&str| {
++        !line.starts_with(inside.as_str())
++            && !line.starts_with("..")
++            && !line.starts_with("__editable__")
++            && !line.contains(".pth,")
++            && !line.contains("__pycache__")
++    };
++    let mut lines: Vec<&str> = record.lines().filter(is_of_the_package).collect();
++    lines.sort_unstable();
++    Some(format!(
++        "{:032x}",
++        crate::cache::content(lines.join("\n").as_bytes())
++    ))
++}
++
+ fn root_of_shims(path: &Path) -> Option<&Path> {
+     let folder = path.parent().filter(|folder| folder.ends_with("shims"))?;
+     folder.parent()
+diff --git a/src/pipeline/step.rs b/src/pipeline/step.rs
+index 79b5ffec..61d45cd0 100644
+--- a/src/pipeline/step.rs
++++ b/src/pipeline/step.rs
+@@ -186,7 +186,10 @@ pub(super) const fn has_signs(step: Step) -> bool {
+     matches!(step, Step::Lint | Step::Fmt)
+ }
+ 
+-fn folders_above<'a>(node: &'a Node, loaded: &'a Loaded) -> impl Iterator<Item = &'a Path> {
++pub(super) fn folders_above<'a>(
++    node: &'a Node,
++    loaded: &'a Loaded,
++) -> impl Iterator<Item = &'a Path> {
+     let top = up_to_repository(&loaded.root)
+         .last()
+         .filter(|top| top.join(".git").exists())
+diff --git a/src/pipeline/tsconfigs.rs b/src/pipeline/tsconfigs.rs
+new file mode 100644
+index 00000000..1486988a
+--- /dev/null
++++ b/src/pipeline/tsconfigs.rs
+@@ -0,0 +1,106 @@
++use std::collections::BTreeSet;
++use std::path::{Path, PathBuf};
++
++use serde_json::Value;
++
++use super::around::Around;
++use super::programs;
++
++const MOST: usize = 1000;
++const REFERENCE: char = '>';
++
++const OF_PYRIGHT: &str = "pyrightconfig.json";
++
++fn is_a_config(path: &Path) -> bool {
++    let name = programs::name_of(path);
++    let is_json = path.extension().is_some_and(|ending| ending == "json");
++    is_json && (name.starts_with("tsconfig") || name.starts_with("jsconfig")) || name == OF_PYRIGHT
++}
++
++fn names_in(text: &str, may_name_packages: bool) -> Vec<String> {
++    let text = text.trim_start_matches('\u{feff}');
++    let Ok(config) = crate::deep_json::from_str::<Value>(text) else {
++        return Vec::new();
++    };
++    let is_a_path =
++        |name: &&str| !may_name_packages || name.starts_with('.') || Path::new(name).is_absolute();
++    let bases = match config.get("extends") {
++        Some(Value::Array(bases)) => bases.iter().collect(),
++        base => Vec::from_iter(base),
++    };
++    let bases = bases.into_iter().filter_map(Value::as_str);
++    let references = config.get("references").and_then(Value::as_array);
++    let references = references.into_iter().flatten();
++    let references = references.filter_map(|reference| reference.get("path")?.as_str());
++    bases
++        .filter(is_a_path)
++        .map(ToOwned::to_owned)
++        .chain(references.map(|name| format!("{REFERENCE}{name}")))
++        .collect()
++}
++
++fn found(folder: &Path, name: &str) -> Option<PathBuf> {
++    let path = crate::canonical::without_parents(&folder.join(name));
++    let with_an_ending = PathBuf::from(format!("{}.json", path.display()));
++    [with_an_ending, path.join("tsconfig.json"), path]
++        .into_iter()
++        .find(|path| path.is_file())
++}
++
++#[derive(Debug, Default)]
++pub(super) struct Configs {
++    files: BTreeSet<PathBuf>,
++    projects: BTreeSet<PathBuf>,
++}
++
++impl Configs {
++    pub(super) fn of(around: &Around, folder: &Path) -> Self {
++        let own = programs::listed(folder).into_iter();
++        let mut left: Vec<(PathBuf, bool)> = own
++            .filter(|path| is_a_config(path))
++            .map(|path| {
++                let may_name_packages = programs::name_of(&path) != OF_PYRIGHT;
++                (path, may_name_packages)
++            })
++            .collect();
++        let mut configs = Self::default();
++        while let Some((config, may_name_packages)) = left.pop() {
++            if configs.files.len() == MOST || !configs.files.insert(config.clone()) {
++                continue;
++            }
++            let Ok(digest) = around.digest_of_a_tool(&config) else {
++                continue;
++            };
++            let kind = if may_name_packages { "names" } else { "paths" };
++            let names = around.known(format!("{digest} {kind}"), || {
++                let text = std::fs::read_to_string(&config).unwrap_or_default();
++                names_in(&text, may_name_packages).join("\n")
++            });
++            let beside = config.parent().unwrap_or(folder);
++            for name in names.lines() {
++                let reference = name.strip_prefix(REFERENCE);
++                let Some(path) = found(beside, reference.unwrap_or(name)) else {
++                    continue;
++                };
++                if reference.is_some() {
++                    configs
++                        .projects
++                        .extend(path.parent().map(Path::to_path_buf));
++                }
++                left.push((path, may_name_packages));
++            }
++        }
++        configs
++    }
++
++    pub(super) fn add_to(&self, all: &mut Vec<u8>, around: &Around) {
++        for config in &self.files {
++            programs::add_file(around, all, config);
++        }
++    }
++
++    pub(super) fn projects_beside(self, folder: &Path) -> impl Iterator<Item = PathBuf> {
++        let projects = self.projects.into_iter();
++        projects.filter(move |project| !project.starts_with(folder) && !folder.starts_with(project))
++    }
++}
+diff --git a/src/tools/cfamily.rs b/src/tools/cfamily.rs
+index 992a7724..f02c59dd 100644
+--- a/src/tools/cfamily.rs
++++ b/src/tools/cfamily.rs
+@@ -1763,12 +1763,12 @@ impl Tidy<'_> {
+                 continue;
+             }
+             let mut run = self.read(request, &output, &folders, &learned);
+-            if !learned.many_errors
+-                && run
++            let is_cut_off = run.ending == Ending::CutOff && !is_header(request.rel)
++                || run
+                     .failure
+                     .as_deref()
+-                    .is_some_and(|reason| reason.contains(TOO_MANY_ERRORS))
+-            {
++                    .is_some_and(|reason| reason.contains(TOO_MANY_ERRORS));
++            if !learned.many_errors && is_cut_off {
+                 learned.many_errors = true;
+                 continue;
+             }
+diff --git a/src/tools/golang/module.rs b/src/tools/golang/module.rs
+index b36bbc23..989c8112 100644
+--- a/src/tools/golang/module.rs
++++ b/src/tools/golang/module.rs
+@@ -7,9 +7,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
+ use anyhow::{Context as _, Result, bail};
+ 
+ use super::super::Found;
+-use super::packages::{Left, NOT_LOADED, Packages};
++use super::packages::{Left, NOT_LOADED, Packages, Problem};
+ use super::vet_output::{self, Missing, Placed, place};
+ use crate::diagnostic::Severity;
++use crate::text::Text;
+ 
+ pub(super) struct Module<'a> {
+     go: &'a Path,
+@@ -71,9 +72,10 @@ impl<'a> Module<'a> {
+         settings: &[(&str, &str)],
+         flags: &[&str],
+         fields: &str,
++        names: &[&str],
+     ) -> Result<Output> {
+         let list = |json: &str| {
+-            let args = [&["list", "-e"], flags, &[json, "./..."]].concat();
++            let args = [&["list", "-e"], flags, &[json], names].concat();
+             self.run_with(settings, &args)
+         };
+         let output = list(&format!("-json={fields}"))?;
+@@ -230,6 +232,51 @@ impl Vetted {
+         }
+     }
+ 
++    fn add_what_vet_left_unsaid(&mut self, compiled: Vec<Found>) {
++        let mut more: Vec<Found> = Vec::new();
++        for error in compiled {
++            if !more.contains(&error) {
++                more.push(error);
++            }
++        }
++        let told: Vec<Found> = self
++            .found
++            .iter()
++            .filter(|item| item.rule == super::COMPILE)
++            .cloned()
++            .collect();
++        let is_syntax = |error: &&Found| error.message.starts_with(super::SYNTAX);
++        let by_the_compiler: HashSet<Text> = told
++            .iter()
++            .filter(is_syntax)
++            .map(|error| error.path.clone())
++            .collect();
++        let not_parsed: HashSet<Text> = told
++            .iter()
++            .filter(|error| error.message.ends_with(MORE_SYNTAX_ERRORS))
++            .chain(more.iter().filter(is_syntax))
++            .map(|error| error.path.clone())
++            .filter(|path| !by_the_compiler.contains(path))
++            .collect();
++        more.retain(|error| !not_parsed.contains(&error.path));
++        for told in &told {
++            let is_there = |error: &Found| (&error.path, error.line) == (&told.path, told.line);
++            let is_placed_there = |error: &Found| is_there(error) && error.column == told.column;
++            if more.iter().any(is_placed_there) {
++                more.retain(|error| !is_placed_there(error));
++                continue;
++            }
++            let same = more
++                .iter()
++                .position(|error| is_there(error) && error.message == told.message)
++                .or_else(|| more.iter().position(is_there));
++            if let Some(same) = same {
++                drop(more.remove(same));
++            }
++        }
++        self.found.append(&mut more);
++    }
++
+     fn is_silent(&self) -> bool {
+         self.found.is_empty()
+             && self.problems.is_empty()
+@@ -252,6 +299,8 @@ impl Vetted {
+     }
+ }
+ 
++const MORE_SYNTAX_ERRORS: &str = " more errors)";
++
+ const PACKAGES_PER_RUN: usize = 200;
+ 
+ fn read(output: &Output) -> vet_output::Output {
+@@ -266,6 +315,37 @@ fn read(output: &Output) -> vet_output::Output {
+     said
+ }
+ 
++#[derive(serde::Deserialize)]
++#[serde(rename_all = "PascalCase")]
++struct Compiled {
++    error: Option<Problem>,
++}
++
++fn compile_errors(module: &Module<'_>, root: &Path, names: &[&str]) -> Vec<Found> {
++    let mut errors = Vec::new();
++    for names in names.chunks(PACKAGES_PER_RUN) {
++        let flags = ["-export", "-test", "-gcflags=-e"];
++        let Ok(output) = module.list(&[], &flags, "Error", names) else {
++            continue;
++        };
++        let mut said = vec![String::from_utf8_lossy(&output.stderr).into_owned()];
++        said.extend(
++            serde_json::Deserializer::from_slice(&output.stdout)
++                .into_iter::<Compiled>()
++                .map_while(Result::ok)
++                .filter_map(|package| Some(package.error?.err)),
++        );
++        errors.extend(
++            said.iter()
++                .filter(|said| said.starts_with("# "))
++                .flat_map(|said| vet_output::read("", said).errors)
++                .map(|error| compile_error(root, module.dir, error))
++                .filter(|error| !Path::new(&error.path).is_absolute()),
++        );
++    }
++    errors
++}
++
+ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
+     let mut vetted = Vetted::default();
+     let output = module.run(&["vet", "-json", "./..."])?;
+@@ -343,6 +423,8 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
+     vetted.left.retain(|folder, _| !checked.contains(&**folder));
+     vetted.left.extend(without.tests);
+     vetted.left.extend(packages.behind(&broken));
++    let compiled = compile_errors(module, root, &packages.not_compiled(&broken));
++    vetted.add_what_vet_left_unsaid(compiled);
+     if packages.is_empty() {
+         vetted.problems.append(&mut vetted.beyond);
+     }
+@@ -424,6 +506,7 @@ fn listed_files(module: &Module<'_>, settings: &[(&str, &str)]) -> Option<HashSe
+             settings,
+             &[],
+             "Dir,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles",
++            &["./..."],
+         )
+         .ok()?;
+     let mut built = HashSet::new();
+diff --git a/src/tools/golang/packages.rs b/src/tools/golang/packages.rs
+index 878823fd..83a97cb5 100644
+--- a/src/tools/golang/packages.rs
++++ b/src/tools/golang/packages.rs
+@@ -23,8 +23,8 @@ struct Package {
+ 
+ #[derive(Deserialize)]
+ #[serde(rename_all = "PascalCase")]
+-struct Problem {
+-    err: String,
++pub(super) struct Problem {
++    pub(super) err: String,
+ }
+ 
+ impl Package {
+@@ -97,6 +97,7 @@ impl Packages {
+             &[],
+             &["-test"],
+             "ImportPath,Dir,Deps,Incomplete,Error,DepsErrors,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles",
++            &["./..."],
+         );
+         output.map_or_else(|_| Self::default(), |output| Self::read(&output.stdout))
+     }
+@@ -171,6 +172,22 @@ impl Packages {
+         names
+     }
+ 
++    pub(super) fn not_compiled<'a>(&'a self, broken: &'a BTreeMap<String, Broken>) -> Vec<&'a str> {
++        let mut names: Vec<&str> = broken
++            .iter()
++            .filter(|(_, broken)| broken.why == super::vet_output::NOT_COMPILED)
++            .map(|(name, _)| {
++                self.0
++                    .iter()
++                    .find(|package| head(name) == head(&package.import_path))
++                    .map_or_else(|| head(name), Package::plain_name)
++            })
++            .collect();
++        names.sort_unstable();
++        names.dedup();
++        names
++    }
++
+     pub(super) fn behind(&self, broken: &BTreeMap<String, Broken>) -> Left {
+         let mut left = Left::new();
+         for package in &self.0 {
+diff --git a/src/tools/rust.rs b/src/tools/rust.rs
+index 10f4706e..b66b1c36 100644
+--- a/src/tools/rust.rs
++++ b/src/tools/rust.rs
+@@ -156,6 +156,10 @@ impl Dependency {
+         here && (builds || !for_the_build)
+     }
+ 
++    fn is_for_tests(&self) -> bool {
++        self.kind.as_deref() == Some("dev")
++    }
++
+     fn is(&self, package: &Package) -> bool {
+         self.name == package.name
+             && self.path.as_deref().map_or_else(
+@@ -286,6 +290,11 @@ impl Package {
+         super::rust_modules::may_hold(&target.written, folder)
+     }
+ 
++    fn library(&self) -> Option<&str> {
++        let library = self.targets.iter().find(|target| target.is_library());
++        library.map(|target| &*target.name)
++    }
++
+     fn has_a_build_script(&self) -> bool {
+         self.targets
+             .iter()
+@@ -942,6 +951,43 @@ impl Run {
+         needed
+     }
+ 
++    fn reaches(&self, workspace: &Workspace, from: &Package, asked: &BTreeSet<&str>) -> bool {
++        let mut seen = BTreeSet::new();
++        let mut open = vec![from];
++        while let Some(package) = open.pop() {
++            if asked.contains(&*package.id) {
++                return true;
++            }
++            if seen.insert(&package.id) {
++                let uses = self.uses(package).filter(|dep| !dep.is_for_tests());
++                open.extend(uses.filter_map(|dep| {
++                    let mut packages = workspace.packages.iter();
++                    packages.find(|used| dep.is(used))
++                }));
++            }
++        }
++        false
++    }
++
++    fn ways_to(&self, workspace: &Workspace, from: &Package, asked: &BTreeSet<&str>) -> Ways {
++        let mut ways = Ways::default();
++        for dep in self.uses(from) {
++            let mut packages = workspace.packages.iter();
++            let used = packages.find(|used| dep.is(used));
++            let Some(used) = used.filter(|used| self.reaches(workspace, used, asked)) else {
++                continue;
++            };
++            _ = ways.names.insert(in_code(dep.known_as()));
++            if dep.rename.is_none() {
++                ways.names.extend(used.library().map(|name| in_code(name)));
++            }
++            if !dep.is_for_tests() {
++                ways.library = from.library().map(in_code);
++            }
++        }
++        ways
++    }
++
+     fn doubt_an_empty_answer(&mut self, output: &Output, packages: &[Package]) {
+         let is_empty = self.artifacts.is_empty() && self.found.is_empty();
+         if !is_empty || self.trouble.is_some() || !output.status.success() {
+@@ -1461,6 +1507,8 @@ fn compile_error(code: &str) -> bool {
+ 
+ const NO_LOCK: &str = "no Cargo.lock";
+ 
++const READ_SETTINGS: &str = "rasp_reads_clippy_toml";
++
+ fn may_write_lock(workspace: &Path) -> Result<()> {
+     if crate::child::stops_whole_projects() {
+         bail!(
+@@ -1514,7 +1562,15 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
+     let packages = &workspace.packages;
+     let checkout = checkout_in_shared_target(workspace);
+     let checkout = checkout.as_deref();
+-    let output = keep_going(cargo, &command(&["--workspace", "--all-targets"]), checkout)?;
++    let everything = command(&["--workspace", "--all-targets"]);
++    let mut output = keep_going(cargo, &everything, checkout)?;
++    if settings::missed_by_clippy(workspace, &String::from_utf8_lossy(&output.stdout)) {
++        let mark = checkout.map_or_else(
++            || READ_SETTINGS.to_owned(),
++            |checkout| checkout.replace("rasp_checkout", READ_SETTINGS),
++        );
++        output = keep_going(cargo, &everything, Some(&mark))?;
++    }
+     let has_failed = !output.status.success();
+     let no_target = trouble::no_target(&output);
+     let mut lacking = if has_failed && no_target.is_none() {
+@@ -2369,6 +2425,7 @@ fn lint_workspace(
+         trouble.of_every(manifests)
+     });
+     let holders = (!run.is_stale() && run.failure.is_some()).then(|| Holders::of(workspace, &run));
++    let users = BrokenUsers::of(root, workspace, &run, sources, wanted);
+     let mut left = if trouble
+         .as_ref()
+         .is_some_and(|trouble| trouble.waiting_for().is_some())
+@@ -2387,7 +2444,7 @@ fn lint_workspace(
+                 root,
+                 holders.as_ref(),
+                 &run,
+-                (sources, wanted, &left),
++                (sources, wanted, &users, &left),
+                 &mut failures,
+                 linted,
+             );
+@@ -2412,12 +2469,15 @@ fn lint_workspace(
+             root,
+             holders.as_ref(),
+             &run,
+-            (sources, wanted, &left),
++            (sources, wanted, &users, &left),
+             &mut failures,
+             linted,
+         ),
+     }
+-    tell_the_rest(root, &run, sources, wanted, &failures);
++    for (path, reason) in users.failures {
++        _ = failures.entry(path).or_insert(reason);
++    }
++    tell_the_rest(root, &run, sources, (wanted, &users.shown), &failures);
+     linted.failed.extend(
+         failures
+             .into_iter()
+@@ -2445,9 +2505,123 @@ fn lint_workspace(
+         item.rule == "cargo/lockfile"
+             || wanted.contains(item.path.as_str())
+             || included.contains(item.path.as_str())
++            || users.shown.contains(&item.place())
+     }));
+ }
+ 
++#[derive(Default)]
++struct Ways {
++    names: BTreeSet<String>,
++    library: Option<String>,
++}
++
++impl Ways {
++    fn are_in(&self, file: &Path, target: &Target) -> bool {
++        let library = self.library.as_ref().filter(|_| !target.is_library());
++        rasp_write::own_text(file).is_none_or(|text| {
++            text.split(|letter: char| !letter.is_alphanumeric() && letter != '_')
++                .any(|word| self.names.contains(word) || library.is_some_and(|name| name == word))
++        })
++    }
++}
++
++fn in_code(name: &str) -> String {
++    name.replace('-', "_")
++}
++
++#[derive(Default)]
++struct BrokenUsers {
++    shown: BTreeSet<super::Place>,
++    failures: BTreeMap<String, String>,
++}
++
++impl BrokenUsers {
++    fn of(
++        root: &Path,
++        workspace: &Workspace,
++        run: &Run,
++        sources: &[&PathBuf],
++        wanted: &BTreeSet<String>,
++    ) -> Self {
++        let mut users = Self::default();
++        let is_outside = |error: &&CrateError| error.stops && !wanted.contains(&error.path);
++        let mut errors = run.errors.iter().filter(is_outside).peekable();
++        if run.failure.is_none() || errors.peek().is_none() {
++            return users;
++        }
++        let manifests: BTreeSet<PathBuf> = sources
++            .iter()
++            .filter_map(|file| manifest_of(file))
++            .map(|manifest| canonical(&manifest))
++            .collect();
++        let asked: BTreeSet<&str> = workspace
++            .packages
++            .iter()
++            .filter(|package| manifests.contains(&canonical(&package.manifest_path)))
++            .map(|package| &*package.id)
++            .collect();
++        let real_root = canonical(root);
++        let built = built_in(workspace);
++        let mut ways: BTreeMap<&str, Ways> = BTreeMap::new();
++        let mut named: BTreeMap<&Unit, bool> = BTreeMap::new();
++        for error in errors {
++            let (id, source) = &error.unit;
++            let mut packages = workspace.packages.iter();
++            let Some(package) = packages.find(|package| package.id == *id) else {
++                continue;
++            };
++            let mut targets = package.targets.iter();
++            let Some(target) = targets.find(|target| target.src_path == *source) else {
++                continue;
++            };
++            let ways = ways
++                .entry(id)
++                .or_insert_with(|| run.ways_to(workspace, package, &asked));
++            if ways.names.is_empty() {
++                continue;
++            }
++            let is_named = *named.entry(&error.unit).or_insert_with(|| {
++                let files = package.may_hold(target);
++                files.iter().any(|file| ways.are_in(file, target))
++            });
++            let path = root.join(&error.path);
++            let is_user = is_named || (error.place.is_some() && ways.are_in(&path, target));
++            let manifest = &package.manifest_path;
++            if !is_user
++                || crate::skipped::is_excluded(manifest)
++                || crate::skipped::is_excluded(&path)
++            {
++                continue;
++            }
++            let file = canonical(&path);
++            let is_source =
++                file.starts_with(&real_root) && !built.iter().any(|dir| file.starts_with(dir));
++            if let Some(place) = error.stopped_at().filter(|_| is_source) {
++                _ = users.shown.insert(place);
++            } else if !asked.contains(&**id) {
++                let reason = error
++                    .place
++                    .map_or_else(|| error.text.clone(), |_| error.reason());
++                let path = crate::engine::relative(root, manifest);
++                _ = users.failures.entry(path).or_insert(reason);
++            }
++        }
++        users
++    }
++
++    fn shows(&self, error: &CrateError) -> bool {
++        let place = error.stopped_at();
++        place.is_some_and(|place| self.shown.contains(&place))
++    }
++}
++
++fn built_in(workspace: &Workspace) -> Vec<PathBuf> {
++    std::iter::once(&workspace.target)
++        .chain(&workspace.build_directory)
++        .map(|dir| canonical(dir))
++        .collect()
++}
++
+ fn included_by(
+     root: &Path,
+     workspace: &Workspace,
+@@ -2458,12 +2632,7 @@ fn included_by(
+         return BTreeSet::new();
+     }
+     let real_root = canonical(root);
+-    let built = [Some(&workspace.target), workspace.build_directory.as_ref()];
+-    let built: Vec<PathBuf> = built
+-        .into_iter()
+-        .flatten()
+-        .map(|dir| canonical(dir))
+-        .collect();
++    let built = built_in(workspace);
+     included.retain(|path, _| {
+         let file = canonical(&root.join(path));
+         file.starts_with(&real_root) && !built.iter().any(|built| file.starts_with(built))
+@@ -2539,7 +2708,7 @@ fn blame(
+     root: &Path,
+     holders: Option<&Holders<'_>>,
+     run: &Run,
+-    (sources, wanted, left): (&[&PathBuf], &BTreeSet<String>, &[Unread<'_>]),
++    (sources, wanted, users, left): (&[&PathBuf], &BTreeSet<String>, &BrokenUsers, &[Unread<'_>]),
+     failures: &mut BTreeMap<String, String>,
+     linted: &mut Linted,
+ ) {
+@@ -2596,7 +2765,9 @@ fn blame(
+                 let told: Vec<&CrateError> = errors
+                     .iter()
+                     .copied()
+-                    .filter(|error| wanted.contains(&error.path) || is_own(error))
++                    .filter(|error| {
++                        wanted.contains(&error.path) || users.shows(error) || is_own(error)
++                    })
+                     .collect();
+                 if told.iter().any(|error| error.stopped_at().is_some()) {
+                     continue;
+@@ -2718,7 +2889,7 @@ fn tell_the_rest(
+     root: &Path,
+     run: &Run,
+     sources: &[&PathBuf],
+-    wanted: &BTreeSet<String>,
++    (wanted, shown): (&BTreeSet<String>, &BTreeSet<super::Place>),
+     failures: &BTreeMap<String, String>,
+ ) {
+     let mut told = BTreeSet::new();
+@@ -2739,7 +2910,10 @@ fn tell_the_rest(
+     }
+     let outside = run.errors.iter().find_map(|error| {
+         let place = error.place.filter(|_| !wanted.contains(&error.path))?;
+-        Some((error, place))
++        let is_shown = error
++            .stopped_at()
++            .is_some_and(|stopped| shown.contains(&stopped));
++        (!is_shown).then_some((error, place))
+     });
+     if failures.is_empty()
+         && let Some((error, (line, column))) = outside
+diff --git a/src/tools/rust/compiled.rs b/src/tools/rust/compiled.rs
+index 48c936d8..7680fc2c 100644
+--- a/src/tools/rust/compiled.rs
++++ b/src/tools/rust/compiled.rs
+@@ -117,7 +117,7 @@ pub(super) fn is_foreign(package_id: &str) -> bool {
+         .any(|source| package_id.contains(source))
+ }
+ 
+-fn sources(dep_info: &str) -> impl Iterator<Item = PathBuf> {
++pub(super) fn sources(dep_info: &str) -> impl Iterator<Item = PathBuf> {
+     dep_info
+         .lines()
+         .filter(|line| !line.starts_with("# "))
+@@ -125,7 +125,7 @@ fn sources(dep_info: &str) -> impl Iterator<Item = PathBuf> {
+         .map(|path| PathBuf::from(path.replace("\\ ", " ")))
+ }
+ 
+-fn dep_infos(artifact: &Path) -> Vec<PathBuf> {
++pub(super) fn dep_infos(artifact: &Path) -> Vec<PathBuf> {
+     let (Some(folder), Some(stem)) = (artifact.parent(), artifact.file_stem()) else {
+         return Vec::new();
+     };
+diff --git a/src/tools/rust/settings.rs b/src/tools/rust/settings.rs
+index 839dc03d..d6e14311 100644
+--- a/src/tools/rust/settings.rs
++++ b/src/tools/rust/settings.rs
+@@ -1,6 +1,9 @@
+-use std::collections::BTreeSet;
++use std::collections::{BTreeMap, BTreeSet};
+ use std::path::{Path, PathBuf};
+ 
++use super::compiled::{dep_infos, sources};
++use super::{Event, Workspace};
++
+ pub(super) struct Config {
+     folder: PathBuf,
+     table: toml::Table,
+@@ -53,6 +56,50 @@ pub(super) fn target(configs: &[Config]) -> Option<String> {
+         .filter(|target| !target.is_empty() && target != "host-tuple")
+ }
+ 
++fn of_clippy(root: &Path, package: &Path) -> Option<PathBuf> {
++    let chosen = std::env::var_os("CLIPPY_CONF_DIR").map(PathBuf::from);
++    let start = chosen.map_or_else(|| package.to_path_buf(), |dir| root.join(dir));
++    super::canonical(&start)
++        .ancestors()
++        .flat_map(|dir| [".clippy.toml", "clippy.toml"].map(|name| dir.join(name)))
++        .find(|path| path.is_file())
++}
++
++pub(super) fn missed_by_clippy(workspace: &Workspace, stdout: &str) -> bool {
++    let chosen: BTreeMap<&str, PathBuf> = workspace
++        .packages
++        .iter()
++        .filter_map(|package| {
++            let folder = package.manifest_path.parent()?;
++            Some((
++                &*package.id,
++                super::canonical(&of_clippy(&workspace.root, folder)?),
++            ))
++        })
++        .collect();
++    if chosen.is_empty() {
++        return false;
++    }
++    let is_unread = |list: &Path, settings: &PathBuf| {
++        let list = rasp_write::own_text(list).unwrap_or_default();
++        let read: Vec<PathBuf> = sources(&list).collect();
++        let lists_settings = read.iter().any(|file| file.ends_with("Cargo.toml"));
++        let mut read = read.iter().map(|file| workspace.root.join(file));
++        lists_settings && !read.any(|file| super::canonical(&file) == *settings)
++    };
++    stdout
++        .lines()
++        .filter_map(|line| serde_json::from_str::<Event>(line).ok())
++        .filter(|event| event.reason == "compiler-artifact")
++        .any(|event| {
++            let Some(settings) = chosen.get(&*event.package_id) else {
++                return false;
++            };
++            let mut lists = event.filenames.iter().flat_map(|file| dep_infos(file));
++            lists.any(|list| is_unread(&list, settings))
++        })
++}
++
+ fn flags(value: Option<&toml::Value>) -> Vec<String> {
+     match value {
+         Some(toml::Value::String(flags)) => words(flags),
+diff --git a/src/watch/depends.rs b/src/watch/depends.rs
+index 020b0c71..53a0469b 100644
+--- a/src/watch/depends.rs
++++ b/src/watch/depends.rs
+@@ -24,12 +24,15 @@ const CONFIG_FORMATS: [&str; 9] = [
+ 
+ const SCRIPT_CONFIG_FORMATS: [&str; 7] = ["js", "cjs", "mjs", "ts", "cts", "mts", "json"];
+ 
+-const CROSS_FILE_SETTINGS: [&str; 5] = [
++const CROSS_FILE_SETTINGS: [&str; 8] = [
+     "import",
+     "typeAware",
+     "type-aware",
++    "type_aware",
+     "typeCheck",
++    "type_check",
+     "jsPlugins",
++    "js_plugins",
+ ];
+ 
+ const MOST_ROUNDS: usize = 8;
+@@ -1019,6 +1022,27 @@ mod tests {
+         assert_eq!(project.lint(&["p/a/a.ts"], &[]), ["p/a/a.ts", "p/b/b.ts"]);
+     }
+ 
++    #[test]
++    #[cfg(feature = "js")]
++    fn every_spelling_of_a_setting_that_reads_types_follows_the_modules() {
++        for (config, text) in [
++            (".oxlintrc.json", r#"{"options":{"typeAware":true}}"#),
++            (".oxlintrc.json", r#"{"options":{"typeCheck":true}}"#),
++            (".oxlintrc.json", r#"{"jsPlugins":["./own.js"]}"#),
++            ("rasp.toml", "[lint.javascript]\ntype_aware = true\n"),
++            ("rasp.toml", "[lint.javascript]\ntype_check = true\n"),
++            (
++                "rasp.toml",
++                "[lint.javascript]\njs_plugins = [\"./own.js\"]\n",
++            ),
++        ] {
++            let project = project(&[(config, text), ("a.ts", ""), ("b.ts", "")]);
++            assert_eq!(project.lint(&["a.ts"], &[]), ["a.ts", "b.ts"], "{text}");
++        }
++        let project = project(&[("rasp.toml", ""), ("a.ts", ""), ("b.ts", "")]);
++        assert_eq!(project.lint(&["a.ts"], &[]), [""; 0]);
++    }
++
+     #[test]
+     #[cfg(feature = "js")]
+     fn a_module_that_another_package_imports_by_its_path_is_followed() {
+diff --git a/src/workspaces/mod.rs b/src/workspaces/mod.rs
+index 5589022b..9f88453b 100644
+--- a/src/workspaces/mod.rs
++++ b/src/workspaces/mod.rs
+@@ -312,6 +312,22 @@ const GLOBAL_FILES: &[&str] = &[
+     ".rasp.toml",
+     "tsconfig.json",
+     "tsconfig.base.json",
++    ".mypy.ini",
++    "mypy.ini",
++    "pyrightconfig.json",
++    "setup.cfg",
++    "Pipfile.lock",
++    "poetry.lock",
++    "build.gradle",
++    "build.gradle.kts",
++    "gradle.properties",
++    "gradle/libs.versions.toml",
++    "pom.xml",
++    "settings.gradle",
++    "settings.gradle.kts",
++    "analysis_options.yaml",
++    "pubspec.lock",
++    "pubspec.yaml",
+     ".cargo/config.toml",
+     ".clang-format",
+     ".clang-tidy",
+diff --git a/tests/clang_tidy_commands.rs b/tests/clang_tidy_commands.rs
+index a8c1da73..bc92a6e3 100644
+--- a/tests/clang_tidy_commands.rs
++++ b/tests/clang_tidy_commands.rs
+@@ -632,6 +632,25 @@ fn a_file_with_many_errors_of_a_check_is_read_to_its_end() {
+     assert_eq!(places(&linted), [("many.c", 122)]);
+ }
+ 
++#[test]
++fn a_file_with_many_compile_errors_is_read_to_its_end() {
++    let text: String = (0..30)
++        .map(|at| format!("int f{at}(void) {{ return gone{at}; }}\n"))
++        .collect();
++    let (_dir, root) = project(&[("many.c", text.as_bytes()), ("listed.c", text.as_bytes())]);
++    write(&root, NAME, &[entry(&root, "listed.c", &[])]);
++    let linted = lint(&root, &["many.c", "listed.c"], None);
++    let errors = linted.errors();
++    for file in ["many.c", "listed.c"] {
++        let told: Vec<u64> = errors
++            .iter()
++            .filter(|(_, path, _)| path == file)
++            .map(|(_, _, line)| *line)
++            .collect();
++        assert_eq!(told, (1..=30).collect::<Vec<u64>>(), "{file}");
++    }
++}
++
+ #[test]
+ fn a_standard_in_compile_flags_txt_applies_to_its_language_only() {
+     let (_dir, root) = project(&[
+diff --git a/tests/go_unchecked.rs b/tests/go_unchecked.rs
+index 1cbe6357..5175e989 100644
+--- a/tests/go_unchecked.rs
++++ b/tests/go_unchecked.rs
+@@ -973,6 +973,134 @@ fn a_package_that_imports_one_with_a_type_error_is_named_and_partly_checked() {
+     assert_eq!(report.code, Some(1));
+ }
+ 
++#[test]
++fn a_type_error_beside_cgo_is_told_once() {
++    let Some(go) = official("RASP_PARITY_GO", "go") else {
++        return;
++    };
++    let report = Project::new(&[
++        ("go.mod", "module example.com/m\n\ngo 1.21\n"),
++        (
++            "a/a.go",
++            "package a\n\n// static int one(void) { return 1; }\nimport \"C\"\n\nvar A string = C.one()\n\nvar B int = \"\"\n",
++        ),
++        (
++            "b/b.go",
++            "package b\n\n// #include \"gone.h\"\nimport \"C\"\n\nvar A int = \"\"\n",
++        ),
++    ])
++    .lint(&[("RASP_GO", &go), ("CGO_ENABLED", Path::new("1"))]);
++    assert_eq!(
++        report.rules,
++        ["a/a.go:6 govet/compile", "a/a.go:8 govet/compile"]
++    );
++    assert_eq!(report.findings, 2, "none is told twice");
++    assert_eq!(
++        report.skipped,
++        ["b/b.go: waiting for a C library or compiler"]
++    );
++}
++
++#[cfg(unix)]
++#[test]
++fn the_compiler_is_asked_offline_and_only_about_broken_packages() {
++    use std::os::unix::fs::PermissionsExt as _;
++
++    let Some(go) = official("RASP_PARITY_GO", "go") else {
++        return;
++    };
++    let tools = empty();
++    let (log, asked) = (tools.path().join("log"), tools.path().join("go"));
++    let script = format!(
++        "#!/bin/sh\ncase \"$*\" in *-export*) echo \"$GOPROXY $GONOPROXY $GOTOOLCHAIN $*\" >> '{}';; esac\nexec '{}' \"$@\"\n",
++        log.display(),
++        go.display(),
++    );
++    std::fs::write(&asked, script).unwrap();
++    std::fs::set_permissions(&asked, std::fs::Permissions::from_mode(0o755)).unwrap();
++    let env: [(&str, &Path); 2] = [("RASP_GO", &asked), ("GOTOOLCHAIN", Path::new("auto"))];
++    let project = Project::new(&[
++        ("go.mod", "module example.com/m\n\ngo 1.21\n"),
++        ("a/a.go", "package a\n\nfunc A(x int) {\n\tx = x\n}\n"),
++        ("b/b.go", "package b\n"),
++        (
++            "e/e.go",
++            "package e\n\nimport _ \"embed\"\n\n//go:embed gone.txt\nvar E string\n",
++        ),
++    ]);
++    let report = project.lint(&env);
++    assert_eq!(report.rules, ["a/a.go:4 govet/assign"]);
++    assert!(!log.exists(), "no package is broken");
++    std::fs::write(project.root().join("b/b.go"), "package b\n\nvar B = gone\n").unwrap();
++    let report = project.lint(&env);
++    assert_eq!(
++        report.rules,
++        ["a/a.go:4 govet/assign", "b/b.go:3 govet/compile"]
++    );
++    assert_eq!(report.findings, 2);
++    assert_eq!(
++        std::fs::read_to_string(&log).unwrap(),
++        "off none local list -e -export -test -gcflags=-e -json=Error example.com/m/b\n"
++    );
++}
++
++#[test]
++fn every_type_error_is_told_and_not_only_the_first_of_each_package() {
++    let Some(go) = official("RASP_PARITY_GO", "go") else {
++        return;
++    };
++    let many = |package: &str| {
++        let wrong = (1..=12).map(|at| format!("var V{at} int = \"\"\n"));
++        format!("package {package}\n{}", wrong.collect::<String>())
++    };
++    let report = go_project(&[
++        ("go.mod", "module example.com/m\n\ngo 1.21\n".to_owned()),
++        ("imported/a.go", many("imported")),
++        (
++            "importer/a.go",
++            "package importer\n\nimport \"example.com/m/imported\"\n\nvar A = imported.V1\n"
++                .to_owned(),
++        ),
++        ("lone/a.go", many("lone")),
++        (
++            "other/a.go",
++            "package other\n\nfunc A[P any]() {}\n\nfunc B() int {\n\tA()\n}\n\nvar C = gone\n"
++                .to_owned(),
++        ),
++        ("tested/a.go", "package tested\n\nvar A int\n".to_owned()),
++        (
++            "tested/a_test.go",
++            "package tested\n\nvar B string = A\n\nfunc c() { unused := 1 }\n".to_owned(),
++        ),
++        (
++            "tested/b_test.go",
++            "package tested_test\n\nvar D = gone\n\nvar E = lost\n".to_owned(),
++        ),
++    ])
++    .lint(&[("RASP_GO", &go)]);
++    let mut expected: Vec<String> = ["imported", "lone"]
++        .iter()
++        .flat_map(|package| (2..=13).map(move |line| format!("{package}/a.go:{line}")))
++        .chain(
++            [
++                "other/a.go:6",
++                "other/a.go:7",
++                "other/a.go:9",
++                "tested/a_test.go:3",
++                "tested/a_test.go:5",
++                "tested/b_test.go:3",
++                "tested/b_test.go:5",
++            ]
++            .map(str::to_owned),
++        )
++        .map(|place| format!("{place} govet/compile"))
++        .collect();
++    expected.sort();
++    assert_eq!(report.rules, expected);
++    assert_eq!(report.findings, expected.len(), "none is told twice");
++    assert_eq!(report.code, Some(1));
++}
++
+ #[test]
+ fn a_test_file_that_does_not_parse_leaves_the_rest_of_its_package_vetted() {
+     let Some(go) = official("RASP_PARITY_GO", "go") else {
+diff --git a/tests/oxlint_incomplete.rs b/tests/oxlint_incomplete.rs
+index d0c92589..1d9be692 100644
+--- a/tests/oxlint_incomplete.rs
++++ b/tests/oxlint_incomplete.rs
+@@ -245,3 +245,27 @@ fn a_config_from_a_package_of_the_workspace_loads_before_an_install() {
+         assert_eq!(code, Some(1), "{import}");
+     }
+ }
++
++#[cfg(unix)]
++#[test]
++fn a_report_that_ends_in_the_middle_of_a_finding_is_not_clean() {
++    use std::os::unix::fs::PermissionsExt as _;
++    let (_dir, root) = project(&[
++        (".oxlintrc.json", TYPED),
++        ("index.ts", "export const tea = 1;\n"),
++        (
++            "node_modules/.bin/tsgolint",
++            "#!/bin/sh\ncat > /dev/null\nprintf '\\100\\000\\000\\000\\001{\"kind\": 0'\n",
++        ),
++    ]);
++    let program = root.join("node_modules/.bin/tsgolint");
++    std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
++    let (code, _, failed) = report(&root, &["index.ts"]);
++    assert!(
++        failed
++            .iter()
++            .any(|message| message.contains("stopped in the middle of its report")),
++        "{failed:?}"
++    );
++    assert_eq!(code, Some(2));
++}
+diff --git a/tests/pipeline_around.rs b/tests/pipeline_around.rs
+index 04179c19..5f4f04ae 100644
+--- a/tests/pipeline_around.rs
++++ b/tests/pipeline_around.rs
+@@ -222,3 +222,38 @@ fn a_step_in_a_folder_waits_for_no_pipe_beside_it() {
+         std::thread::sleep(std::time::Duration::from_millis(50));
+     }
+ }
++
++#[cfg(all(unix, feature = "js"))]
++#[test]
++fn a_lint_step_that_reads_types_sees_a_change_in_an_ignored_folder() {
++    use std::os::unix::fs::PermissionsExt as _;
++    let tool = "node_modules/.bin/tsgolint";
++    let project = project(&[
++        (
++            "rasp.toml",
++            "[lint.javascript]\ntype_aware = true\n\n[tasks.types]\nstep = \"lint\"\n",
++        ),
++        (".gitignore", "node_modules\n"),
++        ("a.ts", "export const cup = 1;\n"),
++        (
++            "node_modules/tea/index.d.ts",
++            "export const leaf: string;\n",
++        ),
++        (
++            tool,
++            "#!/bin/sh\ncat > /dev/null\n! grep -q number node_modules/tea/index.d.ts\n",
++        ),
++    ]);
++    let root = project.path();
++    let mode = std::fs::Permissions::from_mode(0o755);
++    std::fs::set_permissions(root.join(tool), mode).unwrap_or_else(|error| panic!("{error}"));
++    passes(root, "types", false);
++    write(
++        root,
++        "node_modules/tea/index.d.ts",
++        "export const leaf: number;\n",
++    );
++    let (code, shown) = run(root, "types");
++    assert_eq!(code, Some(1), "{shown}");
++    assert!(shown.contains("type-aware linter"), "{shown}");
++}
+diff --git a/tests/pipeline_inputs.rs b/tests/pipeline_inputs.rs
+index d26b91a0..81e2a600 100644
+--- a/tests/pipeline_inputs.rs
++++ b/tests/pipeline_inputs.rs
+@@ -280,6 +280,45 @@ fn a_config_above_the_project_is_part_of_the_key() {
+     });
+ }
+ 
++#[test]
++fn a_task_in_a_folder_runs_again_when_a_config_above_it_changes() {
++    for (run, more) in [
++        ("true mypy .", "cache = true\n"),
++        ("true mypy .", "inputs = [\"*.py\"]\n"),
++    ] {
++        let dir = repo();
++        let root = dir.path();
++        write(root, "api/tea/app.py", "x = 1\n");
++        write(
++            root,
++            "rasp.toml",
++            &format!("[tasks.types]\nrun = \"{run}\"\ncwd = \"api/tea\"\n{more}"),
++        );
++        for name in [
++            "mypy.ini",
++            "pyproject.toml",
++            "api/setup.cfg",
++            "pyrightconfig.json",
++            "tsconfig.base.json",
++            "gradle.properties",
++        ] {
++            for text in ["{}", "{ }"] {
++                write(root, name, text);
++                let said = self::run(root, &["run", "types"]);
++                assert!(!is_cached(&said, "types"), "{name}: {said}");
++                let said = self::run(root, &["run", "types"]);
++                assert!(is_cached(&said, "types"), "{name}: {said}");
++            }
++            std::fs::remove_file(root.join(name)).unwrap();
++        }
++        drop(self::run(root, &["run", "types"]));
++        write(root, "README.md", "Tea\n");
++        write(root, "web/app.js", "export const a = 1;\n");
++        let said = self::run(root, &["run", "types"]);
++        assert!(is_cached(&said, "types"), "{said}");
++    }
++}
++
+ fn workspace(config: &str) -> tempfile::TempDir {
+     let dir = repo();
+     let root = dir.path();
+@@ -649,6 +688,72 @@ fn a_task_runs_again_when_a_variable_that_its_files_read_changes() {
+     }
+ }
+ 
++#[test]
++fn a_task_runs_again_when_a_file_that_the_pyright_config_extends_changes() {
++    let dir = repo();
++    let root = dir.path();
++    write(root, "api/app.py", "x = 1\n");
++    write(
++        root,
++        "api/pyrightconfig.json",
++        "{\"extends\": \"../settings/strict.json\"}\n",
++    );
++    write(
++        root,
++        "settings/strict.json",
++        "{\"extends\": \"all.json\"}\n",
++    );
++    write(
++        root,
++        "rasp.toml",
++        "[tasks.types]\nrun = \"true pyright\"\ncwd = \"api\"\ncache = true\n",
++    );
++    for (name, text) in [
++        ("settings/all.json", "{\"strict\": [\"api\"]}\n"),
++        ("settings/all.json", "{\"strict\": []}\n"),
++        ("settings/strict.json", "{}\n"),
++    ] {
++        write(root, name, text);
++        for expected in [false, true] {
++            let said = run(root, &["run", "types"]);
++            assert_eq!(is_cached(&said, "types"), expected, "{name}: {said}");
++        }
++    }
++}
++
++#[test]
++fn a_task_runs_again_when_a_variable_that_a_compiler_reads_changes() {
++    let dir = repo();
++    let root = dir.path();
++    write(root, "src/Tea.java", "class Tea {}\n");
++    write(
++        root,
++        "rasp.toml",
++        "[tasks.types]\nrun = \"true javac src/Tea.java\"\ncache = true\n",
++    );
++    let args = ["run", "types"];
++    for name in [
++        "CLASSPATH",
++        "GRADLE_USER_HOME",
++        "JAVA_OPTS",
++        "JDK_JAVAC_OPTIONS",
++        "MAVEN_ARGS",
++        "MYPYPATH",
++        "ORG_GRADLE_PROJECT_tea",
++        "PYRIGHT_PYTHON_FORCE_VERSION",
++        "SDKROOT",
++        "_JAVA_OPTIONS",
++    ] {
++        for value in ["green", "black"] {
++            let env = [(name, value)];
++            let said = run_env(root, &args, &env);
++            assert!(!is_cached(&said, "types"), "{name}: {said}");
++            let said = run_env(root, &args, &env);
++            assert!(is_cached(&said, "types"), "{name}: {said}");
++        }
++    }
++}
++
+ #[test]
+ fn a_dependent_task_runs_again_when_a_variable_changes_what_it_needs() {
+     let dir = repo();
+@@ -737,6 +842,146 @@ fn a_task_runs_again_with_another_version_of_an_installed_package() {
+     assert!(!is_cached(&run_env(dir.path(), &args, &env), "unit"));
+ }
+ 
++fn installed(environment: &Path, version: &str) {
++    let packages = environment.join("lib/python3.12/site-packages");
++    drop(std::fs::remove_dir_all(&packages));
++    write(environment, "pyvenv.cfg", "version = 3.12.1\n");
++    let about = format!("tea-{version}.dist-info/METADATA");
++    write(&packages, &about, "Name: tea\n");
++}
++
++#[test]
++fn a_task_runs_again_with_another_package_in_an_environment_that_is_not_on_the_path() {
++    for (environment, tasks) in [
++        (
++            ".venv",
++            &[
++                ("true .venv/bin/mypy .", "inputs = [\"go.mod\"]"),
++                ("true .venv/bin/python -m mypy .", "cache = true"),
++                ("true . .venv/bin/activate", "inputs = [\"go.mod\"]"),
++                ("true uv run mypy .", "inputs = [\"go.mod\"]"),
++                ("true pyright", "inputs = [\"go.mod\"]"),
++                ("true make check", "inputs = [\"src/**\"]"),
++                ("true mypy .", "cwd = \"src\"\ncache = true"),
++            ][..],
++        ),
++        ("env", &[("true mypy .", "inputs = [\"go.mod\"]")]),
++        (
++            "src/.venv",
++            &[("true cd src && true mypy .", "cache = true")],
++        ),
++        ("api/.venv", &[("true make check", "cache = true")]),
++        (
++            "tools/venv",
++            &[(
++                "true check",
++                "env = { TOOLS = \"tools/venv/bin\" }\ninputs = [\"go.mod\"]",
++            )],
++        ),
++    ] {
++        let dir = repo();
++        let root = dir.path();
++        write(root, ".gitignore", ".venv/\nvenv/\nenv/\n");
++        write(root, "go.mod", "module tea\n");
++        write(root, "src/app.py", "x = 1\n");
++        write(root, "api/pyproject.toml", "[project]\n");
++        let names: Vec<String> = (0..tasks.len()).map(|at| format!("types{at}")).collect();
++        let each = tasks.iter().zip(&names);
++        let mut config: Vec<String> = each
++            .map(|((run, more), name)| format!("[tasks.{name}]\nrun = \"{run}\"\n{more}\n"))
++            .collect();
++        config.push(format!("[pipelines.all]\ntasks = {names:?}\n"));
++        write(root, "rasp.toml", &config.join("\n"));
++        let environment = root.join(environment);
++        installed(&environment, "1.0");
++        let counts = |change: &dyn Fn()| {
++            change();
++            for expected in [false, true] {
++                let said = run(root, &["run", "all"]);
++                for (name, (run, _)) in names.iter().zip(tasks) {
++                    assert_eq!(is_cached(&said, name), expected, "{run}: {said}");
++                }
++            }
++        };
++        counts(&|| ());
++        counts(&|| installed(&environment, "2.0"));
++        counts(&|| write(&environment, "pyvenv.cfg", "version = 3.12.2\n"));
++        counts(&|| std::fs::remove_dir_all(&environment).unwrap());
++    }
++}
++
++#[test]
++fn the_environment_that_a_variable_chooses_for_uv_counts() {
++    let dir = repo();
++    let root = dir.path();
++    let environment = tempfile::tempdir().unwrap();
++    write(root, "app.py", "x = 1\n");
++    write(
++        root,
++        "rasp.toml",
++        "[tasks.types]\nrun = \"true uv run mypy .\"\ncache = true\n",
++    );
++    let chosen = environment.path().to_str().unwrap();
++    for version in ["1.0", "2.0"] {
++        installed(environment.path(), version);
++        for expected in [false, true] {
++            let env = [("UV_PROJECT_ENVIRONMENT", chosen)];
++            let said = run_env(root, &["run", "types"], &env);
++            assert_eq!(is_cached(&said, "types"), expected, "{version}: {said}");
++        }
++    }
++}
++
++#[test]
++fn an_environment_changes_nothing_for_a_task_without_python() {
++    let dir = repo();
++    let root = dir.path();
++    write(root, ".gitignore", ".venv/\n");
++    write(root, "a.js", "export const a = 1;\n");
++    write(
++        root,
++        "rasp.toml",
++        "[tasks.unit]\nrun = \"true a.js\"\ninputs = [\"a.js\"]\n",
++    );
++    installed(&root.join(".venv"), "1.0");
++    let args = ["run", "unit"];
++    assert!(!is_cached(&run(root, &args), "unit"));
++    installed(&root.join(".venv"), "2.0");
++    assert!(is_cached(&run(root, &args), "unit"));
++}
++
++#[test]
++fn a_package_that_was_built_again_with_the_same_version_counts() {
++    let dir = repo();
++    let root = dir.path();
++    write(root, ".gitignore", ".venv/\n");
++    write(
++        root,
++        "rasp.toml",
++        "[tasks.types]\nrun = \"true mypy\"\ncache = true\n",
++    );
++    let environment = root.join(".venv");
++    installed(&environment, "1.0");
++    let about = environment.join("lib/python3.12/site-packages/tea-1.0.dist-info");
++    let record = |code: &str, link: &str| {
++        write(
++            &about,
++            "RECORD",
++            &format!(
++                "tea.pth,sha256={link},1\ntea/a.py,sha256={code},1\ntea-1.0.dist-info/METADATA,sha256={link},1\n"
++            ),
++        );
++    };
++    write(&about, "direct_url.json", "{\"url\": \"file:///tea\"}\n");
++    record("one", "here");
++    let args = ["run", "types"];
++    assert!(!is_cached(&run(root, &args), "types"));
++    record("one", "there");
++    assert!(is_cached(&run(root, &args), "types"));
++    record("two", "there");
++    assert!(!is_cached(&run(root, &args), "types"));
++}
++
+ #[cfg(unix)]
+ fn copied(from: &Path, to: &Path, name: &str) {
+     std::fs::create_dir_all(to).unwrap();
+@@ -837,6 +1082,47 @@ fn a_tool_whose_start_file_stays_the_same_counts_with_its_version() {
+     assert!(!is_cached(&with(), "unit"));
+ }
+ 
++#[cfg(unix)]
++#[test]
++fn a_type_checker_counts_with_its_version_and_its_settings_at_home() {
++    for (run, program_name, changed) in [
++        ("true make check", "mypy", "bin/mypy"),
++        ("true make check", "pyright", "bin/pyright"),
++        ("true make check", "kotlinc", "build.txt"),
++        ("true kotlinc src", "kotlinc", "build.txt"),
++        ("true mypy .", "mypy", ".mypy.ini"),
++        ("true mypy .", "mypy", ".config/mypy/config"),
++        ("true ./gradlew check", "java", ".gradle/gradle.properties"),
++        ("true mvn compile", "mvn", ".m2/settings.xml"),
++    ] {
++        let dir = repo();
++        let root = dir.path();
++        let home = tempfile::tempdir().unwrap();
++        program(
++            &home.path().join("bin"),
++            program_name,
++            "#!/bin/sh\necho 1\n",
++        );
++        write(root, "Makefile", &format!("check:\n\t{program_name} src\n"));
++        write(
++            root,
++            "rasp.toml",
++            &format!("[tasks.types]\nrun = \"{run}\"\ninputs = [\"Makefile\"]\n"),
++        );
++        let path = with_first_on_path(&home.path().join("bin"));
++        let env = [
++            ("PATH", path.as_str()),
++            ("HOME", home.path().to_str().unwrap()),
++        ];
++        let with = || run_env(root, &["run", "types"], &env);
++        assert!(!is_cached(&with(), "types"), "{run} {changed}");
++        assert!(is_cached(&with(), "types"), "{run} {changed}");
++        write(home.path(), changed, "#!/bin/sh\necho 2\n");
++        let said = with();
++        assert!(!is_cached(&said, "types"), "{run} {changed}: {said}");
++    }
++}
++
+ #[cfg(unix)]
+ #[test]
+ fn a_variable_of_one_run_counts_as_set_unless_the_task_names_it() {
+@@ -1274,3 +1560,167 @@ fn a_script_without_an_extension_counts_the_programs_of_its_language() {
+     assert!(is_cached(&with(&one), "tidy"));
+     assert!(!is_cached(&with(&other), "tidy"));
+ }
++
++fn with_node(config: &str) -> (tempfile::TempDir, impl Fn(&str) -> bool + use<>) {
++    let dir = repo();
++    let root = dir.path().to_path_buf();
++    write(&root, ".gitignore", "node_modules\ntools\n");
++    write(&root, "src/a.ts", "export const a = 1;\n");
++    write(&root, "rasp.toml", config);
++    saying(&root.join("tools"), "node", "checked");
++    let path = path_with(&root.join("tools"));
++    let cached = move |id: &str| {
++        let task = id.split('#').next().unwrap();
++        let said = run_env(&root, &["run", task], &[("PATH", path.as_str())]);
++        assert!(said.contains("0 failed"), "{said}");
++        is_cached(&said, id) || line_for(&said, id).ends_with("up to date")
++    };
++    (dir, cached)
++}
++
++const INSTALLED: [(&str, &str, &str, &str); 4] = [
++    (
++        "package-lock.json",
++        "{\"packages\": {\"\": {\"name\": \"shop\"}, \"node_modules/tea\": {\"version\": \"VERSION\"}, \"node_modules/for-another-system\": {\"version\": \"1.0.0\", \"optional\": true}}}",
++        "node_modules/.package-lock.json",
++        "{\"packages\": {\"node_modules/tea\": {\"version\": \"VERSION\"}}}",
++    ),
++    (
++        "pnpm-lock.yaml",
++        "packages:\n  tea@VERSION: {}\n",
++        "node_modules/.pnpm/lock.yaml",
++        "packages:\n  tea@VERSION: {}\n",
++    ),
++    (
++        "yarn.lock",
++        "tea@*:\n  version \"VERSION\"\n  resolved \"https://example.com/tea-VERSION.tgz\"\n",
++        "node_modules/.yarn-integrity",
++        "{\"lockfileEntries\": {\"tea@*\": \"https://example.com/tea-VERSION.tgz\"}}",
++    ),
++    (
++        "yarn.lock",
++        "\"tea@npm:*\":\n  version: VERSION\n  resolution: \"tea@npm:VERSION\"\n\n\"far@npm:*\":\n  version: 1.0.0\n  resolution: \"far@npm:1.0.0\"\n  conditions: os=far\n",
++        "node_modules/.yarn-state.yml",
++        "\"tea@virtual:0123456789abcdef#npm:VERSION\":\n  locations:\n    - \"node_modules/tea\"\n",
++    ),
++];
++
++#[test]
++fn a_task_that_starts_node_runs_again_when_other_packages_are_installed() {
++    for inputs in ["cache = true", "inputs = [\"src/**\"]"] {
++        for (lock, locked, state, installed) in INSTALLED {
++            let config = format!("[tasks.types]\nrun = \"node types.js\"\n{inputs}\n");
++            let (dir, cached) = with_node(&config);
++            let root = dir.path();
++            let set = |path: &str, text: &str, version: &str| {
++                write(root, path, &text.replace("VERSION", version));
++            };
++            set(lock, locked, "1.0.0");
++            set(state, installed, "1.0.0");
++            assert!(!cached("types"), "{state}");
++            assert!(cached("types"), "{state}");
++
++            set(lock, locked, "2.0.0");
++            assert!(!cached("types"), "{state}: pulled and not installed");
++            set(state, installed, "2.0.0");
++            assert!(!cached("types"), "{state}: installed after a run");
++            assert!(cached("types"), "{state}");
++
++            std::fs::remove_dir_all(root.join("node_modules")).unwrap();
++            assert!(cached("types"), "{state}: a fresh checkout");
++
++            set(state, installed, "3.0.0");
++            assert!(!cached("types"), "{state}: not what the lockfile says");
++        }
++    }
++}
++
++#[test]
++fn a_task_without_a_lockfile_runs_again_when_other_packages_are_installed() {
++    let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
++    let (_, _, state, installed) = INSTALLED[0];
++    write(dir.path(), state, &installed.replace("VERSION", "1.0.0"));
++    assert!(!cached("types"));
++    assert!(cached("types"));
++    write(dir.path(), state, &installed.replace("VERSION", "2.0.0"));
++    assert!(!cached("types"));
++}
++
++#[test]
++fn a_task_that_installs_packages_is_cached_after_its_first_run() {
++    for task in [
++        "setup = true\ncreates = [\"node_modules\"]\ninputs = [\"package-lock.json\"]",
++        "outputs = [\"node_modules/**\"]\ninputs = [\"package-lock.json\"]",
++    ] {
++        let (dir, cached) = with_node(&format!("[tasks.install]\nrun = \"node in.js\"\n{task}\n"));
++        let (lock, locked, state, installed) = INSTALLED[0];
++        write(dir.path(), lock, &locked.replace("VERSION", "2.0.0"));
++        write(dir.path(), state, &installed.replace("VERSION", "1.0.0"));
++        assert!(!cached("install"), "{task}");
++        write(dir.path(), state, &installed.replace("VERSION", "3.0.0"));
++        assert!(cached("install"), "{task}");
++    }
++}
++
++#[test]
++fn a_task_that_starts_node_runs_again_when_a_tsconfig_that_its_own_reads_changes() {
++    for (task, id) in [
++        ("workspaces = true\ncache = true", "types#web"),
++        ("workspaces = true\ninputs = [\"src/**\"]", "types#web"),
++        ("cwd = \"apps/web\"\ncache = true", "types"),
++        ("cwd = \"apps/web\"\ninputs = [\"src/**\"]", "types"),
++    ] {
++        let (dir, cached) = with_node(&format!("[tasks.types]\nrun = \"node types.js\"\n{task}\n"));
++        let root = dir.path();
++        let is_seen = |path: &str, text: &str| {
++            write(root, path, text);
++            let first = cached(id);
++            assert!(cached(id), "{task}: {path}");
++            !first
++        };
++        write(
++            root,
++            "package.json",
++            "{\"name\": \"shop\", \"private\": true, \"workspaces\": [\"apps/*\"]}",
++        );
++        write(root, "apps/web/package.json", "{\"name\": \"web\"}");
++        write(root, "apps/web/src/a.ts", "export const a = 1;\n");
++        write(root, "settings/strict.json", "{\"compilerOptions\": {}}");
++        write(
++            root,
++            "tsconfig.options.json",
++            "{\n  // shared\n  \"extends\": [\"./settings/strict\"],\n}\n",
++        );
++        write(root, "libs/tea/src/tea.ts", "export const tea = 1;\n");
++        assert!(is_seen(
++            "apps/web/tsconfig.json",
++            "{\"extends\": \"../../tsconfig.options.json\", \"references\": [{\"path\": \"../../libs/tea\"}]}",
++        ));
++        assert!(
++            is_seen(
++                "settings/strict.json",
++                "{\"compilerOptions\": {\"strict\": true}}"
++            ),
++            "{task}"
++        );
++        assert!(
++            is_seen(
++                "tsconfig.options.json",
++                "{\"extends\": \"./settings/strict.json\", \"compilerOptions\": {\"noEmit\": true}}"
++            ),
++            "{task}"
++        );
++        assert!(
++            is_seen("libs/tea/tsconfig.json", "{\"include\": [\"src\"]}"),
++            "{task}"
++        );
++        assert!(
++            is_seen("libs/tea/src/tea.ts", "export const tea = \"2\";\n"),
++            "{task}"
++        );
++        assert!(
++            !is_seen("libs/pot/src/pot.ts", "export const pot = 1;\n"),
++            "{task}"
++        );
++    }
++}
+diff --git a/tests/rust_unchecked.rs b/tests/rust_unchecked.rs
+index bc2b004d..8eabcb1b 100644
+--- a/tests/rust_unchecked.rs
++++ b/tests/rust_unchecked.rs
+@@ -396,6 +396,195 @@ fn a_crate_nobody_asked_about_does_not_stop_the_others() {
+     assert!(report.failed.is_empty(), "{:?}", report.failed);
+ }
+ 
++const ONE: &str = "pub fn one() -> u8 {\n    1\n}\n";
++const WIDE: &str = "pub fn one() -> u16 {\n    1\n}\n";
++
++fn a_crate_and_its_users() -> Project {
++    let user = |name: &str, section: &str, uses: &str| {
++        let uses = format!("{section}\n{uses} = {{ path = \"../{uses}\" }}\n");
++        package(name, &uses)
++    };
++    let members = "members = [\"a\", \"b\", \"c\", \"d\", \"e\"]";
++    Project::of(&[
++        (
++            "Cargo.toml",
++            format!("[workspace]\nresolver = \"2\"\n{members}\n"),
++        ),
++        ("a/Cargo.toml", package("a", "")),
++        ("a/src/lib.rs", ONE.to_owned()),
++        ("b/Cargo.toml", user("b", "[dependencies]", "a")),
++        ("b/src/lib.rs", "pub use a::one;\n".to_owned()),
++        ("c/Cargo.toml", user("c", "[dependencies]", "b")),
++        (
++            "c/src/lib.rs",
++            "pub fn c() -> u8 {\n    b::one()\n}\n".to_owned(),
++        ),
++        ("d/Cargo.toml", user("d", "[dev-dependencies]", "a")),
++        ("d/src/lib.rs", ONE.to_owned()),
++        (
++            "d/tests/t.rs",
++            "#[test]\nfn t() {\n    let _: u8 = a::one();\n}\n".to_owned(),
++        ),
++        ("e/Cargo.toml", package("e", "")),
++        ("e/src/lib.rs", ONE.to_owned()),
++    ])
++}
++
++fn git(project: &Project, args: &[&str]) {
++    let output = Command::new("git")
++        .args(["-c", "user.name=a", "-c", "user.email=a@example.com"])
++        .args(args)
++        .current_dir(project.root())
++        .output()
++        .unwrap();
++    assert!(output.status.success(), "{args:?}: {output:?}");
++}
++
++#[test]
++fn a_change_that_breaks_the_crates_that_use_it_is_reported_in_them() {
++    let project = a_crate_and_its_users();
++    git(&project, &["add", "."]);
++    git(&project, &["commit", "-qm", "all"]);
++    let clean = project.lint_paths(&["a"], &[]);
++    assert_eq!(clean.code, Some(0), "{:?} {}", clean.rules, clean.stderr);
++    std::fs::write(project.root().join("a/src/lib.rs"), WIDE).unwrap();
++    git(&project, &["add", "."]);
++    for args in [["a"], ["a/src/lib.rs"], ["--changed"], ["--staged"], ["."]] {
++        let report = project.lint_paths(&args, &[]);
++        assert_eq!(
++            report.rules,
++            ["c/src/lib.rs:2 rustc/E0308", "d/tests/t.rs:3 rustc/E0308",],
++            "{args:?}"
++        );
++        assert_eq!(report.findings, 2, "{args:?}");
++        assert!(report.failed.is_empty(), "{args:?}: {:?}", report.failed);
++        assert!(
++            !report.stderr.contains("also stopped at"),
++            "{}",
++            report.stderr
++        );
++        assert_eq!(report.code, Some(1), "{args:?}");
++    }
++    let other = project.lint_paths(&["e"], &[]);
++    assert!(other.rules.is_empty(), "{:?}", other.rules);
++    assert_eq!(other.code, Some(0), "{:?}", other.failed);
++    assert!(
++        other
++            .stderr
++            .contains("clippy also stopped at c/src/lib.rs:2:5"),
++        "{}",
++        other.stderr
++    );
++    std::fs::write(project.root().join("a/src/lib.rs"), ONE).unwrap();
++    let repaired = project.lint_paths(&["a"], &[]);
++    assert_eq!(repaired.code, Some(0), "{:?}", repaired.rules);
++}
++
++#[test]
++fn a_broken_user_of_a_crate_is_no_finding_where_it_is_excluded_or_only_denied() {
++    for (name, text) in [
++        ("rasp.toml", "[files]\nexclude = [\"c/**\", \"d/**\"]\n"),
++        (".raspignore", "c/\nd/\n"),
++    ] {
++        let project = a_crate_and_its_users();
++        std::fs::write(project.root().join("a/src/lib.rs"), WIDE).unwrap();
++        std::fs::write(project.root().join(name), text).unwrap();
++        let report = project.lint_paths(&["a"], &[]);
++        assert!(report.rules.is_empty(), "{name}: {:?}", report.rules);
++        assert!(report.failed.is_empty(), "{name}: {:?}", report.failed);
++        assert_eq!(report.code, Some(0), "{name}");
++        assert!(
++            report
++                .stderr
++                .contains("clippy also stopped at c/src/lib.rs:2:5"),
++            "{name}: {}",
++            report.stderr
++        );
++    }
++    let project = a_crate_and_its_users();
++    std::fs::write(
++        project.root().join("c/src/lib.rs"),
++        "#![deny(warnings)]\npub fn c() -> u8 {\n    return b::one();\n}\n",
++    )
++    .unwrap();
++    let report = project.lint_paths(&["a"], &[]);
++    assert!(report.rules.is_empty(), "{:?}", report.rules);
++    assert_eq!(report.code, Some(0), "{:?}", report.failed);
++    assert!(
++        report
++            .stderr
++            .contains("clippy also stopped at c/src/lib.rs:3:5")
++    );
++}
++
++#[test]
++fn a_user_of_a_crate_that_breaks_in_generated_code_is_named() {
++    let project = a_crate_and_its_users();
++    let write = |name: &str, text: &str| {
++        std::fs::write(project.root().join(name), text).unwrap();
++    };
++    write("a/src/lib.rs", WIDE);
++    write(
++        "c/build.rs",
++        "fn main() {\n    let out = std::env::var(\"OUT_DIR\").unwrap();\n    std::fs::write(out + \"/made.rs\", \"pub fn c() -> u8 { b::one() }\").unwrap();\n}\n",
++    );
++    write(
++        "c/src/lib.rs",
++        "include!(concat!(env!(\"OUT_DIR\"), \"/made.rs\"));\n",
++    );
++    let report = project.lint_paths(&["a"], &[]);
++    assert_eq!(report.unchecked(), ["c"], "{:?}", report.failed);
++    assert_eq!(report.rules, ["d/tests/t.rs:3 rustc/E0308"]);
++    assert_eq!(report.code, Some(2));
++}
++
++#[test]
++fn only_a_target_that_names_the_changed_crate_counts_as_its_user() {
++    let broken = |name: &str| {
++        format!("#[test]\nfn t() {{\n    let _: u8 = {name};\n}}\nconst A: u8 = \"\";\n")
++    };
++    let rest = "[lib]\nname = \"core_b\"\n[dependencies]\nfar-a = { path = \"../a\" }\n";
++    let project = Project::of(&[
++        (
++            "Cargo.toml",
++            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n".to_owned(),
++        ),
++        ("a/Cargo.toml", package("far-a", "")),
++        ("a/src/lib.rs", WIDE.to_owned()),
++        ("b/Cargo.toml", package("b", rest)),
++        ("b/src/lib.rs", "pub use far_a::one;\n".to_owned()),
++        ("b/tests/direct.rs", broken("far_a::one()")),
++        ("b/tests/other.rs", broken("2")),
++        ("b/tests/through.rs", broken("core_b::one()")),
++    ]);
++    let report = project.lint_paths(&["a"], &[]);
++    assert_eq!(
++        report.rules,
++        [
++            "b/tests/direct.rs:3 rustc/E0308",
++            "b/tests/direct.rs:5 rustc/E0308",
++            "b/tests/through.rs:3 rustc/E0308",
++            "b/tests/through.rs:5 rustc/E0308",
++        ]
++    );
++    assert!(report.failed.is_empty(), "{:?}", report.failed);
++    assert_eq!(report.code, Some(1));
++    for name in ["direct", "through"] {
++        let path = format!("b/tests/{name}.rs");
++        std::fs::write(project.root().join(path), "").unwrap();
++    }
++    let report = project.lint_paths(&["a"], &[]);
++    assert!(report.rules.is_empty(), "{:?}", report.rules);
++    assert_eq!(report.code, Some(0), "{:?}", report.failed);
++    assert!(
++        report
++            .stderr
++            .contains("clippy also stopped at b/tests/other.rs:5:15"),
++        "{}",
++        report.stderr
++    );
++}
++
+ #[test]
+ fn a_rust_file_that_another_crate_reads_is_not_called_unchecked() {
+     let returns = "pub fn f() -> u8 {\n    return 1;\n}\n".to_owned();
+@@ -2451,3 +2640,81 @@ fn a_fix_is_taken_back_when_clippy_stops_checking_its_crate() {
+     );
+     assert_ne!(report.code, Some(0), "{}", report.stderr);
+ }
++
++fn sums_of(project: &Project) -> Vec<String> {
++    let report = project.lint_paths(&["."], &[]);
++    assert!(report.failed.is_empty(), "{:?}", report.failed);
++    report.rules
++}
++
++#[test]
++fn clippy_settings_that_come_after_the_first_run_are_read() {
++    let sum = "pub fn sum(a: u8, b: u8, c: u8) -> u8 {\n    a + b + c\n}\n";
++    let project = Project::of(&[
++        (
++            "Cargo.toml",
++            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n".to_owned(),
++        ),
++        ("a/Cargo.toml", package("a", "")),
++        ("a/build.rs", "fn main() {}\n".to_owned()),
++        ("a/src/lib.rs", sum.to_owned()),
++        ("b/Cargo.toml", package("b", "")),
++        ("b/src/lib.rs", sum.to_owned()),
++    ]);
++    let write = |name: &str, most: u8| {
++        let text = format!("too-many-arguments-threshold = {most}\n");
++        std::fs::write(project.root().join(name), text).unwrap();
++    };
++    let remove = |name: &str| std::fs::remove_file(project.root().join(name)).unwrap();
++    let in_a = "a/src/lib.rs:1 clippy/too_many_arguments";
++    let in_b = "b/src/lib.rs:1 clippy/too_many_arguments";
++    assert!(sums_of(&project).is_empty());
++    write("clippy.toml", 2);
++    assert_eq!(sums_of(&project), [in_a, in_b]);
++    assert_eq!(sums_of(&project), [in_a, in_b]);
++    write("a/.clippy.toml", 5);
++    assert_eq!(sums_of(&project), [in_b]);
++    write("clippy.toml", 4);
++    assert!(sums_of(&project).is_empty());
++    remove("a/.clippy.toml");
++    write("clippy.toml", 2);
++    assert_eq!(sums_of(&project), [in_a, in_b]);
++    remove("clippy.toml");
++    assert!(sums_of(&project).is_empty());
++    std::fs::write(project.root().join(".clippy.toml"), "no-such-setting = 1\n").unwrap();
++    let broken = project.lint_paths(&["."], &[]);
++    assert_eq!(broken.rules, [".clippy.toml:1 rustc/rustc"]);
++    assert_eq!(broken.code, Some(2), "{:?}", broken.failed);
++}
++
++#[cfg(unix)]
++#[test]
++fn clippy_runs_once_when_its_settings_are_known() {
++    use std::os::unix::fs::PermissionsExt as _;
++
++    let project = Project::of(&[
++        ("Cargo.toml", package("a", "")),
++        ("build.rs", "fn main() {}\n".to_owned()),
++        (
++            "clippy.toml",
++            "too-many-arguments-threshold = 2\n".to_owned(),
++        ),
++        ("src/lib.rs", "pub fn f() {}\n".to_owned()),
++        ("src/main.rs", "fn main() {}\n".to_owned()),
++        ("tests/t.rs", "#[test]\nfn t() {}\n".to_owned()),
++    ]);
++    let log = project.dir.path().join("log");
++    let cargo = project.dir.path().join("cargo");
++    let text = format!(
++        "#!/bin/sh\necho \"$1\" >> '{}'\nexec cargo \"$@\"\n",
++        log.display()
++    );
++    std::fs::write(&cargo, text).unwrap();
++    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
++    for _ in 0..2 {
++        let report = project.lint(&[("RASP_CARGO", &cargo)]);
++        assert_eq!(report.code, Some(0), "{:?} {}", report.rules, report.stderr);
++    }
++    let log = std::fs::read_to_string(log).unwrap();
++    assert_eq!(log.matches("clippy").count(), 2, "{log}");
++}
+diff --git a/tests/workspaces.rs b/tests/workspaces.rs
+index c6131c84..8a088690 100644
+--- a/tests/workspaces.rs
++++ b/tests/workspaces.rs
+@@ -852,3 +852,27 @@ fn a_version_after_npm_is_not_a_name() {
+     let users = names(&package(&found, "@tea/lib")["dependents"]);
+     assert_eq!(users, ["web0", "web1", "web2", "web3"], "{found}");
+ }
++
++#[test]
++fn a_config_at_the_root_that_every_type_checker_run_reads_affects_every_package() {
++    let dir = pnpm_repo();
++    let root = dir.path();
++    commit_all(root);
++    for name in [
++        "mypy.ini",
++        "pyrightconfig.json",
++        "gradle/libs.versions.toml",
++        "pom.xml",
++        "analysis_options.yaml",
++    ] {
++        write(root, name, "\n");
++        let affected: Value =
++            serde_json::from_str(&ok(root, &["workspaces", "--json", "--affected"])).unwrap();
++        assert_eq!(affected["affected"]["all"], true, "{name}: {affected}");
++        std::fs::remove_file(root.join(name)).unwrap();
++    }
++    write(root, "apps/web/mypy.ini", "\n");
++    let affected: Value =
++        serde_json::from_str(&ok(root, &["workspaces", "--json", "--affected"])).unwrap();
++    assert_eq!(affected["affected"]["all"], false, "{affected}");
++}
