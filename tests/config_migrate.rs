@@ -835,6 +835,16 @@ fn every_kind_of_config_below_the_top_folder_is_named() {
         "knip.ts",
         "oxlint.config.ts",
         ".depcheckrc",
+        ".yamllint",
+        ".yamllint.yaml",
+        ".yamllint.yml",
+        ".markdownlint.jsonc",
+        ".markdownlint.json",
+        ".markdownlint.yaml",
+        ".markdownlint.yml",
+        ".markdownlintrc",
+        ".markdownlint-cli2.jsonc",
+        ".markdownlint-cli2.yaml",
     ]
     .map(|name| (name, "{}\n"))
     .into_iter()

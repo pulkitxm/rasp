@@ -56,6 +56,16 @@ const OTHERS: &[&str] = &[
     ".depcheckrc.json",
     ".depcheckrc.yaml",
     ".depcheckrc.yml",
+    ".yamllint",
+    ".yamllint.yaml",
+    ".yamllint.yml",
+    ".markdownlint.jsonc",
+    ".markdownlint.json",
+    ".markdownlint.yaml",
+    ".markdownlint.yml",
+    ".markdownlintrc",
+    ".markdownlint-cli2.jsonc",
+    ".markdownlint-cli2.yaml",
 ];
 const IN_A_PACKAGE: [&str; 4] = ["eslintConfig", "prettier", "knip", "depcheck"];
 
