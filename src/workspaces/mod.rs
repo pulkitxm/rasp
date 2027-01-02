@@ -55,7 +55,9 @@ impl Workspace {
     pub(crate) fn load(start: &Path) -> Result<Self> {
         let root = detect::find_root(start)?;
         let found = detect::scan(&root)?;
-        Ok(Self::build(root, found))
+        let mut workspace = Self::build(root, found);
+        workspace.add_folders_behind_links();
+        Ok(workspace)
     }
 
     fn build(root: PathBuf, found: Found) -> Self {
@@ -181,6 +183,26 @@ impl Workspace {
             })
             .max_by_key(|(_, p)| if p.path == "." { 0 } else { p.path.len() + 1 })
             .map(|(index, _)| index)
+    }
+
+    fn add_folders_behind_links(&mut self) {
+        let Ok(root) = self.root.canonicalize() else {
+            return;
+        };
+        let named = self.packages.iter().flat_map(|package| &package.folders);
+        let named: BTreeSet<&String> = named.collect();
+        let real: BTreeMap<String, String> = named
+            .into_iter()
+            .filter_map(|folder| {
+                let real = seen_from(&root, &self.at(folder).canonicalize().ok()?);
+                (real != *folder).then(|| (folder.clone(), real))
+            })
+            .collect();
+        for package in &mut self.packages {
+            let behind = package.folders.iter().filter_map(|folder| real.get(folder));
+            let behind: Vec<String> = behind.cloned().collect();
+            package.folders.extend(behind);
+        }
     }
 
     pub(crate) fn users_of(&self, relative: &str) -> impl Iterator<Item = usize> {

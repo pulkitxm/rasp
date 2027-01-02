@@ -938,3 +938,29 @@ fn what_a_folder_inside_a_package_names_counts_too() {
     });
     assert_eq!(again, ["web"]);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_folder_behind_a_link_is_affected_too() {
+    let dir = project(&[
+        (
+            "package.json",
+            r#"{"name": "shop", "private": true, "workspaces": ["a", "d"]}"#,
+        ),
+        (
+            "a/package.json",
+            r#"{"name": "a", "dependencies": {"left": "link:../left"}}"#,
+        ),
+        ("d/package.json", r#"{"name": "d"}"#),
+        ("vendor/left/index.js", "1\n"),
+        ("rasp.toml", PER_PACKAGE),
+    ]);
+    std::os::unix::fs::symlink("vendor/left", dir.path().join("left")).unwrap();
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-qm", "start"]);
+    let again = rerun_after(dir.path(), "test", || {
+        write(dir.path(), "vendor/left/index.js", "2\n");
+    });
+    assert_eq!(again, ["a"]);
+    assert_eq!(affected(dir.path()), again);
+}
