@@ -824,7 +824,7 @@ fn an_option_that_toml_cannot_hold_keeps_the_eslintrc() {
 
 #[test]
 fn every_kind_of_config_below_the_top_folder_is_named() {
-    for name in [
+    for (name, text) in [
         ".prettierrc",
         "prettier.config.mjs",
         "biome.json",
@@ -832,12 +832,25 @@ fn every_kind_of_config_below_the_top_folder_is_named() {
         ".swift-format",
         "typos.toml",
         "knip.json",
-    ] {
+        "knip.ts",
+        "oxlint.config.ts",
+        ".depcheckrc",
+    ]
+    .map(|name| (name, "{}\n"))
+    .into_iter()
+    .chain([
+        ("package.json", "{ \"prettier\": { \"semi\": false } }\n"),
+        ("package.json", "{ \"eslintConfig\": {} }\n"),
+        ("pyproject.toml", "[tool.typos.default]\nlocale = \"en\"\n"),
+        ("Cargo.toml", "[package.metadata.typos.files]\n"),
+    ]) {
         let path = format!("web/{name}");
-        let repo = Repo::new(&[(&path, "{}\n")]);
+        let repo = Repo::new(&[(&path, text)]);
         let out = repo.rasp(&["config", "migrate"]);
         assert!(out.contains(&format!("not read {path}: only")), "{out}");
     }
+    let repo = Repo::new(&[("web/package.json", "{ \"name\": \"web\" }\n")]);
+    assert!(!repo.rasp(&["config", "migrate"]).contains("not read"));
 }
 
 #[test]
