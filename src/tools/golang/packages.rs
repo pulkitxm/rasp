@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -126,6 +126,15 @@ impl Packages {
             .filter(|package| package.is_unloadable())
             .map(|package| (package.dir.clone(), package.why_unloadable()))
             .collect()
+    }
+
+    pub(super) fn that_lack_embeds(&self) -> BTreeSet<&Path> {
+        let lacks_an_embed = |package: &&Package| {
+            let error = package.error.as_ref();
+            error.and_then(|error| Missing::of(&error.err)) == Some(Missing::Embedded)
+        };
+        let lacking = self.0.iter().filter(lacks_an_embed);
+        lacking.map(|package| &*package.dir).collect()
     }
 
     pub(super) fn with_unloadable_tests(&self) -> WithoutTests<'_> {

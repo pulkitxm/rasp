@@ -1045,6 +1045,86 @@ fn the_compiler_is_asked_offline_and_only_about_broken_packages() {
 }
 
 #[test]
+fn a_package_whose_embedded_files_are_missing_is_vetted_all_the_same() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let embeds = |rest: &str| {
+        format!("package e\n\nimport _ \"embed\"\n\n//go:embed gone/*.txt\nvar E string\n{rest}")
+    };
+    let project = go_project(&[
+        ("go.mod", "module example.com/m\n\ngo 1.21\n".to_owned()),
+        ("e/e.go", embeds("\nvar F int = \"\"\n\nvar E int\n")),
+        (
+            "u/u.go",
+            "package u\n\nimport \"example.com/m/t\"\n\nvar U int = t.T\n".to_owned(),
+        ),
+        (
+            "t/t.go",
+            "package t\n\nimport _ \"embed\"\n\n//go:embed gone.txt\nvar T string\n\nfunc F(x int) {\n\tx = x\n}\n"
+                .to_owned(),
+        ),
+        ("x/x.go", "package x\n\nvar X int\n".to_owned()),
+        (
+            "x/x_test.go",
+            "package x\n\nimport _ \"embed\"\n\n//go:embed gone.txt\nvar E string\n\nvar Y string = X\n"
+                .to_owned(),
+        ),
+    ]);
+    let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
+    let report = project.lint(&env);
+    assert_eq!(
+        report.rules,
+        [
+            "e/e.go:10 govet/compile",
+            "e/e.go:8 govet/compile",
+            "t/t.go:9 govet/assign",
+            "u/u.go:5 govet/compile",
+            "x/x_test.go:8 govet/compile",
+        ],
+        "{}",
+        report.stderr
+    );
+    assert_eq!(report.findings, 5);
+    assert_eq!(report.code, Some(1));
+    assert_eq!(
+        report.skipped,
+        ["t/t.go: waiting for the files that go:embed names"]
+    );
+    assert!(
+        report.stderr.contains("build the embedded files first"),
+        "{}",
+        report.stderr
+    );
+    let output = Project::command(&project.root(), &["--output-format", "concise"], &env);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("E redeclared in this block"), "{text}");
+    assert!(!text.contains(".tmp"), "{text}");
+    for (name, text) in [
+        ("e/e.go", embeds("")),
+        ("u/u.go", "package u\n".to_owned()),
+        ("x/x_test.go", "package x\n".to_owned()),
+        (
+            "t/t.go",
+            "package t\n\nimport _ \"embed\"\n\n//go:embed gone.txt\nvar T string\n".to_owned(),
+        ),
+    ] {
+        std::fs::write(project.root().join(name), text).unwrap();
+    }
+    let report = project.lint(&env);
+    assert!(report.rules.is_empty(), "{:?}", report.rules);
+    assert_eq!(
+        report.skipped,
+        [
+            "e/e.go: waiting for the files that go:embed names",
+            "t/t.go: waiting for the files that go:embed names"
+        ]
+    );
+    assert!(report.stderr.contains("build the embedded files first"));
+    assert_eq!(report.code, Some(0), "{:?}", report.failed);
+}
+
+#[test]
 fn every_type_error_is_told_and_not_only_the_first_of_each_package() {
     let Some(go) = official("RASP_PARITY_GO", "go") else {
         return;
