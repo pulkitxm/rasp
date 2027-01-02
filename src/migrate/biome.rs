@@ -485,7 +485,7 @@ struct Where {
 
 impl Where {
     fn read(config: &Json, is_linting: bool, is_sorting: bool) -> Self {
-        let of_files = Places::read(config.get("files"));
+        let of_files = Places::of_files(config.get("files"));
         let of_linter = Places::read(config.get("linter").filter(|_| is_linting));
         let mut exclude = of_files.ignored();
         let fits = !is_sorting && (of_linter.only_leaves_out() || of_files.is_everywhere());
@@ -646,8 +646,9 @@ fn reach(config: &Json) -> Result<Globs, &'static str> {
     if takes_back(places.chain(own.into_iter().flatten())) {
         return Err(TAKEN_BACK.1);
     }
-    let has_none = |place: &str| Places::read(config.get(place)).blocks().is_empty();
-    if has_none("files") || has_none("linter") {
+    let of_files = Places::of_files(config.get("files")).blocks();
+    let of_linter = Places::read(config.get("linter")).blocks();
+    if of_files.is_empty() || of_linter.is_empty() {
         return Err("Biome reads no file with these `includes`");
     }
     let of = |place: &str| of_biome(config.get(place).into_iter());

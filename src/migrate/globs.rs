@@ -198,6 +198,11 @@ fn with_what_is_below(glob: String) -> Vec<String> {
     vec![glob, below]
 }
 
+fn names_files_only(glob: &str) -> bool {
+    let name = glob.rsplit('/').next().unwrap_or(glob);
+    glob.starts_with("**/") && !name.is_empty() && !name.contains('*')
+}
+
 enum Both {
     Glob(String),
     Nothing,
@@ -271,6 +276,14 @@ impl Block {
 
 impl Places {
     pub(super) fn read(place: Option<&Json>) -> Self {
+        Self::of(place, false)
+    }
+
+    pub(super) fn of_files(place: Option<&Json>) -> Self {
+        Self::of(place, true)
+    }
+
+    fn of(place: Option<&Json>, is_of_files: bool) -> Self {
         let listed = |key: &str| {
             let globs = place.and_then(|place| place.get(key)?.as_array());
             let globs = globs.into_iter().flatten().filter_map(Json::as_str);
@@ -302,9 +315,15 @@ impl Places {
                     continue;
                 }
                 let bare = glob.trim_start_matches("./");
-                let globs = at_any_depth(bare).into_iter().flat_map(with_what_is_below);
-                let mut globs: Vec<String> = globs.collect();
-                globs.dedup();
+                let globs = if names_files_only(bare) && (takes || !is_of_files) {
+                    let names_a_file = takes || Path::new(bare).extension().is_some();
+                    names_a_file.then(|| bare.to_owned()).into_iter().collect()
+                } else {
+                    let globs = at_any_depth(bare).into_iter().flat_map(with_what_is_below);
+                    let mut globs: Vec<String> = globs.collect();
+                    globs.dedup();
+                    globs
+                };
                 let globs = globs.into_iter().map(|glob| Step { takes, glob });
                 places.steps.extend(globs);
             }
@@ -417,6 +436,16 @@ mod tests {
         let list = places(&json!({ "ignore": ["gen", "*.min.js"] }));
         assert!(list.only_leaves_out());
         assert_eq!(list.ignored(), ["**/gen", "**/gen/**", "**/*.min.js"]);
+    }
+
+    #[test]
+    fn a_folder_behind_two_stars_is_left_out_under_files_only() {
+        let place = json!({ "ignore": ["**/gen", "**/a.ts"] });
+        assert_eq!(places(&place).ignored(), ["**/a.ts"]);
+        let of_files = Places::of_files(Some(&place)).ignored();
+        assert_eq!(of_files, ["**/gen", "**/gen/**", "**/a.ts", "**/a.ts/**"]);
+        let list = places(&json!({ "include": ["**/gen"] }));
+        assert_eq!(list.ignored(), ["*", "!**/gen"]);
     }
 
     #[test]
