@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     ffi::OsStr,
     path::{Path, PathBuf},
     sync::Arc,
@@ -101,7 +102,23 @@ pub struct Walk {
 
 type Refused = Vec<rasp_grep::ignore::Error>;
 
-type Collected = (Vec<Arc<OsStr>>, Refused);
+type Collected = (Vec<Arc<OsStr>>, Vec<PathBuf>, Refused);
+
+fn drop_files_seen_before(paths: &mut Vec<Arc<OsStr>>, linked: &[PathBuf]) {
+    if linked.is_empty() {
+        return;
+    }
+    let real = |path: &OsStr| Path::new(path).canonicalize().ok();
+    let is_linked = |path: &OsStr| {
+        let mut above = Path::new(path).ancestors().skip(1);
+        above.any(|folder| linked.iter().any(|link| link == folder))
+    };
+    let (mut behind, direct): (Vec<_>, Vec<_>) = paths.drain(..).partition(|path| is_linked(path));
+    let mut seen: HashSet<PathBuf> = direct.iter().filter_map(|path| real(path)).collect();
+    behind.sort_unstable();
+    behind.retain(|path| real(path).is_none_or(|file| seen.insert(file)));
+    paths.extend(direct.into_iter().chain(behind));
+}
 
 struct WalkBuilder {
     sender: mpsc::Sender<Collected>,
@@ -114,6 +131,7 @@ impl<'s> rasp_grep::ignore::ParallelVisitorBuilder<'s> for WalkBuilder {
     fn build(&mut self) -> Box<dyn rasp_grep::ignore::ParallelVisitor + 's> {
         Box::new(WalkCollector {
             paths: vec![],
+            linked: vec![],
             refused: vec![],
             sender: self.sender.clone(),
             extensions: self.extensions.clone(),
@@ -125,6 +143,7 @@ impl<'s> rasp_grep::ignore::ParallelVisitorBuilder<'s> for WalkBuilder {
 
 struct WalkCollector {
     paths: Vec<Arc<OsStr>>,
+    linked: Vec<PathBuf>,
     refused: Refused,
     sender: mpsc::Sender<Collected>,
     extensions: Extensions,
@@ -135,7 +154,8 @@ struct WalkCollector {
 impl Drop for WalkCollector {
     fn drop(&mut self) {
         let paths = std::mem::take(&mut self.paths);
-        self.sender.send((paths, std::mem::take(&mut self.refused))).unwrap();
+        let linked = std::mem::take(&mut self.linked);
+        self.sender.send((paths, linked, std::mem::take(&mut self.refused))).unwrap();
     }
 }
 
@@ -161,6 +181,9 @@ impl rasp_grep::ignore::ParallelVisitor for WalkCollector {
                     && self.skip_folder.is_some_and(|skip| skip(entry.path()))
                 {
                     return rasp_grep::ignore::WalkState::Skip;
+                }
+                if entry.path_is_symlink() && entry.file_type().is_some_and(|ty| ty.is_dir()) {
+                    self.linked.push(entry.path().to_path_buf());
                 }
                 if Walk::is_wanted_entry(&entry, &self.extensions)
                     && !(entry.depth() > 0
@@ -226,7 +249,9 @@ impl Walk {
         let respect_gitignore = !options.no_ignore.vcs;
         // `require_git` is inert once the git layer is off, so skip the boundary stats.
         let has_vcs_boundary = respect_gitignore && all_paths_have_vcs_boundary(paths, cwd);
-        configure_walk_builder(&mut inner, has_vcs_boundary, respect_gitignore).follow_links(true);
+        configure_walk_builder(&mut inner, has_vcs_boundary, respect_gitignore)
+            .follow_links(true)
+            .enter_links_in_links_once(true);
         let names_only_files = paths.iter().all(|path| path.is_file());
         let skip_folder = SKIP_FOLDER.get().copied().filter(|_| !options.no_ignore.cli);
         let skip_file = SKIP_WALKED_FILE
@@ -275,10 +300,13 @@ impl Walk {
         drop(builder);
         paths.clear();
         let mut refused = Vec::new();
-        for (found, errors) in receiver {
+        let mut linked = Vec::new();
+        for (found, links, errors) in receiver {
             paths.extend(found);
+            linked.extend(links);
             refused.extend(errors);
         }
+        drop_files_seen_before(paths, &linked);
         refused
     }
 

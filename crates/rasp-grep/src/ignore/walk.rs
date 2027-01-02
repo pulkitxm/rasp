@@ -1,5 +1,6 @@
 use std::{
     cmp::Ordering,
+    collections::HashSet,
     ffi::OsStr,
     fs::{self, FileType, Metadata},
     io,
@@ -400,6 +401,7 @@ pub struct WalkBuilder {
     max_filesize: Option<u64>,
     follow_links: bool,
     follow_links_to_parents: bool,
+    enters_links_once: bool,
     same_file_system: bool,
     sorter: Option<Sorter>,
     threads: usize,
@@ -409,6 +411,30 @@ pub struct WalkBuilder {
 }
 
 pub(super) const MOST_OPEN: usize = 10;
+
+#[derive(Clone, Default)]
+struct Linked(Option<Arc<Mutex<HashSet<PathBuf>>>>);
+
+impl Linked {
+    fn new(is_wanted: bool) -> Self {
+        Self(is_wanted.then(Arc::default))
+    }
+
+    fn was_entered(&self, entry: &DirEntry) -> bool {
+        let Some(entered) = &self.0 else {
+            return false;
+        };
+        if entry.depth() < 2 || !entry.path_is_symlink() || !entry.is_dir() {
+            return false;
+        }
+        let mut above = entry.path().ancestors().skip(1).take(entry.depth() - 1);
+        above.any(Path::is_symlink)
+            && entry.path().canonicalize().is_ok_and(|folder| {
+                let mut entered = entered.lock().unwrap_or_else(PoisonError::into_inner);
+                !entered.insert(folder)
+            })
+    }
+}
 
 #[derive(Clone)]
 struct Filter(Arc<ChooseEntry>);
@@ -463,6 +489,7 @@ impl WalkBuilder {
             max_filesize: None,
             follow_links: false,
             follow_links_to_parents: false,
+            enters_links_once: false,
             same_file_system: false,
             sorter: None,
             threads: 0,
@@ -524,6 +551,7 @@ impl WalkBuilder {
             max_filesize: self.max_filesize,
             skip: self.skip.clone(),
             filter: self.filter.clone(),
+            linked: Linked::new(self.enters_links_once),
         }
     }
 
@@ -541,6 +569,7 @@ impl WalkBuilder {
             threads: self.threads,
             skip: self.skip.clone(),
             filter: self.filter.clone(),
+            linked: Linked::new(self.enters_links_once),
         }
     }
 
@@ -568,6 +597,11 @@ impl WalkBuilder {
     pub fn follow_links(&mut self, yes: bool) -> &mut WalkBuilder {
         self.follow_links = yes;
         self.ig_builder.follow_links(yes);
+        self
+    }
+
+    pub fn enter_links_in_links_once(&mut self, yes: bool) -> &mut WalkBuilder {
+        self.enters_links_once = yes;
         self
     }
 
@@ -751,6 +785,7 @@ pub struct Walk {
     max_filesize: Option<u64>,
     skip: Option<Arc<Handle>>,
     filter: Option<Filter>,
+    linked: Linked,
 }
 
 impl Walk {
@@ -776,7 +811,7 @@ impl Walk {
         {
             return Ok(true);
         }
-        Ok(Filter::leaves_out(self.filter.as_ref(), ent))
+        Ok(Filter::leaves_out(self.filter.as_ref(), ent) || self.linked.was_entered(ent))
     }
 }
 
@@ -987,6 +1022,7 @@ pub struct WalkParallel {
     threads: usize,
     skip: Option<Arc<Handle>>,
     filter: Option<Filter>,
+    linked: Linked,
 }
 
 impl WalkParallel {
@@ -1055,6 +1091,7 @@ impl WalkParallel {
                 follow_links_to_parents: self.follow_links_to_parents,
                 skip: self.skip.clone(),
                 filter: self.filter.clone(),
+                linked: self.linked.clone(),
             })
             .rev()
             .collect();
@@ -1278,6 +1315,7 @@ struct Worker<'s> {
     follow_links_to_parents: bool,
     skip: Option<Arc<Handle>>,
     filter: Option<Filter>,
+    linked: Linked,
 }
 
 impl<'s> Worker<'s> {
@@ -1452,7 +1490,10 @@ impl<'s> Worker<'s> {
         let should_skip_filesize = self.max_filesize.is_some_and(|max_filesize| {
             !dent.is_dir() && skip_filesize(max_filesize, dent.path(), &dent.metadata().ok())
         });
-        if !should_skip_filesize && !Filter::leaves_out(self.filter.as_ref(), &dent) {
+        if !should_skip_filesize
+            && !Filter::leaves_out(self.filter.as_ref(), &dent)
+            && !self.linked.was_entered(&dent)
+        {
             self.send(Work {
                 dent,
                 ignore: ig.clone(),
@@ -2106,6 +2147,32 @@ mod tests {
         let mut builder = WalkBuilder::new(td.path());
         assert_paths(td.path(), &builder, &["a", "a/b", "a/b/c"]);
         assert_paths(td.path(), builder.follow_links(true), &["a", "a/b"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn folders_that_link_to_each_other_are_entered_once() {
+        let td = tmpdir();
+        let names: Vec<String> = (0..12).map(|at| format!("p{at}")).collect();
+        for name in &names {
+            mkdirp(td.path().join(name));
+            wfile(td.path().join(name).join("file"), "");
+            for other in names.iter().filter(|other| *other != name) {
+                let link = format!("{name}/to-{other}");
+                symlink(format!("../{other}"), td.path().join(link));
+            }
+        }
+        let mut builder = WalkBuilder::new(td.path());
+        builder.follow_links(true).enter_links_in_links_once(true);
+        for found in [
+            walk_collect(td.path(), &builder),
+            walk_collect_parallel(td.path(), &builder),
+        ] {
+            assert!(found.len() < 3000, "{}", found.len());
+            for name in &names {
+                assert!(found.contains(&format!("{name}/file")), "{name}");
+            }
+        }
     }
 
     #[cfg(unix)]
