@@ -1128,6 +1128,46 @@ impl Project {
             .find_map(|text| risk_in(text, &self.deeper()))
     }
 
+    fn deno_tasks(&self) -> serde_json::Map<String, serde_json::Value> {
+        let text = ["deno.json", "deno.jsonc"]
+            .iter()
+            .find_map(|file| self.script(file))
+            .unwrap_or_default();
+        crate::deep_json::from_str(&text)
+            .ok()
+            .and_then(
+                |mut config: serde_json::Value| match config.get_mut("tasks")?.take() {
+                    serde_json::Value::Object(tasks) => Some(tasks),
+                    _ => None,
+                },
+            )
+            .unwrap_or_default()
+    }
+
+    fn has_deno_task(&self, name: &str) -> bool {
+        self.deno_tasks().contains_key(name) || self.npm_scripts().contains_key(name)
+    }
+
+    fn risk_of_deno_task(&self, name: &str) -> Option<String> {
+        let tasks = self.deno_tasks();
+        let Some(task) = tasks.get(name) else {
+            return self.risk_of_npm_script(name);
+        };
+        if !self.first_visit(&format!("deno:{name}")) {
+            return None;
+        }
+        let needs = task
+            .get("dependencies")
+            .and_then(serde_json::Value::as_array);
+        let run = task.as_str().or_else(|| task.get("command")?.as_str());
+        needs
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .find_map(|need| self.risk_of_deno_task(need))
+            .or_else(|| risk_in(run?, &self.deeper()))
+    }
+
     fn risk_of_npm_script(&self, name: &str) -> Option<String> {
         let scripts = self.npm_scripts();
         if name.contains('$') || name.starts_with('/') {
@@ -1906,6 +1946,12 @@ pub(super) fn risk_of_text(name: &str, text: &str, project: &Project) -> Option<
     tells(text).then(|| PUBLISHES.to_owned())
 }
 
+fn deno_task<'a>(name: &str, rest: &'a [String], project: &Project) -> Option<&'a String> {
+    let given = rest.iter().find(|word| !is_flag(word))?;
+    let is_a_file = given.contains(['.', '/']) && !given.contains(':') || project.has(given);
+    (name == "deno" && !is_a_file && project.has_deno_task(given)).then_some(given)
+}
+
 fn risk_of_script(words: &[String], project: &Project) -> Option<Judged> {
     let first = words.first()?;
     let name = program(first);
@@ -1926,6 +1972,13 @@ fn risk_of_script(words: &[String], project: &Project) -> Option<Judged> {
         }
     } else if INTERPRETERS.contains(&name) {
         let rest = words.get(1..).unwrap_or_default();
+        let rest = match rest {
+            [run, rest @ ..] if name == "deno" && run == "run" => rest,
+            _ => rest,
+        };
+        if let Some(task) = deno_task(name, rest, project) {
+            return Some(judged(project.risk_of_deno_task(task)));
+        }
         if let Some(script) = given_to(rest, &["--run"]).filter(|_| name == "node") {
             return Some(judged(project.risk_of_npm_script(script)));
         }
@@ -2107,6 +2160,18 @@ fn risk_of_npm(name: &str, rest: &[String], project: &Project) -> Option<String>
             .iter()
             .any(|place| place.npm_scripts().contains_key(script))
     };
+    let for_bun = match words.as_slice() {
+        ["run", file, ..] | [file, ..] if name == "bun" => Some(*file),
+        _ => None,
+    };
+    if let Some(file) = for_bun.filter(|file| !is_script(file) && !known::has_verb(name, file)) {
+        let place = places.first()?;
+        if place.has(file) {
+            let mut program = vec!["node".to_owned()];
+            program.extend(rest.iter().skip_while(|word| *word != file).cloned());
+            return risk_of_words(&program, place);
+        }
+    }
     let bare = words
         .first()
         .filter(|verb| matches!(name, "pnpm" | "yarn" | "bun") && !known::has_verb(name, verb));
@@ -2481,6 +2546,15 @@ fn risk_of_composer_hooks(project: &Project) -> Option<String> {
     })
 }
 
+fn risk_of_rasp(name: &str, rest: &[String]) -> Option<String> {
+    let is_pipeline = matches!(rest.first().map(String::as_str), Some("run" | "ci"));
+    let edits = known::edits_sources(name, rest);
+    is_pipeline
+        .then_some(RUNS_RASP)
+        .or_else(|| edits.then_some(TRACKED))
+        .map(str::to_owned)
+}
+
 fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
     let first = words.first()?;
     if project.is_function(first) {
@@ -2506,12 +2580,7 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
     let name = program(first);
     let rest = words.get(1..).unwrap_or_default();
     if name == "rasp" {
-        let is_pipeline = matches!(rest.first().map(String::as_str), Some("run" | "ci"));
-        let edits = known::edits_sources(name, rest);
-        return is_pipeline
-            .then_some(RUNS_RASP)
-            .or_else(|| edits.then_some(TRACKED))
-            .map(str::to_owned);
+        return risk_of_rasp(name, rest);
     }
     let through = rest.iter().find_map(|word| word.strip_prefix("-exec="));
     if name == "go"
@@ -2550,12 +2619,15 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
     }
     let followed = match name {
         "git" => return None,
+        "deno" if rest.first().is_some_and(|verb| verb == "task") => {
+            return deno_task(name, rest.get(1..)?, project).map_or_else(
+                || Some(KNOWN_LATE.to_owned()),
+                |task| project.risk_of_deno_task(task),
+            );
+        }
         "find" => risk_of_find(rest, project),
         "tox" | "nox" | "rake" | "cargo" => runners::risk_of_runner(name, rest, project),
-        "trap" => {
-            let script = rest.first()?;
-            return risk_in(script, &project.deeper());
-        }
+        "trap" => return risk_in(rest.first()?, &project.deeper()),
         "eval" => return risk_in(&rest.join(" "), &project.deeper()),
         "npm" | "pnpm" | "yarn" | "bun" | "run-s" | "run-p" | "npm-run-all" | "turbo" | "nx"
         | "lerna" => {
@@ -2591,12 +2663,10 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
                 .then(|| risk_of_composer_hooks(project))
                 .flatten()
         }
-        _ => {
-            if let Some(judged) = risk_of_script(words, project) {
-                return judged.err();
-            }
-            None
-        }
+        _ => match risk_of_script(words, project) {
+            Some(judged) => return judged.err(),
+            None => None,
+        },
     };
     followed.or_else(|| match known::judge(name, rest, &project.allow) {
         Judgement::Local => None,

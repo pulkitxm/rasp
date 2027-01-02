@@ -545,9 +545,6 @@ const WRAPPERS: &[&[&str]] = &[
     &["bundle", "exec"],
     &["mise", "exec"],
     &["dotnet", "tool", "run"],
-    &["python", "-m"],
-    &["python3", "-m"],
-    &["py", "-m"],
     &["c8"],
     &["nyc"],
     &["valgrind"],
@@ -658,6 +655,31 @@ fn values_of(wrapper: &str) -> &'static [&'static str] {
     }
 }
 
+fn is_python(word: &str) -> bool {
+    let name = program(word);
+    name == "py" || name.starts_with("python")
+}
+
+const PYTHON_FLAGS: &str = "bBdEiIOPqRsSuvx";
+
+fn are_python_flags(flags: &str) -> bool {
+    flags.chars().all(|flag| PYTHON_FLAGS.contains(flag))
+}
+
+fn python_program(words: &[String], last: char) -> Option<usize> {
+    let (_, rest) = words.split_first().filter(|(first, _)| is_python(first))?;
+    let mut skip = false;
+    let at = rest.iter().position(|word| {
+        let is_value = std::mem::replace(&mut skip, matches!(word.as_str(), "-W" | "-X"));
+        let flags = word.strip_prefix('-').unwrap_or_default();
+        let is_setting = flags.starts_with(['W', 'X']);
+        let goes_on = !flags.is_empty() && are_python_flags(flags);
+        !is_value && !is_setting && !goes_on
+    })?;
+    let found = rest.get(at)?.strip_prefix('-')?.strip_suffix(last)?;
+    are_python_flags(found).then_some(at + 1)
+}
+
 fn unwrapped(words: &[String]) -> Command {
     let mut command = Command::default();
     let mut values: &[&str] = &[];
@@ -694,6 +716,13 @@ fn unwrapped(words: &[String]) -> Command {
             rest = after;
             continue;
         }
+        if let Some(at) = python_program(rest, 'm') {
+            command.is_wrapped = true;
+            command.is_module = true;
+            values = &[];
+            rest = rest.get(at + 1..).unwrap_or_default();
+            continue;
+        }
         let wrapper = WRAPPERS.iter().find(|wrapper| {
             wrapper.iter().enumerate().all(|(at, wanted)| {
                 rest.get(at)
@@ -706,7 +735,7 @@ fn unwrapped(words: &[String]) -> Command {
         };
         runs_python = *wrapper == ["coverage", "run"];
         command.is_wrapped = true;
-        command.is_module = wrapper.last() == Some(&"-m");
+        command.is_module = false;
         command.through_xargs |= *wrapper == ["xargs"];
         values = wrapper.first().map_or(&[], |name| values_of(name));
         rest = rest.get(wrapper.len()..).unwrap_or_default();
@@ -719,6 +748,9 @@ fn unwrapped(words: &[String]) -> Command {
         }
     }
     command.words = rest.to_vec();
+    if let Some(flag) = python_program(rest, 'c').and_then(|at| command.words.get_mut(at)) {
+        "-c".clone_into(flag);
+    }
     if runs_python && !command.is_module && !rest.is_empty() {
         command.words.insert(0, "python".to_owned());
     }
