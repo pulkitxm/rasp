@@ -612,6 +612,14 @@ fn a_default_import_is_not_named_twice() {
     }
 }
 
+#[test]
+fn a_comment_without_words_stops_no_fix() {
+    let source = "export const till = {\n  url: \"https://shop.example\",\n  open() {\n    //\n    // Opens\n    //\n  },\n};\n";
+    let fixed = written_by_any_fix("sort-keys", "a.js", source);
+    assert!(fixed.find("open()") < fixed.find("url:"), "{fixed}");
+    assert_eq!(fixed.matches("//").count(), 4, "{fixed}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_fix_that_needs_types_keeps_the_comments() {
