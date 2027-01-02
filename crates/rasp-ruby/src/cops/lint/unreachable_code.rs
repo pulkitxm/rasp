@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -20,7 +20,7 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct UnreachableCode<'a> {
-    redefined: HashSet<&'a str>,
+    redefined: FxHashSet<&'a str>,
     instance_evals: usize,
 }
 

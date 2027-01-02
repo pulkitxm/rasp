@@ -75,7 +75,7 @@ fn performance_rules((major, minor): (u32, u32)) -> String {
 fn section<'a>(map: &'a mut Map, name: &str) -> Result<&'a mut Map, ConfigError> {
     let section = map
         .entry(name.to_owned())
-        .or_insert_with(|| Value::Map(Map::new()));
+        .or_insert_with(|| Value::Map(Map::default()));
     match section {
         Value::Map(section) => Ok(section),
         _ => Err(invalid(format!("the section {name:?} is not a Hash"))),
@@ -324,5 +324,5 @@ fn enable(map: &mut Map, mut layer: Layer) {
             section.insert("Enabled".to_owned(), Value::Bool(true));
         }
     }
-    *map = merge(map, &layer.map, &Map::new(), true);
+    *map = merge(map, &layer.map, &Map::default(), true);
 }

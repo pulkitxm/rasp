@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -13,7 +13,7 @@ pub static COP: CopDef = CopDef {
     ..CopDef::new("RSpec/Dialect")
 };
 
-struct Dialect(HashMap<String, String>);
+struct Dialect(FxHashMap<String, String>);
 
 impl<'a> Cop<'a> for Dialect {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {

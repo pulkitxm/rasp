@@ -17,6 +17,7 @@ lib_ruby_parser = { package = "rasp-ruby-parser", version = "=0.1.10", path = ".
 rasp-crash = { version = "=0.1.10", path = "../rasp-crash" }
 rasp-write = { version = "=0.1.10", path = "../rasp-write" }
 regex = "1.13"
+rustc-hash = "2.1"
 saphyr-parser = "0.4.1"
 
 [target.'cfg(unix)'.dependencies]

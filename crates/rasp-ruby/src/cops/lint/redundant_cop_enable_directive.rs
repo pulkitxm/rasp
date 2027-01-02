@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::cop::{Cop, CopDef, Cx};
 use crate::directive::{Directive, Registry};
@@ -23,7 +23,10 @@ fn is_self_closing(directive: &Directive<'_>) -> bool {
 }
 
 fn extra_enables<'a>(cx: &Cx<'a>) -> Vec<(Directive<'a>, Vec<String>)> {
-    let mut disabled: HashMap<String, usize> = cx
+    if cx.comment_config.directives.is_empty() {
+        return Vec::new();
+    }
+    let mut disabled: FxHashMap<String, usize> = cx
         .all
         .registry()
         .names()

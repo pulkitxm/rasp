@@ -1,5 +1,6 @@
-use std::collections::HashMap;
 use std::sync::{LazyLock, OnceLock};
+
+use rustc_hash::FxHashMap;
 
 use super::value::Map;
 use super::{Value, yaml};
@@ -12,7 +13,7 @@ pub(super) static OBSOLETION: LazyLock<Map> =
 pub(super) static PLUGIN_OBSOLETION: LazyLock<Map> =
     LazyLock::new(|| embedded(include_str!("plugin_obsoletion.yml")));
 
-static PLUGINS: LazyLock<HashMap<&str, Plugin>> =
+static PLUGINS: LazyLock<FxHashMap<&str, Plugin>> =
     LazyLock::new(|| sections(include_str!("plugins.yml")).collect());
 
 struct Plugin {
@@ -51,7 +52,7 @@ fn embedded(text: &str) -> Map {
             value: Value::Map(map),
             ..
         }) => map,
-        _ => Map::new(),
+        _ => Map::default(),
     }
 }
 

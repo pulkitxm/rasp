@@ -2,7 +2,7 @@ use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
 use crate::util::for_statement_removal;
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send],
@@ -14,7 +14,7 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct DuplicateRequire<'a> {
-    required: HashSet<(u32, &'a str, Node<'a>)>,
+    required: FxHashSet<(u32, &'a str, Node<'a>)>,
 }
 
 impl<'a> Cop<'a> for DuplicateRequire<'a> {

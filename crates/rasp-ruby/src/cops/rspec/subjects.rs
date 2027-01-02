@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::cops::rspec::language::Language;
@@ -8,7 +8,7 @@ use crate::kind::Kind;
 #[derive(Debug)]
 pub struct NearestSubject<'a> {
     only_in_groups: bool,
-    found: HashMap<u32, Option<Node<'a>>>,
+    found: FxHashMap<u32, Option<Node<'a>>>,
 }
 
 impl<'a> NearestSubject<'a> {
@@ -16,7 +16,7 @@ impl<'a> NearestSubject<'a> {
     pub fn new(only_in_groups: bool) -> Self {
         Self {
             only_in_groups,
-            found: HashMap::new(),
+            found: FxHashMap::default(),
         }
     }
 

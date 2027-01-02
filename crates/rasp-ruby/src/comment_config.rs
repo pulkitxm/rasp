@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use indexmap::IndexMap;
 
@@ -48,8 +48,8 @@ pub struct CommentConfig<'a> {
     pub detached: Vec<Directive<'a>>,
     pub opt_in: Vec<String>,
     pub directives: Vec<Directive<'a>>,
-    disabled: HashMap<String, Vec<(i64, i64)>>,
-    pops: HashMap<Range<'a>, Directive<'a>>,
+    disabled: FxHashMap<String, Vec<(i64, i64)>>,
+    pops: FxHashMap<Range<'a>, Directive<'a>>,
 }
 
 fn signed(line: usize) -> i64 {
@@ -285,9 +285,9 @@ fn reaches(ranges: &[DisabledRange<'_>]) -> Vec<(i64, i64)> {
     reaches
 }
 
-fn matching_pops<'a>(directives: &[Directive<'a>]) -> HashMap<Range<'a>, Directive<'a>> {
+fn matching_pops<'a>(directives: &[Directive<'a>]) -> FxHashMap<Range<'a>, Directive<'a>> {
     let mut pushes = Vec::new();
-    let mut pops = HashMap::new();
+    let mut pops = FxHashMap::default();
     for directive in directives {
         if directive.is_push() {
             pushes.push(directive.comment.range);

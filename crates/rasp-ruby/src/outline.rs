@@ -1,5 +1,6 @@
 use std::cmp::Reverse;
-use std::collections::HashMap;
+
+use rustc_hash::FxHashMap;
 
 use crate::ast::{LocKey, Node};
 use crate::kind::Kind;
@@ -111,7 +112,7 @@ pub(crate) struct Outline<'a> {
     statements: Spans<Statement<'a>>,
     scopes: Spans<Node<'a>>,
     root_scope: Option<Node<'a>>,
-    locals: HashMap<(Option<u32>, &'a str), usize>,
+    locals: FxHashMap<(Option<u32>, &'a str), usize>,
     order: usize,
 }
 
@@ -182,7 +183,7 @@ impl<'a> Outline<'a> {
             statements: Spans::new(),
             scopes: Spans::new(),
             root_scope: root.filter(|root| root.is_any(SCOPES)),
-            locals: HashMap::new(),
+            locals: FxHashMap::default(),
             order: 0,
         };
         if let Some(root) = root {

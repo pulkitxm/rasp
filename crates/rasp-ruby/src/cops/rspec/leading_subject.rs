@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -17,7 +17,7 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct LeadingSubject<'a> {
-    groups: HashMap<u32, Group<'a>>,
+    groups: FxHashMap<u32, Group<'a>>,
 }
 
 struct Group<'a> {

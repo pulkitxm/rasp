@@ -1,6 +1,7 @@
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
+
+use rustc_hash::FxHashMap;
 
 use super::environment::Environment;
 use super::loader::{Context, Loader, defaults};
@@ -15,8 +16,8 @@ pub(super) fn current_dir() -> String {
 type Loaded = Result<Arc<Config>, ConfigError>;
 
 struct State {
-    paths: HashMap<String, Option<String>>,
-    configs: HashMap<Option<String>, Loaded>,
+    paths: FxHashMap<String, Option<String>>,
+    configs: FxHashMap<Option<String>, Loaded>,
     known: Option<Known>,
 }
 
@@ -36,8 +37,8 @@ impl ConfigStore {
         let cwd = expand(&slashes(cwd), &current_dir());
         let context = Context::new(cwd, options, environment);
         let state = State {
-            paths: HashMap::new(),
-            configs: HashMap::new(),
+            paths: FxHashMap::default(),
+            configs: FxHashMap::default(),
             known: None,
         };
         Self {

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use super::{is_bound_by_a_match, is_shadowed};
 use crate::ast::Node;
@@ -16,7 +16,7 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct BlockGivenWithExplicitBlock<'a> {
-    names: HashMap<u32, Option<(&'a str, bool)>>,
+    names: FxHashMap<u32, Option<(&'a str, bool)>>,
 }
 
 fn block_name(method: Node<'_>) -> Option<&str> {

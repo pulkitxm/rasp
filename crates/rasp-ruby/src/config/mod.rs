@@ -21,10 +21,11 @@ mod validator;
 mod value;
 mod yaml;
 
-use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
+
+use rustc_hash::FxHashMap;
 
 pub use environment::Environment;
 pub use gems::{GemSource, GemVersion, LockedGem, Lockfile};
@@ -258,7 +259,7 @@ pub struct Config {
     has_gemfile: bool,
     base_dir: String,
     options: Options,
-    cops: HashMap<String, Cop>,
+    cops: FxHashMap<String, Cop>,
     unlisted: CopConfig,
     files: Files,
     target_ruby: TargetRuby,
@@ -317,7 +318,7 @@ impl Config {
             base_dir,
             options: context.options.clone(),
             cops,
-            unlisted: CopConfig(Map::from([("Enabled".to_owned(), enabled)])),
+            unlisted: CopConfig(Map::from_iter([("Enabled".to_owned(), enabled)])),
             target_ruby,
             gems: OnceLock::new(),
             rspec_language: OnceLock::new(),

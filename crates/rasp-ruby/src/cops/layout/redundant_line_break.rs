@@ -1,6 +1,8 @@
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
+
+use rustc_hash::FxHashMap;
 
 use crate::ast::{Child, Node};
 use crate::cop::{Cop, CopDef, Cx};
@@ -28,7 +30,7 @@ pub static COP: CopDef = CopDef {
         Box::new(RedundantLineBreak {
             reparse: Reparse::new(hide_line_numbers, fold_strings),
             offense_lines: BTreeMap::new(),
-            checked: HashMap::new(),
+            checked: FxHashMap::default(),
         })
     },
     ..CopDef::new("Layout/RedundantLineBreak")
@@ -41,7 +43,7 @@ crate::regexes! {
 struct RedundantLineBreak<'a> {
     reparse: Reparse<'a>,
     offense_lines: BTreeMap<usize, usize>,
-    checked: HashMap<u32, bool>,
+    checked: FxHashMap<u32, bool>,
 }
 
 fn hide_line_numbers(source: &str) -> String {

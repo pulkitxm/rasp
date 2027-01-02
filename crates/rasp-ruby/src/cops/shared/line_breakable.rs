@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::cop::Cx;
@@ -16,7 +16,7 @@ pub fn is_compact_array_enforced(cx: &Cx<'_>) -> bool {
 
 #[derive(Debug, Default)]
 pub struct LineBreakable {
-    breakable_children: HashMap<u32, bool>,
+    breakable_children: FxHashMap<u32, bool>,
 }
 
 impl LineBreakable {

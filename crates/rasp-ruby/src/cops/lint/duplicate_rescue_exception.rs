@@ -1,7 +1,7 @@
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Rescue],
@@ -13,7 +13,7 @@ struct DuplicateRescueException;
 
 impl<'a> Cop<'a> for DuplicateRescueException {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
-        let mut previous = HashSet::new();
+        let mut previous = FxHashSet::default();
         for exception in node
             .resbody_branches()
             .into_iter()

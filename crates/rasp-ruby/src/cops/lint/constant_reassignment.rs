@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -13,7 +13,7 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct ConstantReassignment {
-    definitions: HashSet<String>,
+    definitions: FxHashSet<String>,
 }
 
 fn path(node: Node<'_>) -> impl Iterator<Item = Node<'_>> {

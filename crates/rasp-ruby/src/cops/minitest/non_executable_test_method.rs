@@ -1,5 +1,6 @@
 use std::cell::OnceCell;
-use std::collections::HashMap;
+
+use rustc_hash::FxHashMap;
 
 use super::exploration::{is_test_class, is_test_method};
 use crate::ast::Node;
@@ -17,7 +18,7 @@ const MESSAGE: &str = "Test method should be defined inside a test class to ensu
 #[derive(Default)]
 struct NonExecutableTestMethod {
     has_test_class: OnceCell<bool>,
-    scopes: HashMap<u32, bool>,
+    scopes: FxHashMap<u32, bool>,
 }
 
 fn is_possible_test_class(class: Node<'_>) -> bool {

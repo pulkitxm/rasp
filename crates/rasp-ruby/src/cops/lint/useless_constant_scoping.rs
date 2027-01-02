@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -13,12 +13,12 @@ pub static COP: CopDef = CopDef {
 #[derive(Default)]
 struct Siblings<'a> {
     is_after_private: Vec<bool>,
-    private: HashMap<&'a str, usize>,
+    private: FxHashMap<&'a str, usize>,
 }
 
 #[derive(Default)]
 struct UselessConstantScoping<'a> {
-    siblings: HashMap<u32, Siblings<'a>>,
+    siblings: FxHashMap<u32, Siblings<'a>>,
 }
 
 const MSG: &str = "Useless `private` access modifier for constant scope.";

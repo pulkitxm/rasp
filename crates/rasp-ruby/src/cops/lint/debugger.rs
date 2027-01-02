@@ -2,7 +2,7 @@ use crate::ast::Node;
 use crate::config::{CopConfig, Value};
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send],
@@ -11,9 +11,9 @@ pub static COP: CopDef = CopDef {
 };
 
 struct Debugger {
-    methods: HashSet<String>,
-    names: HashSet<String>,
-    requires: HashSet<String>,
+    methods: FxHashSet<String>,
+    names: FxHashSet<String>,
+    requires: FxHashSet<String>,
 }
 
 fn flatten(value: &Value) -> Vec<String> {
@@ -23,8 +23,8 @@ fn flatten(value: &Value) -> Vec<String> {
     }
 }
 
-fn configured(config: &CopConfig, key: &str) -> HashSet<String> {
-    config.get(key).map_or_else(HashSet::new, |value| {
+fn configured(config: &CopConfig, key: &str) -> FxHashSet<String> {
+    config.get(key).map_or_else(FxHashSet::default, |value| {
         value.as_map().map_or_else(
             || flatten(value).into_iter().collect(),
             |map| map.values().flat_map(flatten).collect(),

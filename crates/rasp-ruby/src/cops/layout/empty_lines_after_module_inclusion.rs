@@ -4,7 +4,7 @@ use crate::cops::shared::empty_lines::{
     insert_blank_line_after, is_enable_directive, is_followed_by_blank_line,
 };
 use crate::kind::Kind;
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send],
@@ -16,11 +16,11 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct EmptyLinesAfterModuleInclusion {
-    heredoc_ends: Option<HashMap<usize, usize>>,
+    heredoc_ends: Option<FxHashMap<usize, usize>>,
 }
 
-fn heredoc_ends(cx: &Cx<'_>) -> HashMap<usize, usize> {
-    let mut ends = HashMap::new();
+fn heredoc_ends(cx: &Cx<'_>) -> FxHashMap<usize, usize> {
+    let mut ends = FxHashMap::default();
     for node in cx.root.into_iter().flat_map(Node::each_node) {
         if let Some(end) = node.loc(LocKey::HeredocEnd) {
             let last = ends.entry(node.first_line()).or_insert(0);

@@ -1,5 +1,6 @@
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -15,10 +16,10 @@ pub static COP: CopDef = CopDef {
 
 struct RepeatedSubjectCall;
 
-type Names<'a> = HashSet<&'a str>;
+type Names<'a> = FxHashSet<&'a str>;
 
-fn subjects_by_group<'a>(language: &Language, root: Node<'a>) -> HashMap<u32, Vec<&'a str>> {
-    let mut subjects: HashMap<u32, Vec<&str>> = HashMap::new();
+fn subjects_by_group<'a>(language: &Language, root: Node<'a>) -> FxHashMap<u32, Vec<&'a str>> {
+    let mut subjects: FxHashMap<u32, Vec<&str>> = FxHashMap::default();
     for node in root.descendants() {
         if let Some(name) = subject_name(language, node)
             && let Some(group) = outer_example_group(language, node)
@@ -30,7 +31,7 @@ fn subjects_by_group<'a>(language: &Language, root: Node<'a>) -> HashMap<u32, Ve
 }
 
 fn check_example<'a>(cx: &Cx<'a>, example: Node<'a>, names: &Names<'a>) -> Option<()> {
-    let mut used = HashSet::new();
+    let mut used = FxHashSet::default();
     for call in example.body()?.each_node() {
         let name = call.method_name();
         let is_subject = is_own(call, &[name])
@@ -59,7 +60,7 @@ fn check(cx: &Cx<'_>) {
     let language = Language::of(cx);
     for root in top_level_groups(cx) {
         let subjects = subjects_by_group(language, root);
-        let mut pending = vec![(root, Rc::new(Names::new()))];
+        let mut pending = vec![(root, Rc::new(Names::default()))];
         while let Some((node, mut names)) = pending.pop() {
             if let Some(own) = subjects.get(&node.id()) {
                 Rc::make_mut(&mut names).extend(own.iter().copied());

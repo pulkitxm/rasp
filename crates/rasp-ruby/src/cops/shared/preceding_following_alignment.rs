@@ -1,5 +1,6 @@
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::ast::{LocKey, Node};
 use crate::cop::Cx;
@@ -22,14 +23,14 @@ pub enum Direction {
 
 #[derive(Debug)]
 struct Assignments {
-    by_line: HashMap<usize, Token>,
-    interrupting_lines: HashSet<usize>,
+    by_line: FxHashMap<usize, Token>,
+    interrupting_lines: FxHashSet<usize>,
 }
 
 #[derive(Debug, Default)]
 pub struct AdjacentAlignment {
-    comment_lines: OnceCell<HashSet<usize>>,
-    boundary_lines: OnceCell<HashSet<usize>>,
+    comment_lines: OnceCell<FxHashSet<usize>>,
+    boundary_lines: OnceCell<FxHashSet<usize>>,
     assignments: OnceCell<Assignments>,
 }
 
@@ -72,7 +73,7 @@ fn relevant_lines<'b>(
     cx: &'b Cx<'_>,
     original: usize,
     direction: Direction,
-    boundaries: &'b HashSet<usize>,
+    boundaries: &'b FxHashSet<usize>,
     accept: impl Fn(usize) -> bool + 'b,
 ) -> impl Iterator<Item = usize> + 'b {
     let indent = cx.line_indentation(original);
@@ -114,7 +115,7 @@ fn defined_equals(node: Node<'_>) -> Option<usize> {
 }
 
 fn assignments(cx: &Cx<'_>) -> Assignments {
-    let mut first_operators = HashMap::new();
+    let mut first_operators = FxHashMap::default();
     for token in cx
         .lexed_tokens()
         .iter()
@@ -124,13 +125,13 @@ fn assignments(cx: &Cx<'_>) -> Assignments {
             .entry(cx.token_line(token))
             .or_insert(*token);
     }
-    let ignored: HashSet<_> = cx
+    let ignored: FxHashSet<_> = cx
         .root
         .into_iter()
         .flat_map(Node::each_node)
         .filter_map(defined_equals)
         .collect();
-    let mut by_line = HashMap::new();
+    let mut by_line = FxHashMap::default();
     for token in cx.lexed_tokens() {
         if token.is_equal_sign() && !ignored.contains(&(token.begin as usize)) {
             by_line.entry(cx.token_line(token)).or_insert(*token);
@@ -147,14 +148,14 @@ fn assignments(cx: &Cx<'_>) -> Assignments {
 }
 
 impl AdjacentAlignment {
-    pub fn comment_lines(&self, cx: &Cx<'_>) -> &HashSet<usize> {
+    pub fn comment_lines(&self, cx: &Cx<'_>) -> &FxHashSet<usize> {
         self.comment_lines.get_or_init(|| {
             let own_line = cx.comments.iter().filter(|c| c.range.begins_its_line());
             own_line.map(|c| c.line()).collect()
         })
     }
 
-    pub fn boundary_lines(&self, cx: &Cx<'_>) -> &HashSet<usize> {
+    pub fn boundary_lines(&self, cx: &Cx<'_>) -> &FxHashSet<usize> {
         self.boundary_lines.get_or_init(|| {
             let nodes = cx.root.into_iter().flat_map(Node::each_node);
             nodes

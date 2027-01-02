@@ -1,6 +1,7 @@
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -22,10 +23,10 @@ pub static COP: CopDef = CopDef {
 #[derive(Default)]
 struct ExtraSpacing {
     alignment: AdjacentAlignment,
-    tokens_by_line: HashMap<usize, Vec<Token>>,
-    aligned_comments: HashSet<usize>,
+    tokens_by_line: FxHashMap<usize, Vec<Token>>,
+    aligned_comments: FxHashSet<usize>,
     ignored: Vec<(usize, usize)>,
-    groups: RefCell<HashMap<usize, Rc<Group>>>,
+    groups: RefCell<FxHashMap<usize, Rc<Group>>>,
 }
 
 #[derive(Default)]
@@ -36,8 +37,8 @@ struct Group {
 
 #[derive(Default)]
 struct Profile {
-    by_column: HashMap<usize, Vec<(usize, i64)>>,
-    by_kind: HashMap<(usize, &'static str), Column>,
+    by_column: FxHashMap<usize, Vec<(usize, i64)>>,
+    by_kind: FxHashMap<(usize, &'static str), Column>,
 }
 
 #[derive(Default)]
@@ -50,7 +51,7 @@ fn spacing(previous: &Token, token: &Token) -> i64 {
     i64::from(token.begin) - i64::from(previous.end)
 }
 
-fn distinct(spacings: impl IntoIterator<Item = i64>) -> HashSet<i64> {
+fn distinct(spacings: impl IntoIterator<Item = i64>) -> FxHashSet<i64> {
     spacings.into_iter().collect()
 }
 
@@ -64,7 +65,7 @@ fn starts_with_hash(cx: &Cx<'_>, token: &Token) -> bool {
     }
 }
 
-fn aligned_comments(cx: &Cx<'_>) -> HashSet<usize> {
+fn aligned_comments(cx: &Cx<'_>) -> FxHashSet<usize> {
     let columns = cx.comments.windows(2);
     columns
         .filter(|pair| pair[0].range.column() == pair[1].range.column())
@@ -117,7 +118,7 @@ fn exceeds_line_length(cx: &Cx<'_>, tokens: &[Token], column: usize) -> bool {
 }
 
 impl Profile {
-    fn new(lines: &[usize], tokens_by_line: &HashMap<usize, Vec<Token>>, cx: &Cx<'_>) -> Self {
+    fn new(lines: &[usize], tokens_by_line: &FxHashMap<usize, Vec<Token>>, cx: &Cx<'_>) -> Self {
         let mut profile = Self::default();
         for &line in lines {
             let tokens = tokens_by_line.get(&line).map_or(&[][..], Vec::as_slice);
@@ -133,7 +134,7 @@ impl Profile {
     }
 
     fn is_aligned_on_other_column(&self, column: usize, spacings: &[(usize, i64)]) -> bool {
-        let lines: HashSet<_> = spacings.iter().map(|&(line, _)| line).collect();
+        let lines: FxHashSet<_> = spacings.iter().map(|&(line, _)| line).collect();
         self.by_column.iter().any(|(&other, entries)| {
             let shared = entries.iter().filter(|(line, _)| lines.contains(line));
             other != column && distinct(shared.map(|&(_, spacing)| spacing)).len() > 1
@@ -230,7 +231,7 @@ impl ExtraSpacing {
         .then(|| cx.range(begin, end - 1))
     }
 
-    fn check_assignment(&self, cx: &Cx<'_>, token: &Token, corrected: &mut HashSet<u32>) {
+    fn check_assignment(&self, cx: &Cx<'_>, token: &Token, corrected: &mut FxHashSet<u32>) {
         let range = token.range(cx.src);
         let alignment = self
             .alignment
@@ -274,7 +275,7 @@ impl<'a> Cop<'a> for ExtraSpacing {
         self.ignored = ignored_ranges(cx);
         let is_forced = cx.config.truthy("ForceEqualSignAlignment");
         let allows_before_comments = cx.config.truthy("AllowBeforeTrailingComments");
-        let mut corrected = HashSet::new();
+        let mut corrected = FxHashSet::default();
         for pair in cx.lexed_tokens().windows(2) {
             let (previous, token) = (&pair[0], &pair[1]);
             if token.is_new_line() {

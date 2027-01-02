@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::ast::{Child, Node};
 use crate::cop::{Cop, CopDef, Cx};
@@ -15,7 +15,7 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct LetSetup<'a> {
-    declared: HashMap<u32, Vec<(Node<'a>, Child<'a>)>>,
+    declared: FxHashMap<u32, Vec<(Node<'a>, Child<'a>)>>,
 }
 
 fn eager_let(node: Node<'_>) -> Option<(Node<'_>, Child<'_>)> {
@@ -49,7 +49,7 @@ impl<'a> LetSetup<'a> {
     }
 }
 
-fn called_names(group: Node<'_>) -> HashSet<&str> {
+fn called_names(group: Node<'_>) -> FxHashSet<&str> {
     group
         .each_node()
         .filter(|node| node.is(Kind::Send) && node.receiver().is_none() && !node.has_arguments())

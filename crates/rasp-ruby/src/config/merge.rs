@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use super::value::{Map, Value, union};
 
@@ -83,7 +83,7 @@ pub(super) fn override_departments(base: &Map, derived: &mut Map) {
 }
 
 pub(super) fn disable_departments(base: &Map, derived: &mut Map) {
-    let departments: HashSet<&str> = base
+    let departments: FxHashSet<&str> = base
         .keys()
         .filter_map(|key| key.rfind('/').map(|at| &key[..at]))
         .collect();
@@ -100,10 +100,12 @@ pub(super) fn disable_departments(base: &Map, derived: &mut Map) {
                 && section.get("Enabled").is_some_and(Value::is_true)
         });
         for (cop, _) in cops {
-            let off = Map::from([("Enabled".to_owned(), Value::Bool(false))]);
+            let off = Map::from_iter([("Enabled".to_owned(), Value::Bool(false))]);
             let section = match derived.shift_remove(cop) {
                 None => Value::Map(off),
-                Some(Value::Map(section)) => Value::Map(merge(&off, &section, &Map::new(), false)),
+                Some(Value::Map(section)) => {
+                    Value::Map(merge(&off, &section, &Map::default(), false))
+                }
                 Some(other) => other,
             };
             derived.shift_insert(0, cop.clone(), section);

@@ -1,5 +1,6 @@
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -22,12 +23,12 @@ const MATCHERS: &[&str] = &[
     "have_received",
 ];
 
-type Names<'a> = HashSet<&'a str>;
+type Names<'a> = FxHashSet<&'a str>;
 
 #[derive(Default)]
 struct Definitions<'a> {
-    subjects: HashMap<u32, Vec<&'a str>>,
-    overrides: HashMap<u32, Vec<&'a str>>,
+    subjects: FxHashMap<u32, Vec<&'a str>>,
+    overrides: FxHashMap<u32, Vec<&'a str>>,
 }
 
 fn overridden_name(node: Node<'_>) -> Option<&str> {
@@ -78,7 +79,7 @@ fn check(cx: &Cx<'_>) {
     let language = Language::of(cx);
     for root in top_level_groups(cx) {
         let definitions = Definitions::within(language, root);
-        let mut pending = vec![(root, Rc::new(Names::new()))];
+        let mut pending = vec![(root, Rc::new(Names::default()))];
         while let Some((node, mut names)) = pending.pop() {
             if let Some(subjects) = definitions.subjects.get(&node.id()) {
                 Rc::make_mut(&mut names).extend(subjects.iter().copied());

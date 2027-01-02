@@ -1,8 +1,8 @@
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use fancy_regex::{Regex, RegexBuilder};
+use rustc_hash::FxHashMap;
 
 const SIZE_LIMIT: usize = 256 << 20;
 
@@ -259,7 +259,7 @@ fn posix(name: &str, ascii: bool, out: &mut String) {
 
 impl Regexp {
     pub fn compile(text: &str, flags: &str) -> Result<Self, String> {
-        type Compiled = HashMap<(String, String), Result<Regexp, String>>;
+        type Compiled = FxHashMap<(String, String), Result<Regexp, String>>;
         static COMPILED: LazyLock<Mutex<Compiled>> = LazyLock::new(Mutex::default);
         COMPILED
             .lock()

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -49,7 +49,7 @@ fn check<'a>(cx: &Cx<'a>) {
         "Avoid instance variables - use let, a method call, or a local variable (if possible).";
     let only_assigned = cx.config.truthy("AssignmentOnly");
     for group in top_level_groups(cx) {
-        let assigned: HashSet<_> = group
+        let assigned: FxHashSet<_> = group
             .each_node()
             .filter(|node| node.is(Kind::Ivasgn))
             .filter_map(|node| node.sym(0))

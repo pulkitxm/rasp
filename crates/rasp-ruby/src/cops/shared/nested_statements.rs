@@ -1,5 +1,6 @@
 use std::cmp::Reverse;
-use std::collections::HashMap;
+
+use rustc_hash::FxHashMap;
 
 use crate::outline::{Statement, outer_spans};
 
@@ -18,7 +19,7 @@ pub(crate) struct NestedStatements {
 
 impl NestedStatements {
     pub(crate) fn new<'a>(items: impl IntoIterator<Item = (usize, Statement<'a>)>) -> Self {
-        let mut by_statement: HashMap<u32, Place> = HashMap::new();
+        let mut by_statement: FxHashMap<u32, Place> = FxHashMap::default();
         for (item, statement) in items {
             let place = by_statement.entry(statement.node.id());
             let place = place.or_insert_with(|| Place {
@@ -55,7 +56,7 @@ impl NestedStatements {
         if rest.is_empty() {
             return Vec::new();
         }
-        let mut sizes: HashMap<usize, usize> = HashMap::new();
+        let mut sizes: FxHashMap<usize, usize> = FxHashMap::default();
         for &place in places.iter().rev() {
             let size = sizes.entry(place).or_default();
             *size += self.places[place].items.len();

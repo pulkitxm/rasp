@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -12,7 +12,7 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct ConstantVisibility<'a> {
-    declared: HashMap<u32, Declared<'a>>,
+    declared: FxHashMap<u32, Declared<'a>>,
 }
 
 fn is_in_class_or_module(node: Node<'_>) -> bool {
@@ -25,7 +25,7 @@ fn is_in_class_or_module(node: Node<'_>) -> bool {
 
 #[derive(Default)]
 struct Declared<'a> {
-    names: HashSet<&'a str>,
+    names: FxHashSet<&'a str>,
     is_any: bool,
 }
 

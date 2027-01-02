@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -16,7 +16,7 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct SpecialGlobalVars<'a> {
-    required: HashSet<&'a str>,
+    required: FxHashSet<&'a str>,
     is_english_required: bool,
 }
 

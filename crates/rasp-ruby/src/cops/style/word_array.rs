@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -15,7 +15,7 @@ pub static COP: CopDef = CopDef {
     make: |cx| {
         Box::new(WordArray {
             word: Regexp::compile(&cx.config.strings("WordRegex").concat(), "").ok(),
-            matrices: HashMap::new(),
+            matrices: FxHashMap::default(),
         })
     },
     ..CopDef::new("Style/WordArray")
@@ -23,7 +23,7 @@ pub static COP: CopDef = CopDef {
 
 struct WordArray {
     word: Option<Regexp>,
-    matrices: HashMap<u32, bool>,
+    matrices: FxHashMap<u32, bool>,
 }
 
 fn is_complex(word: Option<&Regexp>, node: Node<'_>) -> bool {

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::cop::Cx;
@@ -127,7 +127,7 @@ pub fn is_non_iterating_block(node: Node<'_>) -> bool {
 }
 
 #[derive(Debug, Default)]
-pub struct RepeatedCsend<'a>(HashMap<&'a str, Node<'a>>);
+pub struct RepeatedCsend<'a>(FxHashMap<&'a str, Node<'a>>);
 
 impl<'a> RepeatedCsend<'a> {
     pub fn is_repeated(&mut self, node: Node<'a>) -> bool {

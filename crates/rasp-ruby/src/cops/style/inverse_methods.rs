@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::{Child, Node};
 use crate::config::Value;
@@ -34,11 +34,11 @@ crate::regexes! {
 }
 
 struct InverseMethods {
-    methods: HashMap<String, String>,
-    blocks: HashMap<String, String>,
+    methods: FxHashMap<String, String>,
+    blocks: FxHashMap<String, String>,
 }
 
-fn inverses(cx: &Cx<'_>, key: &str) -> HashMap<String, String> {
+fn inverses(cx: &Cx<'_>, key: &str) -> FxHashMap<String, String> {
     let pairs: Vec<_> = cx
         .config
         .map(key)

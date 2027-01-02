@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::{LocKey, Node};
 use crate::cops::shared::element_line_breaks::heredocs;
@@ -13,7 +13,7 @@ fn assigned_by(part: Node<'_>) -> Vec<&str> {
     }
 }
 
-fn names<'a>(node: Node<'a>, is_used: impl Fn(Node<'a>) -> bool) -> HashSet<&'a str> {
+fn names<'a>(node: Node<'a>, is_used: impl Fn(Node<'a>) -> bool) -> FxHashSet<&'a str> {
     node.each_node()
         .filter(|part| is_used(*part))
         .filter_map(|part| match part.kind() {
@@ -23,7 +23,7 @@ fn names<'a>(node: Node<'a>, is_used: impl Fn(Node<'a>) -> bool) -> HashSet<&'a 
         .collect()
 }
 
-fn assigned(node: Node<'_>) -> HashSet<&str> {
+fn assigned(node: Node<'_>) -> FxHashSet<&str> {
     node.each_node().flat_map(assigned_by).collect()
 }
 

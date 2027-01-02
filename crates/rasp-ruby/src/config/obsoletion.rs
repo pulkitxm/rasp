@@ -1,5 +1,6 @@
-use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::defaults::{OBSOLETION, PLUGIN_OBSOLETION};
 use super::registry::Badge;
@@ -48,7 +49,7 @@ enum Kind {
 
 static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| rules(&OBSOLETION));
 
-static PLUGIN_RULES: LazyLock<HashMap<&str, Vec<Rule>>> = LazyLock::new(|| {
+static PLUGIN_RULES: LazyLock<FxHashMap<&str, Vec<Rule>>> = LazyLock::new(|| {
     PLUGIN_OBSOLETION
         .iter()
         .filter_map(|(gem, changes)| Some((gem.as_str(), rules(changes.as_map()?))))
@@ -180,7 +181,7 @@ fn cop_names() -> impl Iterator<Item = &'static str> {
 }
 
 pub(super) fn is_deprecated(name: &str) -> bool {
-    static NAMES: LazyLock<HashSet<&str>> = LazyLock::new(|| cop_names().collect());
+    static NAMES: LazyLock<FxHashSet<&str>> = LazyLock::new(|| cop_names().collect());
     NAMES.contains(name)
 }
 
@@ -189,8 +190,8 @@ pub(super) fn full_old_name(name: &str) -> Option<&'static str> {
 }
 
 pub(super) fn old_names(name: &str) -> &'static [&'static str] {
-    static NAMES: LazyLock<HashMap<&str, Vec<&str>>> = LazyLock::new(|| {
-        let mut names: HashMap<&str, Vec<&str>> = HashMap::new();
+    static NAMES: LazyLock<FxHashMap<&str, Vec<&str>>> = LazyLock::new(|| {
+        let mut names: FxHashMap<&str, Vec<&str>> = FxHashMap::default();
         for rule in RULES.iter() {
             if let Kind::Renamed { old, new } = &rule.kind {
                 names.entry(new).or_default().push(&old.full);

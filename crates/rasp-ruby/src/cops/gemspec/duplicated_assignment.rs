@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -25,8 +25,8 @@ fn message(assignment: &str, line: usize) -> String {
 
 impl<'a> Cop<'a> for DuplicatedAssignment {
     fn on_new_investigation(&mut self, cx: &Cx<'a>) {
-        let mut first_equal = HashMap::new();
-        let mut specifications = HashMap::new();
+        let mut first_equal = FxHashMap::default();
+        let mut specifications = FxHashMap::default();
         for node in cx.root.into_iter().flat_map(Node::each_node) {
             if specification_variable(node).is_some() {
                 let first = *first_equal.entry(node).or_insert_with(|| node.id());

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -16,7 +16,7 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct MultipleMemoizedHelpers<'a> {
-    names: HashMap<u32, Vec<Option<Node<'a>>>>,
+    names: FxHashMap<u32, Vec<Option<Node<'a>>>>,
 }
 
 fn helper_names<'a>(cx: &Cx<'a>, group: Node<'a>) -> Vec<Option<Node<'a>>> {
@@ -37,7 +37,7 @@ impl<'a> Cop<'a> for MultipleMemoizedHelpers<'a> {
         if !Language::of(cx).is_spec_group(node) {
             return;
         }
-        let mut names = HashSet::new();
+        let mut names = FxHashSet::default();
         let outer = node.ancestors().filter(|outer| outer.is(Kind::Block));
         for block in std::iter::once(node).chain(outer) {
             let own = self

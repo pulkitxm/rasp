@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -28,7 +28,7 @@ fn identity(branch: Node<'_>, pattern: Node<'_>) -> String {
 
 impl<'a> Cop<'a> for DuplicateMatchPattern {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
-        let mut previous = HashSet::new();
+        let mut previous = FxHashSet::default();
         for branch in node.in_pattern_branches() {
             if let Some(pattern) = branch.node(0)
                 && !previous.insert(identity(branch, pattern))

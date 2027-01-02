@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::config::{Config, Value};
@@ -77,7 +77,7 @@ const SECTIONS: &[(&[&str], Roles)] = &[
 
 #[derive(Debug, Default)]
 pub struct Language {
-    roles: HashMap<String, Roles>,
+    roles: FxHashMap<String, Roles>,
 }
 
 impl Language {

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -30,7 +30,7 @@ impl<'a> Cop<'a> for DuplicateRegexpCharacterClassElement {
             .expressions()
             .filter(|set| matches!(set.class(), Class::Set | Class::SetRange));
         for set in sets {
-            let mut seen = HashSet::new();
+            let mut seen = FxHashSet::default();
             for element in set.children() {
                 let range = element.range(begin.end());
                 let is_interpolated = interpolations.iter().any(|other| other.overlaps(range));

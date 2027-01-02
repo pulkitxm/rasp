@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cops::shared::nil_methods::NIL_METHODS;
@@ -102,7 +102,7 @@ impl<'a> Receiver<'a> {
     }
 
     fn is_dereferenced_before(&self, additional_nil_methods: &[String]) -> bool {
-        let mut seen = HashSet::new();
+        let mut seen = FxHashSet::default();
         let mut pending: Vec<_> = self.node.parent().into_iter().collect();
         while let Some(node) = pending.pop() {
             if !seen.insert(node.id()) || node.is_any(SCOPES) {

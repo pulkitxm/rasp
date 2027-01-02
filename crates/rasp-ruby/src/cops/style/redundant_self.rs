@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -132,8 +132,8 @@ const KERNEL_METHODS: &[&str] = &[
 
 #[derive(Default)]
 struct RedundantSelf<'a> {
-    allowed: HashSet<u32>,
-    scope_of: HashMap<u32, usize>,
+    allowed: FxHashSet<u32>,
+    scope_of: FxHashMap<u32, usize>,
     scopes: Vec<Vec<&'a str>>,
 }
 

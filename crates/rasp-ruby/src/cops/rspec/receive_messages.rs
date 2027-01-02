@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use indexmap::IndexMap;
 
@@ -75,7 +75,7 @@ impl Stub<'_> {
 }
 
 fn without_repeated_messages(stubs: Vec<Stub<'_>>) -> Vec<Stub<'_>> {
-    let mut lines: HashMap<&str, (usize, bool)> = HashMap::new();
+    let mut lines: FxHashMap<&str, (usize, bool)> = FxHashMap::default();
     for stub in &stubs {
         let line = stub.node.first_line();
         let (first, is_on_one_line) = lines.entry(stub.message).or_insert((line, true));

@@ -1,5 +1,6 @@
-use std::collections::HashSet;
 use std::path::Path;
+
+use rustc_hash::FxHashSet;
 
 use crate::comment_config::CommentConfig;
 use crate::config::{Config, slashes};
@@ -234,7 +235,7 @@ impl Session<'_> {
 }
 
 fn unique(offenses: impl Iterator<Item = Offense>) -> Vec<Offense> {
-    let mut keys = HashSet::new();
+    let mut keys = FxHashSet::default();
     offenses
         .filter(|o| keys.insert((o.line, o.column, o.cop, o.message.clone(), o.severity)))
         .collect()
@@ -290,7 +291,7 @@ fn run_here(
         && ![CHECK, "RedundantCopDisableDirective", "Lint"]
             .iter()
             .any(|name| request.except.contains(name));
-    let mut seen = HashSet::from([output.clone().unwrap_or_else(|| text.to_owned())]);
+    let mut seen = FxHashSet::from_iter([output.clone().unwrap_or_else(|| text.to_owned())]);
     while checks_directives && endless.is_none() {
         let current = output.as_deref().unwrap_or(text);
         if !may_have_directives(current, config.has_extension("standard")) {
@@ -338,7 +339,7 @@ fn syntax_offense(at: Range<'_>, message: String) -> Offense {
 }
 
 fn syntax_offenses(source: &Source, errors: Vec<SyntaxError>, version: u16) -> Vec<Offense> {
-    let mut seen = HashSet::new();
+    let mut seen = FxHashSet::default();
     let mut offenses: Vec<_> = errors
         .into_iter()
         .filter(|error| seen.insert((error.begin, error.end)))

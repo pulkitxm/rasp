@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -30,7 +30,7 @@ enum Key<'a> {
     Method(&'a str),
 }
 
-struct Attributes<'a>(Vec<HashMap<Key<'a>, usize>>);
+struct Attributes<'a>(Vec<FxHashMap<Key<'a>, usize>>);
 
 fn is_attribute_call(node: Node<'_>) -> bool {
     node.is_call() && node.child_count() == 2
@@ -50,7 +50,10 @@ fn root_key(node: Option<Node<'_>>) -> Option<Key<'_>> {
 
 impl<'a> Attributes<'a> {
     fn new() -> Self {
-        Self(vec![HashMap::from([(Key::Own, 1)]), HashMap::new()])
+        Self(vec![
+            FxHashMap::from_iter([(Key::Own, 1)]),
+            FxHashMap::default(),
+        ])
     }
 
     fn step(&self, node: Option<Node<'a>>) -> Option<(usize, Key<'a>)> {
@@ -76,7 +79,7 @@ impl<'a> Attributes<'a> {
         if let Some(&known) = self.0[calls].get(&key) {
             return Some((known, true));
         }
-        self.0.push(HashMap::new());
+        self.0.push(FxHashMap::default());
         let created = self.0.len() - 1;
         self.0[calls].insert(key, created);
         Some((created, false))

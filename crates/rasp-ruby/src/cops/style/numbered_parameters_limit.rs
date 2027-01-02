@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -23,7 +23,7 @@ impl<'a> Cop<'a> for NumberedParametersLimit {
             .descendants_of(&[Kind::Lvar])
             .map(Node::source)
             .filter(|name| is_numbered_parameter(name))
-            .collect::<HashSet<_>>()
+            .collect::<FxHashSet<_>>()
             .len();
         let max = cx.config.int("Max").unwrap_or(1).min(9);
         if i64::try_from(count).is_ok_and(|count| count <= max) {

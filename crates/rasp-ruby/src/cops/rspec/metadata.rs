@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::Cx;
@@ -35,7 +35,7 @@ impl Metadata<'_> {
             .hash
             .is_none_or(|hash| hash.child_nodes().all(|child| child.is(Kind::Pair)));
         let keys = pairs.iter().filter_map(|pair| pair.key());
-        let mut names = HashSet::new();
+        let mut names = FxHashSet::default();
         has_only_pairs
             && self
                 .symbols

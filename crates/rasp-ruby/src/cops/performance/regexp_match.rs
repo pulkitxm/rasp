@@ -1,5 +1,6 @@
 use std::cell::OnceCell;
-use std::collections::HashMap;
+
+use rustc_hash::FxHashMap;
 
 use super::last_match::{LastMatch, is_last_match, scope_of};
 use crate::ast::Node;
@@ -26,7 +27,7 @@ const LITERALS: &[Kind] = &[Kind::Const, Kind::Regexp, Kind::Str, Kind::Sym];
 
 #[derive(Default)]
 struct RegexpMatch {
-    scopes: OnceCell<HashMap<Option<u32>, Scope>>,
+    scopes: OnceCell<FxHashMap<Option<u32>, Scope>>,
     last_match: LastMatch,
 }
 
@@ -59,8 +60,8 @@ fn position(node: Node<'_>) -> usize {
         .begin_pos()
 }
 
-fn scopes(root: Option<Node<'_>>) -> HashMap<Option<u32>, Scope> {
-    let mut scopes: HashMap<_, Scope> = HashMap::new();
+fn scopes(root: Option<Node<'_>>) -> FxHashMap<Option<u32>, Scope> {
+    let mut scopes: FxHashMap<_, Scope> = FxHashMap::default();
     for node in root.into_iter().flat_map(Node::each_node) {
         if is_match(node) {
             let scope = scopes.entry(scope_of(node)).or_default();

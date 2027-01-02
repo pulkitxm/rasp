@@ -5711,6 +5711,7 @@ dependencies = [
  "rasp-ruby-parser",
  "rasp-write",
  "regex",
+ "rustc-hash",
  "rustix",
  "saphyr-parser",
 ]

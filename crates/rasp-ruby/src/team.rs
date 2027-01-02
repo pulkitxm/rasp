@@ -1,5 +1,7 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::ast::{LocKey, Node};
 use crate::comment_config::CommentConfig;
@@ -18,8 +20,8 @@ pub(crate) const SCRIPT_PERMISSION: &str = "Lint/ScriptPermission";
 struct Dispatch {
     on: Vec<Vec<usize>>,
     after: Vec<Vec<usize>>,
-    named: HashMap<&'static str, Vec<usize>>,
-    after_named: HashMap<&'static str, Vec<usize>>,
+    named: FxHashMap<&'static str, Vec<usize>>,
+    after_named: FxHashMap<&'static str, Vec<usize>>,
 }
 
 impl Dispatch {
@@ -397,7 +399,7 @@ fn keeps_heredocs<'a>(
     root: Option<Node<'_>>,
 ) -> bool {
     let edits = corrector.edits();
-    let mut known: HashSet<String> = HashSet::new();
+    let mut known: FxHashSet<String> = FxHashSet::default();
     for heredoc in file.heredocs() {
         known.insert(heredoc.body.source().to_owned());
         known.insert(with_edits_inside(file.src, heredoc.body, &edits));

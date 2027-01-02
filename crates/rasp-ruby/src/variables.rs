@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use indexmap::{IndexMap, IndexSet};
 
@@ -369,8 +369,8 @@ pub struct Variables<'a> {
     pub all: Vec<Variable<'a>>,
     pub left: Vec<usize>,
     stack: Vec<usize>,
-    scanned: HashSet<u32>,
-    assigned: HashMap<(usize, Node<'a>), Vec<usize>>,
+    scanned: FxHashSet<u32>,
+    assigned: FxHashMap<(usize, Node<'a>), Vec<usize>>,
 }
 
 impl<'a> Variables<'a> {
@@ -503,7 +503,7 @@ impl<'a> Variables<'a> {
         let scope = &self.scopes[variable.scope];
         variable.references.push(node);
         let reference = Branch::of(node, scope);
-        let mut consumed: HashSet<u32> = HashSet::new();
+        let mut consumed: FxHashSet<u32> = FxHashSet::default();
         for assignment in variable.assignments.iter_mut().rev() {
             let branch = assignment.branch;
             if branch.is_some_and(|branch| consumed.contains(&branch.child.id())) {
@@ -650,7 +650,7 @@ impl<'a> Variables<'a> {
 
     fn mark_loop(&mut self, node: Node<'a>) {
         let mut names = IndexSet::new();
-        let mut assigned: HashMap<&str, HashSet<Node<'a>>> = HashMap::new();
+        let mut assigned: FxHashMap<&str, FxHashSet<Node<'a>>> = FxHashMap::default();
         for inner in node.descendants() {
             match inner.kind() {
                 Kind::Lvar => names.extend(inner.sym(0)),

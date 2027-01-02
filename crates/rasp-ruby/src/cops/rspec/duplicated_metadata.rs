@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -16,14 +16,14 @@ struct DuplicatedMetadata;
 
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) {
     for metadata in metadata_of(cx, node) {
-        let mut seen: HashSet<_> = metadata.owner.receiver().into_iter().collect();
+        let mut seen: FxHashSet<_> = metadata.owner.receiver().into_iter().collect();
         seen.extend(metadata.owner.first_argument());
         let others = metadata
             .symbols
             .iter()
             .rposition(|symbol| !symbol.is(Kind::Sym));
         let tags = &metadata.symbols[others.map_or(0, |last| last + 1)..];
-        let mut seen_tags = HashSet::new();
+        let mut seen_tags = FxHashSet::default();
         for symbol in &metadata.symbols {
             let is_repeated_tag = tags
                 .first()

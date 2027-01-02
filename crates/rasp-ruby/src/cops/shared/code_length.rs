@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::{LocKey, Node};
 use crate::cop::Cx;
@@ -59,7 +59,7 @@ impl<'a> CodeLength<'a, '_> {
         if node.body().is_some_and(is_class_like) {
             return 0;
         }
-        let inner: HashSet<usize> = node
+        let inner: FxHashSet<usize> = node
             .descendants_of(&[Kind::Class, Kind::Module])
             .flat_map(lines_of)
             .collect();

@@ -1,5 +1,6 @@
 use std::cell::OnceCell;
-use std::collections::HashSet;
+
+use rustc_hash::FxHashSet;
 
 use super::exploration::{assertions, is_lifecycle_hook, is_test_class, methods};
 use crate::ast::Node;
@@ -17,7 +18,7 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct TestMethodName<'a> {
-    used_names: OnceCell<HashSet<&'a str>>,
+    used_names: OnceCell<FxHashSet<&'a str>>,
 }
 
 fn used_name(node: Node<'_>) -> Option<&str> {
@@ -62,7 +63,7 @@ impl<'a> Cop<'a> for TestMethodName<'a> {
             return;
         }
         let methods = methods(node);
-        let names: HashSet<_> = methods.iter().map(|method| method.method_name()).collect();
+        let names: FxHashSet<_> = methods.iter().map(|method| method.method_name()).collect();
         for method in methods.into_iter().filter(|method| is_misnamed(*method)) {
             let Some(place) = method.loc_name() else {
                 continue;

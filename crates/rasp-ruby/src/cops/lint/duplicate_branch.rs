@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -59,7 +59,7 @@ impl<'a> Cop<'a> for DuplicateBranch {
             return;
         }
         let branches: Vec<_> = node.branches().into_iter().flatten().collect();
-        let mut previous = HashSet::new();
+        let mut previous = FxHashSet::default();
         for (index, &branch) in branches.iter().enumerate() {
             let is_last_of_many = branches.len() > 2 && index + 1 == branches.len();
             if !is_considered(cx, branch, is_last_of_many) || previous.insert(branch) {

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -12,7 +12,7 @@ pub static COP: CopDef = CopDef {
     make: |cx| {
         Box::new(YodaExpression {
             operators: cx.config.strings("SupportedOperators"),
-            offended: HashSet::new(),
+            offended: FxHashSet::default(),
         })
     },
     ..CopDef::new("Style/YodaExpression")
@@ -20,7 +20,7 @@ pub static COP: CopDef = CopDef {
 
 struct YodaExpression {
     operators: Vec<String>,
-    offended: HashSet<u32>,
+    offended: FxHashSet<u32>,
 }
 
 fn is_constant(node: Node<'_>) -> bool {

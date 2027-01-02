@@ -10,7 +10,8 @@ use crate::rewriter::Corrector;
 use crate::source::Range;
 use crate::util::is_comment_line;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Sclass, Kind::Class],
@@ -30,7 +31,7 @@ pub static COP: CopDef = CopDef {
 struct ClassStructure {
     expected: Vec<String>,
     categories: Vec<(String, Vec<String>)>,
-    positions: RefCell<HashMap<u32, Option<usize>>>,
+    positions: RefCell<FxHashMap<u32, Option<usize>>>,
 }
 
 struct Misplaced<'a> {
@@ -143,10 +144,10 @@ fn separators<'a>(cx: &Cx<'a>, moved: &[Node<'a>]) -> Vec<Node<'a>> {
         .collect()
 }
 
-fn collapsing_nodes<'a>(cx: &Cx<'a>, misplaced: &[Misplaced<'a>]) -> HashSet<Node<'a>> {
+fn collapsing_nodes<'a>(cx: &Cx<'a>, misplaced: &[Misplaced<'a>]) -> FxHashSet<Node<'a>> {
     let mut moved = Vec::new();
-    let mut seen = HashSet::new();
-    let mut anchors = HashSet::new();
+    let mut seen = FxHashSet::default();
+    let mut anchors = FxHashSet::default();
     for item in misplaced {
         if item.group.is_empty() || !cx.is_enabled_at(item.node.range()) {
             continue;
@@ -167,7 +168,7 @@ fn move_group<'a>(
     cx: &Cx<'a>,
     fix: &mut Corrector<'a>,
     item: &Misplaced<'a>,
-    collapsing: &HashSet<Node<'a>>,
+    collapsing: &FxHashSet<Node<'a>>,
 ) -> Option<()> {
     if item.group.is_empty() {
         return Some(());

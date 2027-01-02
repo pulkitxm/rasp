@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use super::signature::is_bare;
 use crate::ast::Node;
@@ -22,15 +22,15 @@ const SCOPES: &[Kind] = &[
 
 #[derive(Default)]
 pub(super) struct ShortForm {
-    first_uses: Option<HashMap<Option<u32>, usize>>,
+    first_uses: Option<FxHashMap<Option<u32>, usize>>,
 }
 
 fn scope(node: Node<'_>) -> Option<u32> {
     node.ancestor_of(SCOPES).map(Node::id)
 }
 
-fn first_uses(cx: &Cx<'_>) -> HashMap<Option<u32>, usize> {
-    let mut uses = HashMap::new();
+fn first_uses(cx: &Cx<'_>) -> FxHashMap<Option<u32>, usize> {
+    let mut uses = FxHashMap::default();
     for node in cx.root.into_iter().flat_map(Node::each_node) {
         if (node.is(Kind::Send) && EXTENSION.matches(node)) || is_bare(node) {
             let first = uses.entry(scope(node)).or_insert(node.begin_pos());

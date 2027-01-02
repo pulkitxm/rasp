@@ -1,9 +1,9 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::cop::Cx;
 
 #[must_use]
-pub fn preferred_methods(cx: &Cx<'_>, defaults: &[&str]) -> HashMap<String, String> {
+pub fn preferred_methods(cx: &Cx<'_>, defaults: &[&str]) -> FxHashMap<String, String> {
     let pairs: Vec<_> = cx
         .config
         .map("PreferredMethods")

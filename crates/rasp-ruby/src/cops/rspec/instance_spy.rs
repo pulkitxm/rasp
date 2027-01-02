@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
@@ -41,7 +41,7 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     if !Language::of(cx).is_example(node) {
         return None;
     }
-    let checked: HashSet<_> = node.each_node().filter_map(checked_spy).collect();
+    let checked: FxHashSet<_> = node.each_node().filter_map(checked_spy).collect();
     if checked.is_empty() {
         return None;
     }

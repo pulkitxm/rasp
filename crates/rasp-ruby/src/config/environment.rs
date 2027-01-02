@@ -1,5 +1,6 @@
-use std::collections::HashMap;
 use std::path::Path;
+
+use rustc_hash::FxHashMap;
 
 use super::erb::{self, Scope};
 use super::path::{basename, dirname, expand, find_upwards, join, names, slashes};
@@ -10,7 +11,7 @@ const NEWEST_RUBY: &str = "4.0.0";
 
 #[derive(Clone, Debug, Default)]
 pub struct Environment {
-    pub vars: HashMap<String, String>,
+    pub vars: FxHashMap<String, String>,
 }
 
 impl Environment {
