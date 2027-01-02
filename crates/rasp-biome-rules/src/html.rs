@@ -2,12 +2,13 @@ mod a11y;
 pub mod lint;
 pub mod services;
 
+use biome_diagnostics::PrintDescription;
 use std::ops::Range;
 use std::sync::Arc;
 
 use biome_analyze::RuleAction;
 use biome_aria::AriaRoles;
-use biome_html_parser::HtmlParserOptions;
+use biome_html_parser::{HtmlParse, HtmlParserOptions};
 use biome_html_syntax::{HtmlAttribute, HtmlElement, HtmlLanguage, HtmlSyntaxToken};
 use biome_languages::HtmlFileSource;
 use biome_rowan::AstNode as _;
@@ -68,12 +69,30 @@ rules_for! {
     security::use_iframe_sandbox::UseIframeSandbox,
 }
 
+fn read(text: &str, source: &HtmlFileSource) -> Result<HtmlParse, Problem> {
+    let parsed = biome_html_parser::parse_html(text, HtmlParserOptions::from(source));
+    let error = parsed.diagnostics().iter().find(|error| {
+        let message = PrintDescription(*error).to_string();
+        !END_TAG_ERRORS
+            .iter()
+            .any(|start| message.starts_with(start))
+    });
+    if error.is_some() {
+        return Err(unread(error));
+    }
+    Ok(parsed)
+}
+
+const END_TAG_ERRORS: [&str; 4] = [
+    "Expected a closing tag",
+    "Expected a matching closing tag",
+    "This closing tag has no matching opening tag",
+    "Void elements should not have a closing tag",
+];
+
 pub fn problems(text: &str, path: &Utf8Path, rules: &Rules) -> Result<Vec<Found>, Problem> {
     let source = HtmlFileSource::try_from(path).unwrap_or_else(|_| HtmlFileSource::html());
-    let parsed = biome_html_parser::parse_html(text, HtmlParserOptions::from(&source));
-    if parsed.has_errors() {
-        return Err(unread(parsed.diagnostics().first()));
-    }
+    let parsed = read(text, &source)?;
     Ok(run(text, parsed.tree(), rules, |services| {
         services.insert_service(source);
         services.insert_service(Arc::new(AriaRoles));
@@ -82,10 +101,7 @@ pub fn problems(text: &str, path: &Utf8Path, rules: &Rules) -> Result<Vec<Found>
 
 pub fn styles(text: &str, path: &Utf8Path) -> Result<Vec<(Range<usize>, Place)>, Problem> {
     let source = HtmlFileSource::try_from(path).unwrap_or_else(|_| HtmlFileSource::html());
-    let parsed = biome_html_parser::parse_html(text, HtmlParserOptions::from(&source));
-    if parsed.has_errors() {
-        return Err(unread(parsed.diagnostics().first()));
-    }
+    let parsed = read(text, &source)?;
     let nodes = parsed.tree().syntax().descendants();
     Ok(nodes
         .filter_map(|node| {
