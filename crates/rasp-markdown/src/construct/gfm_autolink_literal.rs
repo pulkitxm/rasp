@@ -15,6 +15,7 @@ pub fn protocol_start(tokenizer: &mut Tokenizer) -> State {
         .gfm_autolink_literal
         && matches!(tokenizer.current, Some(b'H' | b'h'))
         && !matches!(tokenizer.previous, Some(b'A'..=b'Z' | b'a'..=b'z'))
+        && tokenizer.tokenize_state.label_starts.is_empty()
     {
         tokenizer.enter(Name::GfmAutolinkLiteralProtocol);
         tokenizer.attempt(
@@ -97,6 +98,7 @@ pub fn www_start(tokenizer: &mut Tokenizer) -> State {
             tokenizer.previous,
             None | Some(b'\t' | b'\n' | b' ' | b'(' | b'*' | b'_' | b'[' | b']' | b'~')
         )
+        && tokenizer.tokenize_state.label_starts.is_empty()
     {
         let index = tokenizer.point.index;
         let (start, end) = tokenizer.tokenize_state.domain_failed;
