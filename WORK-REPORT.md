@@ -1,4 +1,4 @@
-Can 0.1.11 go out? Yes, df2431b0abb5ed2b3baef8db716c659d86617b9f (`release-0.1.11`, 17:38 IST) can go out as soon as its full run of CI is green; that run was still going when I wrote this, and I did not run the whole test suite myself.
+Can 0.1.11 go out? Not yet: the full run of CI on df2431b0a is red in "Format and lint", step "Test a build without the optional languages". One unit test expects a linted `.js` file in a build that has no JavaScript (src/watch/depends.rs, `a_manifest_that_may_hold_lychee_settings_reaches_the_links`, from 21d04310). The program is right, only the test is wrong: `patches/test-in-a-build-without-javascript.patch`, `git am` on df2431b0. With it, and the rest of CI green, yes.
 
 # A stranger tries 0.1.11 (R11)
 

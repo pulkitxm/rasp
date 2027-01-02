@@ -1,0 +1,32 @@
+From 3d22542ca67e12741b71b6438a6668c3960157f5 Mon Sep 17 00:00:00 2001
+From: Pulkit <kpulkit15234@gmail.com>
+Date: Sat, 2 Jan 2027 12:34:45 +0000
+Subject: [PATCH] Expect no script from a build without JavaScript in a test
+
+---
+ src/watch/depends.rs | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/src/watch/depends.rs b/src/watch/depends.rs
+index acdea875..59f4e964 100644
+--- a/src/watch/depends.rs
++++ b/src/watch/depends.rs
+@@ -902,11 +902,16 @@ mod tests {
+             ("docs/a.md", ""),
+             ("web/a.js", ""),
+         ]);
++        let scripts: &[&str] = if cfg!(feature = "js") {
++            &["web/a.js"]
++        } else {
++            &[]
++        };
+         assert_eq!(
+             project.lint(&["package.json"], &[]),
+-            ["docs/a.md", "web/a.js"]
++            [&["docs/a.md"], scripts].concat()
+         );
+-        assert_eq!(project.lint(&["web/package.json"], &[]), ["web/a.js"]);
++        assert_eq!(project.lint(&["web/package.json"], &[]), scripts);
+         for manifest in ["pyproject.toml", "Cargo.toml"] {
+             assert_eq!(project.lint(&[manifest], &[]), ["docs/a.md"]);
+             assert_eq!(project.lint(&[], &[manifest]), ["docs/a.md"]);
