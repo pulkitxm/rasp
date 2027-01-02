@@ -1,15 +1,17 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result, bail};
+use sha2::{Digest as _, Sha256};
 
 use super::super::Found;
 use super::packages::{Left, NOT_LOADED, Packages, Problem};
 use super::vet_output::{self, Missing, Placed, place};
 use crate::diagnostic::Severity;
+use crate::output::hex;
 use crate::text::Text;
 
 pub(super) struct Module<'a> {
@@ -18,6 +20,69 @@ pub(super) struct Module<'a> {
     pub(super) online: bool,
     pub(super) outside_workspace: AtomicBool,
     has_newer_go: OnceLock<bool>,
+    without_embeds: OnceLock<WithoutEmbeds>,
+}
+
+struct WithoutEmbeds {
+    folder: tempfile::TempDir,
+    originals: BTreeMap<String, PathBuf>,
+}
+
+const EMBED: &str = "//go:embed";
+const NO_EMBED: &str = "// o:embed";
+const LIST: &str = "overlay.json";
+
+impl WithoutEmbeds {
+    fn of(module: &Path, folders: &BTreeSet<&Path>) -> Result<Self> {
+        let folder = tempfile::tempdir()?;
+        let module = dunce::canonicalize(module)?;
+        let mut originals = BTreeMap::new();
+        for dir in folders {
+            for entry in rasp_write::list(dir)? {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let Some(text) = super::is_go(&name)
+                    .then(|| entry.path())
+                    .and_then(|path| rasp_write::own_text(&path))
+                    .filter(|text| text.contains(EMBED))
+                else {
+                    continue;
+                };
+                let path = entry.path();
+                let place = path.strip_prefix(&module).unwrap_or(&path);
+                let mark = hex(&Sha256::digest(place.to_string_lossy().as_bytes()));
+                let copy = format!("{mark}-{name}");
+                std::fs::write(folder.path().join(&copy), text.replace(EMBED, NO_EMBED))?;
+                drop(originals.insert(copy, path));
+            }
+        }
+        let without = Self { folder, originals };
+        let list = std::fs::File::create(without.folder.path().join(LIST))?;
+        serde_json::to_writer(list, &BTreeMap::from([("Replace", without.replaced())]))?;
+        Ok(without)
+    }
+
+    fn replaced(&self) -> BTreeMap<&PathBuf, PathBuf> {
+        let originals = self.originals.iter();
+        originals
+            .map(|(copy, original)| (original, self.folder.path().join(copy)))
+            .collect()
+    }
+
+    fn original(&self, file: &Path) -> Option<&PathBuf> {
+        self.originals.get(file.file_name()?.to_str()?)
+    }
+
+    fn in_words(&self, text: &str) -> String {
+        let mut text = text.to_owned();
+        for (copy, original) in &self.originals {
+            while let Some((before, after)) = text.split_once(&**copy) {
+                let start = before.rfind([' ', '(', '\t']).map_or(0, |at| at + 1);
+                let name = original.file_name().unwrap_or_default().to_string_lossy();
+                text = format!("{}{name}{after}", before.get(..start).unwrap_or_default());
+            }
+        }
+        text
+    }
 }
 
 pub(super) fn stay_offline(command: &mut Command) {
@@ -39,6 +104,7 @@ impl<'a> Module<'a> {
             online,
             outside_workspace: AtomicBool::new(false),
             has_newer_go: OnceLock::new(),
+            without_embeds: OnceLock::new(),
         }
     }
 
@@ -47,8 +113,22 @@ impl<'a> Module<'a> {
     }
 
     fn run_with(&self, settings: &[(&str, &str)], args: &[&str]) -> Result<Output> {
+        let list = self.without_embeds.get().and_then(|without| {
+            let list = without.folder.path().join(LIST);
+            Some(list.to_str()?.to_owned())
+        });
+        let overlay = list.as_deref().map(|list| ["-overlay", list]);
+        let args = match args {
+            [first @ ("vet" | "list"), rest @ ..] if !rest.contains(&"-m") => [
+                &[*first][..],
+                overlay.as_ref().map_or(&[][..], |overlay| &overlay[..]),
+                rest,
+            ]
+            .concat(),
+            args => args.to_vec(),
+        };
         let run = || {
-            crate::child::whole_project(self.command(args).envs(settings.iter().copied()))
+            crate::child::whole_project(self.command(&args).envs(settings.iter().copied()))
                 .with_context(|| self.lost())
         };
         let mut output = run()?;
@@ -83,6 +163,18 @@ impl<'a> Module<'a> {
             return list("-json");
         }
         Ok(output)
+    }
+
+    fn leave_out_embeds(&self) -> Vec<PathBuf> {
+        let packages = Packages::of(self);
+        let without = WithoutEmbeds::of(self.dir, &packages.that_lack_embeds()).ok();
+        let without = without.filter(|without| !without.originals.is_empty());
+        let Some(without) = without else {
+            return Vec::new();
+        };
+        let waiting = without.originals.values().cloned().collect();
+        drop(self.without_embeds.set(without));
+        waiting
     }
 
     fn has_downloaded(&self, running: &str) -> bool {
@@ -125,10 +217,14 @@ impl<'a> Module<'a> {
     }
 }
 
-fn located(root: &Path, module: &Path, file: &str) -> String {
+fn located(root: &Path, module: &Module<'_>, file: &str) -> String {
     let file = Path::new(file);
+    let without = module.without_embeds.get();
+    let file = without
+        .and_then(|without| without.original(file))
+        .map_or(file, |original| original);
     let mut place = PathBuf::new();
-    for part in module.join(file).components() {
+    for part in module.dir.join(file).components() {
         match part {
             Component::ParentDir => _ = place.pop(),
             Component::CurDir => {}
@@ -138,7 +234,11 @@ fn located(root: &Path, module: &Path, file: &str) -> String {
     crate::engine::relative(root, &place)
 }
 
-fn compile_error(root: &Path, module: &Path, error: Placed) -> Found {
+fn compile_error(root: &Path, module: &Module<'_>, error: &Placed) -> Found {
+    let message = module.without_embeds.get().map_or_else(
+        || error.message.clone(),
+        |without| without.in_words(&error.message),
+    );
     Found {
         rule: "govet/compile".into(),
         severity: Severity::Error,
@@ -147,13 +247,18 @@ fn compile_error(root: &Path, module: &Path, error: Placed) -> Found {
         column: error.column,
         end_line: error.line,
         end_column: error.column,
-        message: error.message.into(),
+        message: message.into(),
         has_fix: false,
         fixes: Vec::new(),
     }
 }
 
-fn finding(root: &Path, module: &Path, analyzer: &str, item: &serde_json::Value) -> Option<Found> {
+fn finding(
+    root: &Path,
+    module: &Module<'_>,
+    analyzer: &str,
+    item: &serde_json::Value,
+) -> Option<Found> {
     let (file, line, column) = place(item["posn"].as_str()?)?;
     Some(Found {
         rule: format!("govet/{analyzer}").into(),
@@ -181,7 +286,7 @@ pub(super) struct Vetted {
 }
 
 impl Vetted {
-    fn read_json(&mut self, root: &Path, module: &Path, json: &str) {
+    fn read_json(&mut self, root: &Path, module: &Module<'_>, json: &str) {
         let stream = serde_json::Deserializer::from_str(json).into_iter::<serde_json::Value>();
         for value in stream {
             let value = match value {
@@ -209,10 +314,10 @@ impl Vetted {
         }
     }
 
-    fn add(&mut self, root: &Path, module: &Path, said: vet_output::Output) {
+    fn add(&mut self, root: &Path, module: &Module<'_>, said: vet_output::Output) {
         self.read_json(root, module, &said.json);
         for error in said.errors {
-            let found = compile_error(root, module, error);
+            let found = compile_error(root, module, &error);
             if Path::new(&found.path).is_absolute() {
                 self.beyond.push(format!(
                     "{}:{}:{}: {}",
@@ -339,7 +444,7 @@ fn compile_errors(module: &Module<'_>, root: &Path, names: &[&str]) -> Vec<Found
             said.iter()
                 .filter(|said| said.starts_with("# "))
                 .flat_map(|said| vet_output::read("", said).errors)
-                .map(|error| compile_error(root, module.dir, error))
+                .map(|error| compile_error(root, module, &error))
                 .filter(|error| !Path::new(&error.path).is_absolute()),
         );
     }
@@ -347,16 +452,39 @@ fn compile_errors(module: &Module<'_>, root: &Path, names: &[&str]) -> Vec<Found
 }
 
 pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
-    let mut vetted = Vetted::default();
-    let output = module.run(&["vet", "-json", "./..."])?;
+    const EVERY: [&str; 3] = ["vet", "-json", "./..."];
+    let mut output = module.run(&EVERY)?;
     let mut said = read(&output);
+    let Some(line) = said.missing.get(&Missing::Embedded).cloned() else {
+        return examine(module, root, &output, said);
+    };
+    let waiting = module.leave_out_embeds();
+    if !waiting.is_empty() {
+        output = module.run(&EVERY)?;
+        said = read(&output);
+    }
+    let mut vetted = examine(module, root, &output, said)?;
+    _ = vetted.missing.entry(Missing::Embedded).or_insert(line);
+    for file in waiting {
+        _ = (vetted.left.entry(file)).or_insert_with(|| Missing::Embedded.reason());
+    }
+    Ok(vetted)
+}
+
+fn examine(
+    module: &Module<'_>,
+    root: &Path,
+    output: &Output,
+    mut said: vet_output::Output,
+) -> Result<Vetted> {
+    let mut vetted = Vetted::default();
     if said.no_module {
         vetted.all_left = Some("below a go.mod without a module line");
         return Ok(vetted);
     }
     let mut broken = std::mem::take(&mut said.broken);
     let (reached, no_packages) = (said.reached_packages, said.no_packages);
-    vetted.add(root, module.dir, said);
+    vetted.add(root, module, said);
     if output.status.success() {
         if !reached {
             bail!("it printed no report");
@@ -366,7 +494,7 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
     if vetted.is_silent() {
         vetted.has_no_packages = no_packages;
         if !no_packages {
-            vetted.problems.push(super::super::reason(&output));
+            vetted.problems.push(super::super::reason(output));
         }
         return Ok(vetted);
     }
@@ -398,15 +526,16 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
                     vetted.problems.push(super::super::reason(&output));
                 }
             }
-            vetted.add(root, module.dir, said);
+            vetted.add(root, module, said);
         }
     }
     let without = packages.with_unloadable_tests();
     let mut checked = HashSet::new();
     if !without.names.is_empty() {
-        let hidden = without.tests.keys().map(|test| (test, "")).collect();
-        let replaced: BTreeMap<&str, BTreeMap<&PathBuf, &str>> =
-            BTreeMap::from([("Replace", hidden)]);
+        let embeds = module.without_embeds.get();
+        let mut replaced = embeds.map_or_else(BTreeMap::new, WithoutEmbeds::replaced);
+        replaced.extend(without.tests.keys().map(|test| (test, PathBuf::new())));
+        let replaced = BTreeMap::from([("Replace", replaced)]);
         let overlay = tempfile::NamedTempFile::new()?;
         serde_json::to_writer(&overlay, &replaced)?;
         let overlay = overlay.path().to_string_lossy();
@@ -417,7 +546,7 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
             if output.status.success() || said.reached_packages {
                 checked.extend(names.iter().filter_map(|name| packages.folder(name)));
             }
-            vetted.add(root, module.dir, said);
+            vetted.add(root, module, said);
         }
     }
     vetted.left.retain(|folder, _| !checked.contains(&**folder));
