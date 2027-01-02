@@ -1051,3 +1051,24 @@ fn only_a_control_loses_its_role() {
         ],
     );
 }
+
+#[test]
+fn a_list_may_be_a_menu() {
+    nothing_found(
+        "html-noninteractive-element-to-interactive-role",
+        &[
+            "<ul role=\"tablist\"><li role=\"tab\">Tea</li></ul>\n",
+            "<ul role=\"menu\"><li role=\"menuitem\">Tea</li></ul>\n",
+            "<ol role=\"listbox\"><li role=\"option\">Tea</li></ol>\n",
+            "<fieldset role=\"radiogroup\"></fieldset>\n",
+            "<nav role=\"menubar\">Tea</nav>\n",
+        ],
+    );
+    each_found(
+        "html-noninteractive-element-to-interactive-role",
+        &[
+            ("<p role=\"option\">Tea</p>\n", "1:4"),
+            ("<li role=\"slider\">Tea</li>\n", "1:5"),
+        ],
+    );
+}
